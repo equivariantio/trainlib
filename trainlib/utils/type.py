@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterable
 from torch import Tensor
 from torch.utils.data.sampler import Sampler
 
-from mema.dataset import BatchedDataset
+from trainlib.dataset import BatchedDataset
 
 
 class LoaderKwargs(TypedDict, total=False):

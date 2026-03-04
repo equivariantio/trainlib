@@ -8,10 +8,10 @@ from torch import nn, Tensor
 from torch.optim import Optimizer
 from torch.utils.tensorboard import SummaryWriter
 
-from mema.estimator import Estimator, EstimatorKwargs
-from mema.util.type import OptimizerKwargs
-from mema.util.module import get_grad_norm
-from mema.estimators.tdnn import TDNNLayer
+from trainlib.estimator import Estimator, EstimatorKwargs
+from trainlib.utils.type import OptimizerKwargs
+from trainlib.utils.module import get_grad_norm
+from trainlib.estimators.tdnn import TDNNLayer
 
 logger: logging.Logger = logging.getLogger(__name__)
 

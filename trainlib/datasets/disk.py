@@ -4,8 +4,8 @@ from typing import Any, NamedTuple
 from pathlib import Path
 from zipfile import ZipFile
 
-from mema.dataset import HomogenousDataset
-from mema.domains.disk import DiskDomain
+from trainlib.dataset import HomogenousDataset
+from trainlib.domains.disk import DiskDomain
 
 
 class DiskDataset[T: NamedTuple](HomogenousDataset[Path, bytes, T]):

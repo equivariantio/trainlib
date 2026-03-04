@@ -18,12 +18,12 @@ from torch.utils.tensorboard import SummaryWriter
 from trainlib.dataset import BatchedDataset
 from trainlib.estimator import Estimator, EstimatorKwargs
 from trainlib.transform import Transform
-from trainlib.util.type import (
+from trainlib.utils.type import (
     SplitKwargs,
     LoaderKwargs,
     BalanceKwargs,
 )
-from trainlib.util.module import ModelWrapper
+from trainlib.utils.module import ModelWrapper
 
 logger: logging.Logger = logging.getLogger(__name__)
 

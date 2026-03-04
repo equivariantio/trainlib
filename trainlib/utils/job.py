@@ -5,7 +5,7 @@ from concurrent.futures import Future, as_completed
 from tqdm import tqdm
 from colorama import Fore, Style
 
-from mema.util.text import color_text
+from trainlib.utils.text import color_text
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -15,6 +15,15 @@ def process_futures(
     desc: str | None = None,
     unit: str | None = None,
 ) -> None:
+    """
+    Wait on futures results in a blocking loop, showing progress with TQDM.
+
+    Parameters:
+        futures: list of futures to wait on
+        desc: description for the TQDM bar
+        unit: unit to display for loops in the TQDM bar
+    """
+
     if desc is None:
         desc = "Awaiting futures"
 

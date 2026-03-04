@@ -1,7 +1,7 @@
 from pathlib import Path
 from collections.abc import Iterator
 
-from mema.domain import Domain
+from trainlib.domain import Domain
 
 
 class DiskDomain(Domain[Path, bytes]):
