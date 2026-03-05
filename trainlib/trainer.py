@@ -268,40 +268,45 @@ class Trainer[I, K: EstimatorKwargs]:
         """
         Note: this method attempts to implement a general scheme for passing
         needed items to the estimator's loss function from the dataloader. The
-        abstract `Estimator` base only requires the model output be provided
+        abstract ``Estimator`` base only requires the model output be provided
         for any given loss calculation, but concrete estimators will often
-        require additional arguments (e.g., labels or length masks, as
-        is the case with sequential models). In any case, this method defers
-        any further logic to the `loss` method of the underlying estimator, so
+        require additional arguments (e.g., labels or length masks, as is the
+        case with sequential models). In any case, this method defers any
+        further logic to the ``loss`` method of the underlying estimator, so
         one should take care to synchronize the sample structure with `dataset`
-        to match that expected by `self.estimator.loss(...)`.
+        to match that expected by ``self.estimator.loss(...)``.
+        
+        .. admonition:: On batch_estimator_map
 
-        On batch_estimator_map:
+            Dataloader collate functions are responsible for mapping a
+            collection of items into an item of collections, roughly speaking.
+            If items are tuples of tensors,
 
-        Dataloader collate functions are responsible for mapping a collection
-        of items into an item of collections, roughly speaking. If items are
-        tuples of tensors,
+            .. code-block::
 
-        [
-            ( [1, 1], [1, 1] ),
-            ( [2, 2], [2, 2] ),
-            ( [3, 3], [3, 3] ),
-        ]
+                [
+                    ( [1, 1], [1, 1] ),
+                    ( [2, 2], [2, 2] ),
+                    ( [3, 3], [3, 3] ),
+                ]
 
-        the collate function maps back into the item skeleton, producing a
-        single tuple of (stacked) tensors
+            the collate function maps back into the item skeleton, producing a
+            single tuple of (stacked) tensors
+            
+            .. code-block::
 
-        ( [[1, 1],
-           [2, 2],
-           [3, 3]],
+                ( [[1, 1],
+                   [2, 2],
+                   [3, 3]],
 
-          [[1, 1],
-           [2, 2],
-           [3, 3]] )
+                  [[1, 1],
+                   [2, 2],
+                   [3, 3]] )
 
-        This function should map from batches (which should be *item shaped*,
-        i.e., have an `I` skeleton, even if stacked items may be different on
-        the inside) into estimator keyword arguments (type `K`).
+            This function should map from batches (which should be *item
+            shaped*, i.e., have an ``I`` skeleton, even if stacked items may be
+            different on the inside) into estimator keyword arguments (type
+            ``K``).
 
         Parameters:
             lr: learning rate (default: 1e-3)
