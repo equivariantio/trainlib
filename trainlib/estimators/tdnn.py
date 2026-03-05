@@ -1,10 +1,7 @@
 import logging
-from collections.abc import Generator
 
-import torch
 import torch.nn.functional as F
 from torch import nn, Tensor
-from torch.optim import Optimizer
 from torch.nn.utils.parametrizations import weight_norm
 
 logger: logging.Logger = logging.getLogger(__name__)
