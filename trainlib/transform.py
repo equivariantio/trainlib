@@ -8,4 +8,14 @@ class Transform[I]:
     """
 
     def __call__(self, item: I) -> I:
+        """
+        Apply transform to item.
+
+        Parameters:
+            item: item object to transform
+
+        Returns:
+            transformed item (same type ``I`` as input)
+        """
+
         raise NotImplementedError

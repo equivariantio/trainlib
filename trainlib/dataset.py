@@ -7,12 +7,12 @@
     could have a single dataset definition for a particular concrete dataset,
     and so long as we're talking about the same items, it can be instantiated
     using *any domain*. You wouldn't need specific subclasses for disk or
-    network or in-memory; you can tell it directly at runtime.
+    network or in-memory structures; you can tell it directly at runtime.
 
     That's an eventually possibility, anyway. As it stands, however, this is
     effectively impossible:
 
-    You can't easily abstract the batch -> item splitting process, i.e.,
+    You can't easily abstract the batch-to-item splitting process, i.e.,
     ``_process_batch_data()``. A list-based version of the dataset you're
     trying to define might have an individual item tuple at every index,
     whereas a disk-based version might have tuples batched across a few files.
@@ -41,22 +41,22 @@
     accepting a batch processing method upon instantiation rather than
     structurally bolting it into the ``Dataset`` definition. This would require
     knowledge of the item structure ``I`` as well as the ``Domain[U, R]``, so
-    such a function will always have to be (I, U, R)-dependent. It nevertheless
-    would take out some of the pain of having to define new dataset classes;
-    instead, you'd just need to define the batch processing method. I see this
-    as a worse alternative to just defining *inside* a safe context like a new
-    dataset class: you know the types you have to respect, and you stick that
-    method exactly in a context where it's understood. Freeing this up doesn't
-    lighten the burden of processing logic, it just changes *when* it has to be
-    provided, and that's not worth much (to me) in this case given the bump in
-    complexity. (Taking this to the extreme: you could supply *all* of an
-    object's methods "dynamically" and glue them together at runtime so long as
-    they all played nice. But wherever you were "laying them out" beforehand is
-    exactly the job of a class to begin with, so you don't end up with anything
-    more dynamic. All we're really discussing here is pushing around
-    unavoidable complexity inside and outside of the "class walls," and in the
-    particular case of ``_process_batch_data()``, it feels much better when
-    it's on the inside.)
+    such a function will always have to be ``(I, U, R)``-dependent. It
+    nevertheless would take out some of the pain of having to define new
+    dataset classes; instead, you'd just need to define the batch processing
+    method. I see this as a worse alternative to just defining *inside* a safe
+    context like a new dataset class: you know the types you have to respect,
+    and you stick that method exactly in a context where it's understood.
+    Freeing this up doesn't lighten the burden of processing logic, it just
+    changes *when* it has to be provided, and that's not worth much (to me) in
+    this case given the bump in complexity. (Taking this to the extreme: you
+    could supply *all* of an object's methods "dynamically" and glue them
+    together at runtime so long as they all played nice. But wherever you were
+    "laying them out" beforehand is exactly the job of a class to begin with,
+    so you don't end up with anything more dynamic. All we're really discussing
+    here is pushing around unavoidable complexity inside and outside of the
+    "class walls," and in the particular case of ``_process_batch_data()``, it
+    feels much better when it's on the inside.)
 
 .. admonition:: Holding area
 
@@ -114,6 +114,7 @@
 
         T = TypeVar("T", bound=NamedTuple)
 
+
         class NamedTupleDataset[I](Dataset):
             def __init__(self, data_list: list[I]) -> None:
                 self.data_list = data_list
@@ -161,43 +162,76 @@ class BatchedDataset[U, R, I](Dataset):
 
     The class is generic over a URI type ``U``, a resource type ``R`` (both of
     which are used to concretize a domain ``Domain[U, R]``), and an item type
-    ``T`` (which has a ``tuple`` upper bound).
+    ``I``.
 
-    
-    .. admonition:: Pipeline overview
+    .. admonition:: Batch and item processing flow
 
-        .. code-block:: python
-        
-            Domain -> [U] (get _batch_uris)
-            U -> R (domain access ; Rs provide batches)
-            R -> [I] (cache here ; _process_batch_data to use load_transform)
-            [I] -> I (human item obj ; _get_item)
-            I -> **P (final packed item ; __getitem__ to use transform)
+        .. code-block:: text
 
+            Domain -> [U] :: self._batch_uris = list(domain)
+
+                Grab all URIs from Domain iterators. This is made concrete
+                early to allow for Dataset sizing, and we need a Sequence
+                representation to map integer batch indices into Domains, i.e.,
+                when getting the corresponding URI:
+
+                batch_uri = self._batch_uris[batch_index]
+
+                We let Domains implement iterators over their URIs, but
+                explicitly exhaust when initializing Datasets.
+
+            U -> R        :: batch_data = self.domain[batch_uri]
+
+                Retrieve resource from domain. Resources are viewed as batched
+                data, even if only wrapping single items (happens in trivial
+                settings).
+
+            R -> [I]      :: self._process_batch_data(batch_data, batch_index)
+
+                Possibly domain-specific batch processing of resource data into
+                explicit Sequence-like structures of items, each of which is
+                subject to the provided pre_transform. Processed batches at
+                this stage are cached (if enabled).
+
+            [I] -> I      :: self.get_batch(batch_index)[index_in_batch]
+
+                Select individual items from batches in _get_item. At this
+                stage, items are in intermediate states and pulled from the
+                cached batches.
+
+            I -> I        :: self._process_item_data(item_data, index)
+                
+                Produce final items with __getitem__, getting intermediate
+                items via _get_item and applying the provided post_transform.
+
+    .. note::
         Note^1: as far as positioning, this class is meant to play nice with
         PyTorch DataLoaders, hence the inheritance from ``torch.Dataset``. The
         value add for this over the ``torch.Dataset`` base is almost entirely
         in the logic it implements to map out of *batched resources* that are
         holding data, and flattening it out into typical dataset items. There
-        are also some QoL items when it comes to splitting and balancing
-        samples. 
+        are also some QoL features when it comes to splitting and balancing
+        samples.
 
-        Note^2: even though ``Domains`` implement iterators over their URIs,
-        this doesn't imply a ``BatchedDataset`` is iterable. This just means we
-        can walk over the resources that provide data, but we don't necessarily
-        presuppose an ordered walk over samples within batches. Point being:
-        ``torch.Dataset``, not ``torch.IterableDataset``, is the appropriate
-        superclass, even when we're working around iterable ``Domains``.
+    .. note::
+        Even though ``Domains`` implement iterators over their URIs, this
+        doesn't imply a ``BatchedDataset`` is iterable. This just means we
+        can walk over the resources that provide data, but we don't
+        necessarily presuppose an ordered walk over samples within batches.
+        Point being: ``torch.Dataset``, not ``torch.IterableDataset``, is
+        the appropriate superclass, even when we're working around iterable
+        ``Domains``.
 
-        Note^3: transforms are expected to operate on ``I``-items and produce
-        ``I``-items. They shouldn't be the "introducers" of ``I`` types from
-        some other intermediate representation, nor should they map from ``I``
-        to something else. Point being: the dataset definition should be able
-        to map resources ``R`` to ``I`` without a transform: that much should
-        be baked into the class definition. If you find you're expecting the
-        transform to do that for you, you should consider pulling in some
-        common structure across the allowed transforms and make it a fixed part
-        of the class.
+    .. note::
+        Transforms are expected to operate on ``I``-items and produce
+        ``I``-items. They shouldn't be the "introducers" of ``I`` types
+        from some other intermediate representation, nor should they map
+        from ``I`` to something else. Point being: the dataset definition
+        should be able to map resources ``R`` to ``I`` without a transform:
+        that much should be baked into the class definition. If you find
+        you're expecting the transform to do that for you, you should
+        consider pulling in some common structure across the allowed
+        transforms and make it a fixed part of the class.
     """
 
     def __init__(
@@ -211,6 +245,7 @@ class BatchedDataset[U, R, I](Dataset):
     ) -> None:
         """
         Parameters:
+            domain: ``Domain`` object providing access to batched data
             pre_transform: transform to apply over items during loading (in
                 ``_process_batch_data()``), i.e., *before* going into
                 persistent storage
@@ -220,6 +255,7 @@ class BatchedDataset[U, R, I](Dataset):
             batch_cache_limit: the max number of max batches to cache at any
                 one time
             preload: whether to load all data into memory during instantiation
+            num_workers: number of workers to use when preloading data
         """
 
         self.domain = domain
@@ -258,6 +294,9 @@ class BatchedDataset[U, R, I](Dataset):
 
         The behavior of this method can vary depending on what we know about
         batch sizes, and should therefore be implemented by inheriting classes.
+
+        Parameters:
+            item_index: index of item
 
         Returns:
             batch_index: int
@@ -302,6 +341,10 @@ class BatchedDataset[U, R, I](Dataset):
         place to use a provided ``post_transform``; items are pulled from the
         cache (if enabled) and processed before being returned as the final
         tuple outputs (so this processing is not persistent).
+
+        Parameters:
+            item_data: item data
+            item_index: index of item
         """
 
         raise NotImplementedError
@@ -317,6 +360,9 @@ class BatchedDataset[U, R, I](Dataset):
 
         Note that return values from `__getitem__()` are "cleaned up" versions
         of this representation, with minimal info needed for training.
+
+        Parameters:
+            item_index: index of item
         """
 
         if item_index >= len(self):
@@ -355,6 +401,9 @@ class BatchedDataset[U, R, I](Dataset):
         any delayed reads here. There's no way around needing to see all batch
         data at once here, and we don't want to make that ambiguous: ``list``
         output type it is.
+
+        Parameters:
+            batch_index: index of batch
         """
 
         logger.debug("Batch cache miss, reading from root...")
@@ -374,6 +423,9 @@ class BatchedDataset[U, R, I](Dataset):
         Can be useful when dynamically pulling data (as it's requested) isn't
         desired. Requires that `cache_sample_limit=None`, i.e., the cache won't
         continually remove previous batches as they're loaded.
+
+        Parameters:
+            num_workers: number of parallel workers to use for data loading
         """
 
         assert self.batch_cache_limit is None, "Preloading under cache limit"
@@ -431,11 +483,17 @@ class BatchedDataset[U, R, I](Dataset):
         memory, but should otherwise leave most interactions unchanged.
 
         Parameters:
+            frac: split fractions for datasets
+            dataset: dataset to split, defaults to ``self``. Facilitates
+                recursive splitting when multi-attribute splits are needed.
+            by_attr: attribute or attributes to use when grouping strata for
+                dataset splits. Defaults to ``None``, which will use item
+                indices.
             shuffle_strata: shuffle the strata order before split is drawn. We
-                parameterize this because a dataloader-level shuffle operation
+                parameterize this because a Dataloader-level shuffle operation
                 will only change the order of the indices in the resulting
-                splits; only a shuffle of items inside the strata can change
-                the actual content of the splits themselves.
+                splits; only a shuffle of the strata order can change the
+                actual content of the splits themselves. 
         """
 
         if by_attr == []:
@@ -544,6 +602,32 @@ class BatchedDataset[U, R, I](Dataset):
         split_max_sizes: list[int] | None = None,
         shuffle_strata: bool = True,
     ) -> None:
+        """
+        Balance the distribution of provided attributes over dataset items.
+
+        This method sets the indices over the dataset according to the result
+        of the rebalancing. The indices are produced by the recursive
+        ``_balance()`` method, which is necessarily separate due to the need
+        for a contained recursive approach that doesn't change the underlying
+        dataset during execution.
+
+        Parameters:
+            dataset: dataset to split, defaults to ``self``. Facilitates
+                recursive splitting when multi-attribute splits are needed.
+            by_attr: attribute or attributes to use when grouping strata for
+                dataset splits. Defaults to ``None``, which will use item
+                indices.
+            split_min_sizes: minimum allowed sizes of splits. Must have the
+                same length as ``by_attr``. 
+            split_max_sizes: maximum allowed sizes of splits. Must have the
+                same length as ``by_attr``. 
+            shuffle_strata: shuffle the strata order before split is drawn. We
+                parameterize this because a Dataloader-level shuffle operation
+                will only change the order of the indices in the resulting
+                splits; only a shuffle of the strata order can change the
+                actual content of the splits themselves. 
+        """
+
         self.indices = self._balance(
             dataset,
             by_attr,
@@ -561,9 +645,27 @@ class BatchedDataset[U, R, I](Dataset):
         shuffle_strata: bool = True,
     ) -> list[int]:
         """
-        Note: behavior is a little odd for nested behavior; not exactly
-        perfectly uniform throughout.  This is a little difficult: you can't
-        exactly know ahead of time the size of the subgroups across splits
+        .. note::
+
+            Behavior is a little odd for nested behavior; not exactly perfectly
+            uniform throughout. This is a little difficult: you can't exactly
+            know ahead of time the size of the subgroups across splits
+
+        Parameters:
+            dataset: dataset to split, defaults to ``self``. Facilitates
+                recursive splitting when multi-attribute splits are needed.
+            by_attr: attribute or attributes to use when grouping strata for
+                dataset splits. Defaults to ``None``, which will use item
+                indices.
+            split_min_sizes: minimum allowed sizes of splits. Must have the
+                same length as ``by_attr``. 
+            split_max_sizes: maximum allowed sizes of splits. Must have the
+                same length as ``by_attr``. 
+            shuffle_strata: shuffle the strata order before split is drawn. We
+                parameterize this because a Dataloader-level shuffle operation
+                will only change the order of the indices in the resulting
+                splits; only a shuffle of the strata order can change the
+                actual content of the splits themselves. 
         """
 
         if by_attr == []:
@@ -653,6 +755,9 @@ class BatchedDataset[U, R, I](Dataset):
         dataset. The underlying data remain the same, but when indices get set,
         you're effectively applying a mask over any existing indices, always
         operating *relative* to the existing mask.
+
+        Parameters:
+            indices: list of indices to set
         """
 
         # manually set new size
@@ -680,6 +785,13 @@ class BatchedDataset[U, R, I](Dataset):
         return self._dataset_len
 
     def __getitem__(self, index: int) -> I:
+        """
+        Get the dataset item at the specified index.
+
+        Parameters:
+            index: index of item to retrieve
+        """
+
         item_data = self._get_item(index)
         index = self.indices[index]
 
@@ -888,7 +1000,7 @@ class HomogenousDataset[U, R, I](BatchedDataset[U, R, I]):
 
 class HeterogenousDataset[U, R, I](BatchedDataset[U, R, I]):
     """
-    Batched dataset where batches have arbitrary size.
+    Batched dataset where batches may have arbitrary size.
 
     Methods left for inheriting classes:
 

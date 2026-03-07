@@ -31,7 +31,15 @@ logger: logging.Logger = logging.getLogger(__name__)
 
 class Trainer[I, K: EstimatorKwargs]:
     """
-    Training interface for updating ``Estimators`` with ``Datasets``.
+    Training interface for optimizing parameters of ``Estimators`` with
+    ``Datasets``.
+
+    This class is generic to a dataset item type ``I`` and an estimator kwarg
+    type ``K``. These are the two primary components ``Trainer`` objects need
+    to coordinate: they ultimately rely on a provided map to ensure data items
+    (type ``I``) from a dataset are appropriately routed as inputs to key
+    estimator methods (like ``forward()`` and ``loss()``), which accept inputs
+    of type ``K``.
     """
 
     def __init__(
@@ -43,8 +51,10 @@ class Trainer[I, K: EstimatorKwargs]:
     ) -> None:
         """
         Parameters:
-            estimator: `Estimator` model object
+            estimator: ``Estimator`` model object
             device: device on which to carry out training
+            chkpt_dir: directory to write model checkpoints
+            tblog_dir: directory to write TensorBoard logs
         """
 
         self.device: str
@@ -87,7 +97,7 @@ class Trainer[I, K: EstimatorKwargs]:
 
     def reset(self) -> None:
         """
-        Set base tracking parameters.
+        Set initial tracking parameters for the primary training loop.
         """
 
         self._step: int = 0
@@ -276,13 +286,13 @@ class Trainer[I, K: EstimatorKwargs]:
         one should take care to synchronize the sample structure with `dataset`
         to match that expected by ``self.estimator.loss(...)``.
         
-        .. admonition:: On batch_estimator_map
+        .. admonition:: On ``batch_estimator_map``
 
             Dataloader collate functions are responsible for mapping a
             collection of items into an item of collections, roughly speaking.
             If items are tuples of tensors,
 
-            .. code-block::
+            .. code-block:: text
 
                 [
                     ( [1, 1], [1, 1] ),
@@ -293,7 +303,7 @@ class Trainer[I, K: EstimatorKwargs]:
             the collate function maps back into the item skeleton, producing a
             single tuple of (stacked) tensors
             
-            .. code-block::
+            .. code-block:: text
 
                 ( [[1, 1],
                    [2, 2],
@@ -309,8 +319,13 @@ class Trainer[I, K: EstimatorKwargs]:
             ``K``).
 
         Parameters:
+            dataset: dataset to train the estimator 
+            batch_estimator_map: function mapping from batch data to expected
+                estimator kwargs
             lr: learning rate (default: 1e-3)
             eps: adam EPS (default: 1e-8)
+            max_grad_norm: upper bound to use when clipping gradients. If left
+                as ``None``, no gradient clipping is performed.
             max_epochs: maximum number of training epochs
             stop_after_epochs: number of epochs with stagnant validation losses
                 to allow before early stopping. If training stops earlier, the
@@ -395,11 +410,7 @@ class Trainer[I, K: EstimatorKwargs]:
 
             # save checkpoint
             if self._epoch % chkpt_every == 0:
-                self.save_model(
-                    self._epoch,
-                    self.chkpt_dir,
-                    dir_prefix
-                )
+                self.save_model(self._epoch, self.chkpt_dir, dir_prefix)
 
             self._epoch += 1
 
@@ -493,7 +504,7 @@ class Trainer[I, K: EstimatorKwargs]:
 
     def _summarize(self, writer: SummaryWriter, epoch: int) -> None:
         """
-        Flush the training summary to the TB summary writer.
+        Flush the training summary to the TensorBoard summary writer.
         """
 
         summary_values = defaultdict(list)
@@ -547,17 +558,18 @@ class Trainer[I, K: EstimatorKwargs]:
         chkpt_dir.mkdir(parents=True, exist_ok=True)
         chkpt_path.write_bytes(model_buff.getvalue())
 
-    def load_model(
-        self,
-        epoch: int,
-        chkpt_dir: str,
-    ) -> None:
+    def load_model(self, epoch: int, chkpt_dir: str) -> None:
         """
         Load a model checkpoint from a given epoch.
 
-        Note that this assumes the model was saved via `Trainer.save_model()`,
-        and the estimator provided to this `Trainer` instance matches the
-        architecture of the checkpoint model being loaded.
+        Note that this assumes the model was saved via
+        ``Trainer.save_model()``, and the estimator provided to this
+        ``Trainer`` instance matches the architecture of the checkpoint model
+        being loaded.
+
+        Parameters:
+            epoch: epoch of saved model
+            chkpt_dir: 
         """
 
         model_class = self.estimator.__class__.__name__

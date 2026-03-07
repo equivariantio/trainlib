@@ -107,8 +107,14 @@ class LSTM[K: RNNKwargs](Estimator[K]):
         with torch.no_grad():
             loss = next(self.loss(**kwargs)).item()
 
+            predictions = self(**kwargs)[0]
+            labels = kwargs["labels"]
+            mae = F.l1_loss(predictions, labels).item()
+
         return {
             "loss": loss,
+            "mse": loss,
+            "mae": mae,
             "grad_norm": get_grad_norm(self)
         }
 
@@ -291,7 +297,7 @@ class MultiheadLSTM[K: MultiheadLSTMKwargs](Estimator[K]):
         logger.info(f"| > {self.output_dim=}")
 
 
-class ConvRNN[K: RNNKwargs](Estimator[K]):
+class ConvGRU[K: RNNKwargs](Estimator[K]):
     """
     Base recurrent convolutional architecture.
 
@@ -441,10 +447,17 @@ class ConvRNN[K: RNNKwargs](Estimator[K]):
         with torch.no_grad():
             loss = next(self.loss(**kwargs)).item()
 
+            predictions = self(**kwargs)[0].squeeze(-1)
+            labels = kwargs["labels"]
+            mae = F.l1_loss(predictions, labels).item()
+
         return {
             "loss": loss,
+            "mse": loss,
+            "mae": mae,
             "grad_norm": get_grad_norm(self)
         }
+
 
     def optimizers(
         self,
