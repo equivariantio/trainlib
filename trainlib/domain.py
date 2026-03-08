@@ -1,24 +1,5 @@
 """
-Defines a knowledge domain. Wraps a Dataset / Simulator / Knowledge
-
-Downstream exploration might include
-
-- Calibrating Simulator / Knowledge with a Dataset
-- Amending Dataset with Simulator / Knowledge
-- Positioning Knowledge within Simulator context
-  * Where to replace Simulator subsystem with Knowledge?
-
-Other variations:
-
-- Multi-fidelity simulators
-- Multi-scale models
-- Multi-system
-- Incomplete knowledge / divergence among sources
-
-Questions:
-
-- Should Simulator / Knowledge be unified as one (e.g., "Expert")
-
+Generic URI-resource mapping structure
 """
 
 from collections.abc import Mapping, Iterator, Sequence

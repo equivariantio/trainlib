@@ -1,4 +1,6 @@
 """
+Base class for trainable models
+
 Development note
 
 I'd rather lay out bare args and kwargs in the estimator methods, but the

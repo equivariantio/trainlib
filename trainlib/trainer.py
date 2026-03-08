@@ -1,3 +1,7 @@
+"""
+Core interface for training ``Estimators`` with ``Datasets``
+"""
+
 import os
 import time
 import logging

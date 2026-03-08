@@ -1,3 +1,7 @@
+"""
+Transform base for dataset records
+"""
+
 class Transform[I]:
     """
     Dataset transform base class.

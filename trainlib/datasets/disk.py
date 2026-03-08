@@ -12,39 +12,38 @@ class DiskDataset[T: NamedTuple](HomogenousDataset[Path, bytes, T]):
     """
     The following line is to satisfy the type checker, which
 
-    1. Can't recognize an appropriately re-typed constructor arg like
-        
-       def __init__(
-           self,
-           domain: DiskDomain,
-           ...
-        ): ...
+    1. Can't recognize an appropriately re-typed constructor arg like::
 
-       This *does* match the parent generic for the U=Path, R=bytes context
+           def __init__(
+               self,
+               domain: DiskDomain,
+               ...
+           ): ...
 
-       def __init__(
-           self,
-           domain: Domain[U, R],
-           ...
-        ): ...
+       This *does* match the parent generic for the ``U=Path``, ``R=bytes``
+       context::
+
+           def __init__(
+               self,
+               domain: Domain[U, R],
+               ...
+           ): ...
 
        but the type checker doesn't see this.
 
     2. "Lifted" type variables out of generics can't be used as upper bounds,
        at least not without throwing type checker warnings (thanks to PEP695).
-       So I'm not allowed to have
+       So I'm not allowed to have::
 
-       ```
-       class BatchedDataset[U, R, D: Domain[U, R]]:
-           ...
-       ```
+           class BatchedDataset[U, R, D: Domain[U, R]]:
+               ...
 
-       which could bring appropriately dynamic typing for ``Domain``s, but is
+       which could bring appropriately dynamic typing for ``Domains``, but is
        not a sufficiently concrete upper bound.
 
     So: we settle for a class-level type declaration, which despite not being
     technically appropriately scoped, it's not harming anything and satisfies
-    ``ty`` type checks downstream (e.g., when we access ``DiskDomain.root``.
+    ``ty`` type checks downstream (e.g., when we access ``DiskDomain.root``).
     """
 
     domain: DiskDomain
