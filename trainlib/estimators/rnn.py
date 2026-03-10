@@ -458,7 +458,6 @@ class ConvGRU[K: RNNKwargs](Estimator[K]):
             "grad_norm": get_grad_norm(self)
         }
 
-
     def optimizers(
         self,
         **kwargs: Unpack[OptimizerKwargs],

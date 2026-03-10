@@ -258,10 +258,10 @@ class Trainer[I, K: EstimatorKwargs]:
 
         return val_loss_sums
 
-    def train(
+    def train[B](
         self,
         dataset: BatchedDataset[..., ..., I],
-        batch_estimator_map: Callable[[I, Self], K],
+        batch_estimator_map: Callable[[B, Self], K],
         lr: float = 1e-3,
         eps: float = 1e-8,
         max_grad_norm: float | None = None,
@@ -280,6 +280,10 @@ class Trainer[I, K: EstimatorKwargs]:
         summary_writer: SummaryWriter | None = None,
     ) -> Estimator:
         """
+        TODO: consider making the dataloader ``collate_fn`` an explicit
+        parameter with a type signature that reflects ``B``, connecting the
+        ``batch_estimator_map`` somewhere
+
         Note: this method attempts to implement a general scheme for passing
         needed items to the estimator's loss function from the dataloader. The
         abstract ``Estimator`` base only requires the model output be provided
@@ -289,7 +293,7 @@ class Trainer[I, K: EstimatorKwargs]:
         further logic to the ``loss`` method of the underlying estimator, so
         one should take care to synchronize the sample structure with `dataset`
         to match that expected by ``self.estimator.loss(...)``.
-        
+
         .. admonition:: On ``batch_estimator_map``
 
             Dataloader collate functions are responsible for mapping a
@@ -306,7 +310,7 @@ class Trainer[I, K: EstimatorKwargs]:
 
             the collate function maps back into the item skeleton, producing a
             single tuple of (stacked) tensors
-            
+
             .. code-block:: text
 
                 ( [[1, 1],
@@ -317,13 +321,15 @@ class Trainer[I, K: EstimatorKwargs]:
                    [2, 2],
                    [3, 3]] )
 
-            This function should map from batches (which should be *item
-            shaped*, i.e., have an ``I`` skeleton, even if stacked items may be
-            different on the inside) into estimator keyword arguments (type
-            ``K``).
+            This function should map from batches - which *may* be item
+            shaped, i.e., have an ``I`` skeleton, even if stacked items may be
+            different on the inside - into estimator keyword arguments (type
+            ``K``). Collation behavior from a DataLoader (which can be
+            customized) doesn't consistently yield a known type shape, however,
+            so it's not appropriate to use ``I`` as the callable param type.
 
         Parameters:
-            dataset: dataset to train the estimator 
+            dataset: dataset to train the estimator
             batch_estimator_map: function mapping from batch data to expected
                 estimator kwargs
             lr: learning rate (default: 1e-3)

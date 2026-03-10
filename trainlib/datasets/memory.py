@@ -80,10 +80,10 @@ from trainlib.domain import SequenceDomain
 from trainlib.dataset import TupleDataset, DatasetKwargs
 
 
-class SlidingWindowDataset[T: Tensor](TupleDataset[T]):
+class SlidingWindowDataset(TupleDataset[Tensor]):
     def __init__(
         self,
-        domain: SequenceDomain[tuple[T, ...]],
+        domain: SequenceDomain[tuple[Tensor, ...]],
         lookback: int,
         offset: int = 0,
         lookahead: int = 1,
@@ -99,9 +99,9 @@ class SlidingWindowDataset[T: Tensor](TupleDataset[T]):
 
     def _process_batch_data(
         self,
-        batch_data: tuple[T, ...],
+        batch_data: tuple[Tensor, ...],
         batch_index: int,
-    ) -> list[tuple[T, ...]]:
+    ) -> list[tuple[Tensor, ...]]:
         """
         Backward pads first sequence over (lookback-1) length, and steps the
         remaining items forward by the lookahead.

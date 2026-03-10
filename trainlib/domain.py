@@ -64,3 +64,14 @@ class SequenceDomain[R](Domain[int, R]):
 
     def __len__(self) -> int:
         return len(self.sequence)
+
+
+class TupleDomain[T](SequenceDomain[tuple[T, ...]]):
+    """
+    Domain for homogenous tuples of the same type.
+
+    This class header exists primarily as typed alias that aligns with
+    TupleDataset.
+    """
+
+    ...
