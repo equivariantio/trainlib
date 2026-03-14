@@ -1,11 +1,14 @@
 from typing import Any, TypedDict
 from collections.abc import Callable, Iterable
 
+import numpy as np
 from torch import Tensor
 from torch.utils.data.sampler import Sampler
 
 from trainlib.dataset import BatchedDataset
 
+# need b/c matplotlib axes are insanely stupid
+type AxesArray = np.ndarray[tuple[int, int], np.dtype[np.object_]]
 
 class LoaderKwargs(TypedDict, total=False):
     batch_size: int
@@ -50,3 +53,24 @@ class OptimizerKwargs(TypedDict, total=False):
     capturable: bool
     differentiable: bool
     fused: bool | None
+
+
+class SubplotsKwargs(TypedDict, total=False):
+    sharex: bool | str
+    sharey: bool | str
+    squeeze: bool
+    width_ratios: list[float]
+    height_ratios: list[float]
+    subplot_kw: dict
+    gridspec_kw: dict
+    figsize: tuple[float, float]
+    dpi: float
+    layout: str
+
+    sharex: bool | Literal["none", "all", "row", "col"] = False,
+    sharey: bool | Literal["none", "all", "row", "col"] = False,
+    squeeze: bool = True,
+    width_ratios: Sequence[float] | None = None,
+    height_ratios: Sequence[float] | None = None,
+    subplot_kw: dict[str, Any] | None = None,
+    gridspec_kw: dict[str, Any] | None = None,

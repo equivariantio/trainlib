@@ -282,7 +282,8 @@ class Trainer[I, K: EstimatorKwargs]:
         """
         TODO: consider making the dataloader ``collate_fn`` an explicit
         parameter with a type signature that reflects ``B``, connecting the
-        ``batch_estimator_map`` somewhere
+        ``batch_estimator_map`` somewhere. Might also re-type a ``DataLoader``
+        in-house to allow a generic around ``B``
 
         Note: this method attempts to implement a general scheme for passing
         needed items to the estimator's loss function from the dataloader. The
@@ -544,6 +545,31 @@ class Trainer[I, K: EstimatorKwargs]:
 
     def _add_summary_item(self, name: str, value: float) -> None:
         self._summary[name].append((value, self._step))
+
+    def get_batch_outputs[B](
+        self,
+        batch: B,
+        batch_estimator_map: Callable[[B, Self], K],
+    ) -> Tensor:
+        self.estimator.eval()
+
+        est_kwargs = batch_estimator_map(batch, self)
+        output = self.estimator(**est_kwargs)[0]
+        output = output.detach().cpu()
+
+        return output
+
+    def get_batch_metrics[B](
+        self,
+        batch: B,
+        batch_estimator_map: Callable[[B, Self], K],
+    ) -> dict[str, float]:
+        self.estimator.eval()
+
+        est_kwargs = batch_estimator_map(batch, self)
+        metrics = self.estimator.metrics(**est_kwargs)
+
+        return metrics
 
     def save_model(
         self,
