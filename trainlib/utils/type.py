@@ -1,5 +1,5 @@
 from typing import Any, TypedDict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 
 import numpy as np
 from torch import Tensor
@@ -59,18 +59,11 @@ class SubplotsKwargs(TypedDict, total=False):
     sharex: bool | str
     sharey: bool | str
     squeeze: bool
-    width_ratios: list[float]
-    height_ratios: list[float]
-    subplot_kw: dict
-    gridspec_kw: dict
+    width_ratios: Sequence[float]
+    height_ratios: Sequence[float]
+    subplot_kw: dict[str, ...]
+    gridspec_kw: dict[str, ...]
     figsize: tuple[float, float]
     dpi: float
     layout: str
-
-    sharex: bool | Literal["none", "all", "row", "col"] = False,
-    sharey: bool | Literal["none", "all", "row", "col"] = False,
-    squeeze: bool = True,
-    width_ratios: Sequence[float] | None = None,
-    height_ratios: Sequence[float] | None = None,
-    subplot_kw: dict[str, Any] | None = None,
-    gridspec_kw: dict[str, Any] | None = None,
+    constrained_layout: bool

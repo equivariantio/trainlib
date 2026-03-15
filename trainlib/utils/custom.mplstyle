@@ -1,46 +1,49 @@
-text.usetex          : False
-mathtext.default     : regular
+text.usetex                   : False
+mathtext.default              : regular
 
-font.family          : sans-serif
-font.sans-serif      : DejaVu Sans
-font.serif           : DejaVu Serif
-font.cursive         : DejaVu Sans
-mathtext.fontset     : dejavuserif
-font.size            : 9
-figure.titlesize     : 9
-legend.fontsize      : 9
-axes.titlesize       : 9
-axes.labelsize       : 9
-xtick.labelsize      : 9
-ytick.labelsize      : 9
+# testing to prevent component overlap/clipping
+figure.constrained_layout.use : True
 
-#axes.prop_cycle : cycler('color', ['4f7dd5', 'af7031', '55905e', 'd84739', '888348', 'b75e8b', '2f8f99', '9862cb'])
-axes.prop_cycle : cycler('color', ['5e8de4', 'c38141', '67a771', 'e15344', '9e9858', '41a6b0', 'a46fd7', 'c86d9a'])
+font.family                   : sans-serif
+font.sans-serif               : DejaVu Sans
+font.serif                    : DejaVu Serif
+font.cursive                  : DejaVu Sans
+mathtext.fontset              : dejavuserif
+font.size                     : 9
+figure.titlesize              : 9
+legend.fontsize               : 9
+axes.titlesize                : 9
+axes.labelsize                : 9
+xtick.labelsize               : 9
+ytick.labelsize               : 9
 
-image.interpolation   : nearest
-image.resample        : False
-image.composite_image : True
+# monobiome -d 0.45 -l 22
+axes.prop_cycle               : cycler('color', ['5e8de4', 'c38141', '67a771', 'e15344', '9e9858', '41a6b0', 'a46fd7', 'c86d9a'])
 
-axes.spines.left     : True
-axes.spines.bottom   : True
-axes.spines.top      : False
-axes.spines.right    : False
+image.interpolation           : nearest
+image.resample                : False
+image.composite_image         : True
 
-axes.linewidth       : 1
-xtick.major.width    : 1
-xtick.minor.width    : 1
-ytick.major.width    : 1
-ytick.minor.width    : 1
+axes.spines.left              : True
+axes.spines.bottom            : True
+axes.spines.top               : False
+axes.spines.right             : False
 
-lines.linewidth      : 1
-lines.markersize     : 1
+axes.linewidth                : 1
+xtick.major.width             : 1
+xtick.minor.width             : 1
+ytick.major.width             : 1
+ytick.minor.width             : 1
 
-savefig.dpi          : 300
-savefig.format       : svg
-savefig.bbox         : tight
-savefig.pad_inches   : 0.1
+lines.linewidth               : 1
+lines.markersize              : 1
 
-svg.image_inline     : True
-svg.fonttype         : none
+savefig.dpi                   : 300
+savefig.format                : svg
+savefig.bbox                  : tight
+savefig.pad_inches            : 0.1
 
-legend.frameon       : False
+svg.image_inline              : True
+svg.fonttype                  : none
+
+legend.frameon                : False
