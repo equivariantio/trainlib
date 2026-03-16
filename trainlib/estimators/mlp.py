@@ -21,7 +21,7 @@ class MLPKwargs(EstimatorKwargs):
     labels: NotRequired[Tensor]
 
 
-class MLP[K: MLPKwargs](Estimator[K]):
+class MLP[Kw: MLPKwargs](Estimator[Kw]):
     """
     Base MLP architecture.
     """
@@ -82,19 +82,19 @@ class MLP[K: MLPKwargs](Estimator[K]):
             max=1.0,
         )
 
-    def forward(self, **kwargs: Unpack[K]) -> tuple[Tensor, ...]:
+    def forward(self, **kwargs: Unpack[Kw]) -> tuple[Tensor, ...]:
         inputs = kwargs["inputs"]
         x = self._net(inputs)
 
         return (x,)
 
-    def loss(self, **kwargs: Unpack[K]) -> Generator[Tensor]:
+    def loss(self, **kwargs: Unpack[Kw]) -> Generator[Tensor]:
         predictions = self(**kwargs)[0]
         labels = kwargs["labels"]
 
         yield F.mse_loss(predictions, labels)
 
-    def metrics(self, **kwargs: Unpack[K]) -> dict[str, float]:
+    def metrics(self, **kwargs: Unpack[Kw]) -> dict[str, float]:
         with torch.no_grad():
             loss = next(self.loss(**kwargs)).item()
 
@@ -135,8 +135,8 @@ class MLP[K: MLPKwargs](Estimator[K]):
         self,
         writer: SummaryWriter,
         step: int | None = None,
-        val: bool = False,
-        **kwargs: Unpack[K],
+        group: str | None = None,
+        **kwargs: Unpack[Kw],
     ) -> None:
         return None
 

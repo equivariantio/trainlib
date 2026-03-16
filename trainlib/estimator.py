@@ -164,7 +164,7 @@ class Estimator[Kw: EstimatorKwargs](nn.Module):
         self,
         writer: SummaryWriter,
         step: int | None = None,
-        val: bool = False,
+        group: str | None = None,
         **kwargs: Unpack[Kw],
     ) -> None:
         """

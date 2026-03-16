@@ -21,7 +21,7 @@ class RNNKwargs(EstimatorKwargs):
     labels: NotRequired[Tensor]
 
 
-class LSTM[K: RNNKwargs](Estimator[K]):
+class LSTM[Kw: RNNKwargs](Estimator[Kw]):
     """
     Base RNN architecture.
     """
@@ -85,7 +85,7 @@ class LSTM[K: RNNKwargs](Estimator[K]):
             max=1.0,
         )
 
-    def forward(self, **kwargs: Unpack[K]) -> tuple[Tensor, ...]:
+    def forward(self, **kwargs: Unpack[Kw]) -> tuple[Tensor, ...]:
         inputs = kwargs["inputs"]
 
         # data shaped (B, C, T); map to (B, T, C)
@@ -97,13 +97,13 @@ class LSTM[K: RNNKwargs](Estimator[K]):
 
         return z[:, -1, :], hidden
 
-    def loss(self, **kwargs: Unpack[K]) -> Generator[Tensor]:
+    def loss(self, **kwargs: Unpack[Kw]) -> Generator[Tensor]:
         predictions = self(**kwargs)[0]
         labels = kwargs["labels"]
 
         yield F.mse_loss(predictions, labels)
 
-    def metrics(self, **kwargs: Unpack[K]) -> dict[str, float]:
+    def metrics(self, **kwargs: Unpack[Kw]) -> dict[str, float]:
         with torch.no_grad():
             loss = next(self.loss(**kwargs)).item()
 
@@ -145,8 +145,8 @@ class LSTM[K: RNNKwargs](Estimator[K]):
         self,
         writer: SummaryWriter,
         step: int | None = None,
-        val: bool = False,
-        **kwargs: Unpack[K],
+        group: str | None = None,
+        **kwargs: Unpack[Kw],
     ) -> None:
         return None
 
@@ -165,7 +165,7 @@ class MultiheadLSTMKwargs(EstimatorKwargs):
     auxiliary: NotRequired[Tensor]
 
 
-class MultiheadLSTM[K: MultiheadLSTMKwargs](Estimator[K]):
+class MultiheadLSTM[Kw: MultiheadLSTMKwargs](Estimator[Kw]):
     def __init__(
         self,
         input_dim: int,
@@ -223,7 +223,7 @@ class MultiheadLSTM[K: MultiheadLSTMKwargs](Estimator[K]):
             max=1.0,
         )
 
-    def forward(self, **kwargs: Unpack[K]) -> tuple[Tensor, ...]:
+    def forward(self, **kwargs: Unpack[Kw]) -> tuple[Tensor, ...]:
         inputs = kwargs["inputs"]
 
         # data shaped (B, C, T); map to (B, T, C)
@@ -237,7 +237,7 @@ class MultiheadLSTM[K: MultiheadLSTMKwargs](Estimator[K]):
 
         return z[:, -1, :], zs[:, -1, :]
 
-    def loss(self, **kwargs: Unpack[K]) -> Generator[Tensor]:
+    def loss(self, **kwargs: Unpack[Kw]) -> Generator[Tensor]:
         pred, pred_aux = self(**kwargs)
         labels = kwargs["labels"]
         aux_labels = kwargs.get("auxiliary")
@@ -247,7 +247,7 @@ class MultiheadLSTM[K: MultiheadLSTMKwargs](Estimator[K]):
         else:
             yield F.mse_loss(pred, labels) + F.mse_loss(pred_aux, aux_labels)
 
-    def metrics(self, **kwargs: Unpack[K]) -> dict[str, float]:
+    def metrics(self, **kwargs: Unpack[Kw]) -> dict[str, float]:
         return {
             "grad_norm": get_grad_norm(self)
         }
@@ -279,8 +279,8 @@ class MultiheadLSTM[K: MultiheadLSTMKwargs](Estimator[K]):
         self,
         writer: SummaryWriter,
         step: int | None = None,
-        val: bool = False,
-        **kwargs: Unpack[K],
+        group: str | None = None,
+        **kwargs: Unpack[Kw],
     ) -> None:
         return None
 
@@ -293,7 +293,7 @@ class MultiheadLSTM[K: MultiheadLSTMKwargs](Estimator[K]):
         logger.info(f"| > {self.output_dim=}")
 
 
-class ConvGRU[K: RNNKwargs](Estimator[K]):
+class ConvGRU[Kw: RNNKwargs](Estimator[Kw]):
     """
     Base recurrent convolutional architecture.
 
@@ -404,7 +404,7 @@ class ConvGRU[K: RNNKwargs](Estimator[K]):
             max=1.0,
         )
 
-    def forward(self, **kwargs: Unpack[K]) -> tuple[Tensor, ...]:
+    def forward(self, **kwargs: Unpack[Kw]) -> tuple[Tensor, ...]:
         inputs = kwargs["inputs"]
 
         # embedding shaped (B, C, T)
@@ -430,7 +430,7 @@ class ConvGRU[K: RNNKwargs](Estimator[K]):
 
         return (z,)
 
-    def loss(self, **kwargs: Unpack[K]) -> Generator[Tensor]:
+    def loss(self, **kwargs: Unpack[Kw]) -> Generator[Tensor]:
         predictions = self(**kwargs)[0]
         labels = kwargs["labels"]
 
@@ -439,7 +439,7 @@ class ConvGRU[K: RNNKwargs](Estimator[K]):
 
         yield F.mse_loss(predictions, labels, reduction="mean")
 
-    def metrics(self, **kwargs: Unpack[K]) -> dict[str, float]:
+    def metrics(self, **kwargs: Unpack[Kw]) -> dict[str, float]:
         with torch.no_grad():
             loss = next(self.loss(**kwargs)).item()
 
@@ -480,8 +480,8 @@ class ConvGRU[K: RNNKwargs](Estimator[K]):
         self,
         writer: SummaryWriter,
         step: int | None = None,
-        val: bool = False,
-        **kwargs: Unpack[K],
+        group: str | None = None,
+        **kwargs: Unpack[Kw],
     ) -> None:
         return None
 
