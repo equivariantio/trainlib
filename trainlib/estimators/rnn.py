@@ -112,7 +112,7 @@ class LSTM[K: RNNKwargs](Estimator[K]):
             mae = F.l1_loss(predictions, labels).item()
 
         return {
-            "loss": loss,
+            # "loss": loss,
             "mse": loss,
             "mae": mae,
             "grad_norm": get_grad_norm(self)
@@ -248,11 +248,7 @@ class MultiheadLSTM[K: MultiheadLSTMKwargs](Estimator[K]):
             yield F.mse_loss(pred, labels) + F.mse_loss(pred_aux, aux_labels)
 
     def metrics(self, **kwargs: Unpack[K]) -> dict[str, float]:
-        with torch.no_grad():
-            loss = next(self.loss(**kwargs)).item()
-
         return {
-            "loss": loss,
             "grad_norm": get_grad_norm(self)
         }
 
@@ -452,7 +448,6 @@ class ConvGRU[K: RNNKwargs](Estimator[K]):
             mae = F.l1_loss(predictions, labels).item()
 
         return {
-            "loss": loss,
             "mse": loss,
             "mae": mae,
             "grad_norm": get_grad_norm(self)

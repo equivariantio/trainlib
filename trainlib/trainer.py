@@ -104,9 +104,8 @@ class Trainer[I, K: EstimatorKwargs]:
         Set initial tracking parameters for the primary training loop.
         """
 
-        self._step: int = 0
-        self._epoch: int = 0
-        self._summary: dict[str, list[tuple[float, int]]] = defaultdict(list)
+        self._epoch: int = 1
+        self._event_log = defaultdict(lambda: defaultdict(dict))
 
         self._val_loss = float("inf")
         self._best_val_loss = float("inf")
@@ -123,14 +122,38 @@ class Trainer[I, K: EstimatorKwargs]:
     ) -> list[float]:
         """
         Train the estimator for a single epoch.
+
+        .. admonition:: On summary writers
+
+            Estimators can have several optimizers, and therefore can emit
+            several losses. This is a fairly unique case, but it's needed when
+            we want to optimize particular parameters in a particular order
+            (as in multi-model architectures, e.g., GANs). Point being: we
+            always iterate over optimizers/losses, even in the common case
+            where there's just a single value, and we index collections across
+            batches accordingly.
+
+            A few of the trackers, with the same size as the number of
+            optimizers:
+
+            - ``train_loss_sums``: tracks loss sums across all batches for the
+              epoch, used to update the loop preview text after each batch with
+              the current average loss
+            - ``train_loss_items``: collects current batch losses, recorded by
+                the TB writer
+
+            If there are ``M`` optimizers/losses, we log ``M`` loss terms to
+            the TB writer after each *batch* (not epoch). We could aggregate at
+            an epoch level, but parameter updates take place after each batch,
+            so large model changes can occur over the course of an epoch
+            (whereas the model remains the same over the course batch evals).
         """
 
-        train_loss_sums = []
+        loss_sums = []
         self.estimator.train()
-        with tqdm(train_loader, unit="batch") as train_epoch:
-            for i, batch_data in enumerate(train_epoch):
+        with tqdm(train_loader, unit="batch") as batches:
+            for i, batch_data in enumerate(batches):
                 est_kwargs = batch_estimator_map(batch_data, self)
-                inputs = est_kwargs["inputs"]
 
                 # one-time logging
                 if self._step == 0:
@@ -139,29 +162,16 @@ class Trainer[I, K: EstimatorKwargs]:
                         est_kwargs
                     )
 
-                # once-per-epoch logging
-                if i == 0:
-                    self.estimator.epoch_write(
-                        writer,
-                        step=self._step,
-                        val=False,
-                        **est_kwargs
-                    )
+                losses = self.estimator.loss(**est_kwargs)
+                for o_idx, (loss, optimizer) in enumerate(
+                    zip(losses, optimizers, strict=True)
+                ):
+                    if len(loss_sums) <= o_idx:
+                        loss_sums.append(0.0)
+                    loss_sums[o_idx] += loss.item()
 
-                train_losses = self.estimator.loss(**est_kwargs)
-                train_loss_items = []
-                for o_idx, optimizer in enumerate(optimizers):
                     optimizer.zero_grad()
-                    train_loss = next(train_losses)
-
-                    if len(train_loss_sums) <= o_idx:
-                        train_loss_sums.append(0.0)
-
-                    train_loss_item = train_loss.item()
-                    train_loss_sums[o_idx] += train_loss_item
-                    train_loss_items.append(train_loss_item)
-
-                    train_loss.backward()
+                    loss.backward()
 
                     # clip gradients for optimizer's parameters
                     if max_grad_norm is not None:
@@ -172,91 +182,111 @@ class Trainer[I, K: EstimatorKwargs]:
 
                     optimizer.step()
 
-                self._step += len(inputs)
+                # set loop loss to running average (reducing if multi-loss)
+                loss_avg = sum(loss_sums) / (len(loss_sums)*(i+1))
+                batches.set_postfix(loss=f"{loss_avg:8.2f}")
 
-                for train_loss_item, train_loss_sum in zip(
-                    train_loss_items,
-                    train_loss_sums,
-                    strict=True,
-                ):
-                    train_epoch.set_postfix(loss=f"{train_loss_sum/(i+1):8.2f}")
-                    self._add_summary_item("train_loss", train_loss_item)
+                # grab the assured `inputs` key to measure num samples
+                self._step += len(est_kwargs["inputs"])
 
-                estimator_metrics = self.estimator.metrics(**est_kwargs)
-                for metric_name, metric_value in estimator_metrics.items():
-                    self._add_summary_item(
-                        f"train_{metric_name}",
-                        metric_value
-                    )
+        # step estimator hyperparam schedules
+        self.estimator.epoch_step()
 
-            self.estimator.epoch_step()
+        return loss_sums
 
-            for li, train_loss_sum in enumerate(train_loss_sums):
-                self._add_summary_item(
-                    f"train_loss{li}_epoch", train_loss_sum / len(train_loader)
-                )
-
-        return train_loss_sums
-
-    def _val_epoch(
+    def _eval_epoch(
         self,
-        val_loader: DataLoader,
+        loader: DataLoader,
         batch_estimator_map: Callable[[I, Self], K],
-        optimizers: tuple[Optimizer, ...],
+        loader_label: str,
         writer: SummaryWriter,
     ) -> list[float]:
         """
         Perform and record validation scores for a single epoch.
+
+        .. On summary writers::
+
+            See the similarly titled note for ``_train_epoch()`` for general
+            remarks about optimizers and how we're recording losses/metrics.
+            The same mostly applies here in the validation setting, but we
+            crucially aren't stepping forward ``_step`` between batches. This
+            means that, even though we're writing losses and metrics once for
+            each val batch, those values are simply piling up under the same
+            summary item name. This is consistent with how we report training
+            items: the model isn't changing across val batches, so these don't
+            get plotted at different step points (which might be interpreted as
+            performance along model progression when it's actually variation
+            across batches). Currently, this "piling" means we actually write
+            batch values to the same event name at the same step rather than
+            manually averaging beforehand; we defer the handling to TB, and
+            although that may technically be discouraged, the val plots render
+            collections effectively as a vertical line between the min and max
+            value (which I find to be a satisfactory way to view cross-batch
+            variation during each val epoch).
         """
 
-        val_loss_sums = []
+        loss_sums = []
         self.estimator.eval()
-        with tqdm(val_loader, unit="batch") as val_epoch:
-            for i, batch_data in enumerate(val_epoch):
+        with tqdm(loader, unit="batch") as batches:
+            for i, batch_data in enumerate(batches):
                 est_kwargs = batch_estimator_map(batch_data, self)
 
-                # once-per-epoch logging
-                if i == 0:
-                    self.estimator.epoch_write(
-                        writer,
-                        step=self._step,
-                        val=True,
-                        **est_kwargs
+                losses = self.estimator.loss(**est_kwargs)
+                loss_items = []
+                for o_idx, loss in enumerate(losses):
+                    if len(loss_sums) <= o_idx:
+                        loss_sums.append(0.0)
+
+                    loss_item = loss.item()
+                    loss_sums[o_idx] += loss_item
+                    loss_items.append(loss_item)
+
+                # set loop loss to running average (reducing if multi-loss)
+                loss_avg = sum(loss_sums) / (len(loss_sums)*(i+1))
+                batches.set_postfix(loss=f"{loss_avg:8.2f}")
+
+                # log individual loss terms after each batch
+                for o_idx, loss_item in enumerate(loss_items):
+                    self._event_log[run_prefix][loader][name][step] = value
+                    self._add_summary_item(
+                        loader_label, f"loss_{o_idx}", loss_item
                     )
 
-                val_losses = self.estimator.loss(**est_kwargs)
-                val_loss_items = []
-                for o_idx in range(len(optimizers)):
-                    val_loss = next(val_losses)
-
-                    if len(val_loss_sums) <= o_idx:
-                        val_loss_sums.append(0.0)
-
-                    val_loss_item = val_loss.item()
-                    val_loss_sums[o_idx] += val_loss_item
-                    val_loss_items.append(val_loss_item)
-
-                for val_loss_item, val_loss_sum in zip(
-                    val_loss_items,
-                    val_loss_sums,
-                    strict=True,
-                ):
-                    val_epoch.set_postfix(loss=f"{val_loss_sum/(i+1):8.2f}")
-                    self._add_summary_item("val_loss", val_loss_item)
-
+                # log metrics for batch
                 estimator_metrics = self.estimator.metrics(**est_kwargs)
                 for metric_name, metric_value in estimator_metrics.items():
-                    self._add_summary_item(f"val_{metric_name}", metric_value)
+                    self._add_summary_item(
+                        f"{loader_label}_{metric_name}", metric_value
+                    )
 
-            for li, val_loss_sum in enumerate(val_loss_sums):
-                self._add_summary_item(
-                    f"val_loss{li}_epoch", val_loss_sum / len(val_loader)
-                )
+        return loss_sums
 
-            # convergence of multiple losses may be ambiguous
-            self._val_loss = sum(val_loss_sums) / len(val_loader)
+    def _eval_loaders(
+        self,
+        loaders: list[DataLoader],
+        batch_estimator_map: Callable[[I, Self], K],
+        labels: list[str],
+        writer: SummaryWriter,
+    ) -> dict[str, list[float]]:
+        """
+        Evaluate estimator over each provided dataloader.
 
-        return val_loss_sums
+        This streamlines the general train/val/etc evaluation pipeline during
+        training. This triggers logging of summary items, TensorBoard writes,
+        etc, and is therefore exclusively intended for use inside the primary
+        ``train()`` loop.
+
+        If looking to use this method publicly, you should instead work with
+        individual dataloaders and call helper methods like
+        ``get_batch_outputs()`` or ``get_batch_metrics()`` while iterating over
+        batches. This will have no internal side effects and provides much more
+        information (just aggregated losses are provided here).
+        """
+
+        return {
+            label: self._eval_epoch(loader, label, batch_estimator_map, writer)
+            for loader, label in zip(loaders, labels, strict=True)
+        }
 
     def train[B](
         self,
@@ -277,7 +307,10 @@ class Trainer[I, K: EstimatorKwargs]:
         summarize_every: int = 1,
         chkpt_every: int = 1,
         resume_latest: bool = False,
+        run_prefix: str | None = None,
         summary_writer: SummaryWriter | None = None,
+        aux_loaders: list[DataLoader] | None = None,
+        aux_loader_labels: list[str] | None = None,
     ) -> Estimator:
         """
         TODO: consider making the dataloader ``collate_fn`` an explicit
@@ -329,6 +362,11 @@ class Trainer[I, K: EstimatorKwargs]:
             customized) doesn't consistently yield a known type shape, however,
             so it's not appropriate to use ``I`` as the callable param type.
 
+        .. todo::
+
+            - Align eval stage of both train and val; currently train is from
+              before updates, val is from after at a given epoch
+
         Parameters:
             dataset: dataset to train the estimator
             batch_estimator_map: function mapping from batch data to expected
@@ -365,11 +403,14 @@ class Trainer[I, K: EstimatorKwargs]:
         logger.info(f"| > core count: {os.cpu_count()}")
 
         writer: SummaryWriter
-        dir_prefix = str(int(time.time()))
+        run_prefix = run_prefix or str(int(time.time()))
         if summary_writer is None:
-            writer = SummaryWriter(f"{self.tblog_dir}")
+            writer = SummaryWriter(f"{Path(self.tblog_dir, run_prefix)}")
         else:
             writer = summary_writer
+
+        aux_loaders = aux_loaders or []
+        aux_loader_labels = aux_loader_labels or []
 
         train_loader, val_loader = self.get_dataloaders(
             dataset,
@@ -381,6 +422,11 @@ class Trainer[I, K: EstimatorKwargs]:
             dataset_balance_kwargs=dataset_balance_kwargs,
             dataloader_kwargs=dataloader_kwargs,
         )
+        loaders = [train_loader, val_loader, *aux_loaders]
+        loader_labels = ["train", "val", *aux_loader_labels]
+
+        # evaluate model on dataloaders once before training starts
+        self._eval_loaders(loaders, batch_estimator_map, # loader_labels, writer)
 
         optimizers = self.estimator.optimizers(lr=lr, eps=eps)
 
@@ -399,29 +445,41 @@ class Trainer[I, K: EstimatorKwargs]:
                 train_loader,
                 batch_estimator_map,
                 optimizers,
+                max_grad_norm,
                 writer,
-                max_grad_norm
             )
-
-            if val_frac > 0:
-                self._val_epoch(
-                    val_loader,
-                    batch_estimator_map,
-                    optimizers,
-                    writer,
-                )
-
             self._add_summary_item(
-                "epoch_time_sec",
-                time.time() - epoch_start_time
+                "epoch_time_sec", time.time() - epoch_start_time
             )
+            # writer steps are measured in number of samples; log epoch as an
+            # alternative step resolution for interpreting event timing
+            self._add_summary_item("step", float(self._step))
+
+
+            # once-per-epoch logging
+            self.estimator.epoch_write(
+                writer,
+                step=self._step,
+                val=True,
+                **est_kwargs
+            )
+
+
+
+
+
+            loss_sum_map = self._eval_loaders(
+                loaders, loader_labels, batch_estimator_map, writer
+            )
+            # convergence of multiple losses may be ambiguous
+            val_loss_sums = loss_sum_map["val"]
+            self._val_loss = sum(val_loss_sums) / len(val_loader)
 
             if self._epoch % summarize_every == 0:
-                self._summarize(writer, self._epoch)
+                self._summarize(writer, self._epoch, run_prefix)
 
-            # save checkpoint
             if self._epoch % chkpt_every == 0:
-                self.save_model(self._epoch, self.chkpt_dir, dir_prefix)
+                self.save_model(self.chkpt_dir, self._epoch, run_prefix)
 
             self._epoch += 1
 
@@ -513,16 +571,30 @@ class Trainer[I, K: EstimatorKwargs]:
 
         return train_loader, val_loader
 
-    def _summarize(self, writer: SummaryWriter, epoch: int) -> None:
+    def _summarize(
+        self,
+        writer: SummaryWriter,
+        epoch: int,
+        run_prefix: str
+    ) -> None:
         """
         Flush the training summary to the TensorBoard summary writer.
+
+        .. note:: Possibly undesirable behavior
+
+            Currently, this method aggregates metrics for the epoch summary
+            across all logged items *in between summarize calls*. For instance,
+            if I'm logging every 10 epochs, the stats at epoch=10 are actually
+            averages from epochs 1-10.
         """
 
         summary_values = defaultdict(list)
         for name, records in self._summary.items():
             for value, step in records:
                 writer.add_scalar(name, value, step)
+                # writer.add_scalar(name, value, self._epoch)
                 summary_values[name].append(value)
+                self._event_log[run_prefix][name][step] = value
 
         print(f"==== Epoch [{epoch}] summary ====")
         for name, values in summary_values.items():
@@ -543,8 +615,11 @@ class Trainer[I, K: EstimatorKwargs]:
             if param.grad is not None
         ]
 
-    def _add_summary_item(self, name: str, value: float) -> None:
-        self._summary[name].append((value, self._step))
+    def _add_summary_item(self, group: str, name: str, value: float) -> None:
+        # self._summary[name].append((value, self._step))
+        self._summary[name].append((value, self._epoch))
+
+        self._event_log[run_prefix][name][step] = value
 
     def get_batch_outputs[B](
         self,
@@ -573,9 +648,9 @@ class Trainer[I, K: EstimatorKwargs]:
 
     def save_model(
         self,
-        epoch: int,
         chkpt_dir: str | Path,
-        dir_prefix: str,
+        epoch: int,
+        run_prefix: str,
     ) -> None:
         """
         Save a model checkpoint.
@@ -588,13 +663,13 @@ class Trainer[I, K: EstimatorKwargs]:
         model_class = self.estimator.__class__.__name__
         chkpt_name = f"m_{model_class}-e_{epoch}.pth"
 
-        chkpt_dir = Path(chkpt_dir, dir_prefix)
+        chkpt_dir = Path(chkpt_dir, run_prefix)
         chkpt_path = Path(chkpt_dir, chkpt_name)
 
         chkpt_dir.mkdir(parents=True, exist_ok=True)
         chkpt_path.write_bytes(model_buff.getvalue())
 
-    def load_model(self, epoch: int, chkpt_dir: str) -> None:
+    def load_model(self, chkpt_dir: str, epoch: int) -> None:
         """
         Load a model checkpoint from a given epoch.
 

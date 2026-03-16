@@ -103,7 +103,6 @@ class MLP[K: MLPKwargs](Estimator[K]):
             mae = F.l1_loss(predictions, labels).item()
 
         return {
-            "loss": loss,
             "mse": loss,
             "mae": mae,
             "grad_norm": get_grad_norm(self)
