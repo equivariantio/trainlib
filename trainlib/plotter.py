@@ -1,21 +1,21 @@
-from functools import partial
+from typing import Any
 from collections.abc import Callable
 
 import numpy as np
 import torch
 import matplotlib.pyplot as plt
 from torch import Tensor
-from torch.utils.data import DataLoader
 
 from trainlib.trainer import Trainer
 from trainlib.estimator import EstimatorKwargs
+from trainlib.dataloader import EstimatorDataLoader
 from trainlib.utils.type import AxesArray, SubplotsKwargs
 
 type SubplotFn = Callable[[plt.Axes, int, Tensor, Tensor], None]
 type ContextFn = Callable[[plt.Axes, str], None]
 
 
-class Plotter[B, K: EstimatorKwargs]:
+class Plotter[Kw: EstimatorKwargs]:
     """
     TODOs:
 
@@ -30,10 +30,9 @@ class Plotter[B, K: EstimatorKwargs]:
 
     def __init__(
         self,
-        trainer: Trainer[..., K],
-        dataloaders: list[DataLoader],
-        batch_estimator_map: Callable[[B, Trainer], ...],
-        estimator_to_output_map: Callable[[K], ...],
+        trainer: Trainer[Any, Kw],
+        dataloaders: list[EstimatorDataLoader[Any, Kw]],
+        kw_to_actual: Callable[[Kw], Tensor],
         dataloader_labels: list[str] | None = None,
     ) -> None:
         self.trainer = trainer
@@ -41,46 +40,20 @@ class Plotter[B, K: EstimatorKwargs]:
         self.dataloader_labels = (
             dataloader_labels or list(map(str, range(1, len(dataloaders)+1)))
         )
-        self.batch_estimator_map = batch_estimator_map
-        self.estimator_to_output_map = estimator_to_output_map
+        self.kw_to_actual = kw_to_actual
 
         self._outputs: list[list[Tensor]] | None = None
         self._metrics: list[list[dict[str, float]]] | None = None
 
-        self._batch_outputs_fn = partial(
-            self.trainer.get_batch_outputs,
-            batch_estimator_map=batch_estimator_map
-        )
-        self._batch_metrics_fn = partial(
-            self.trainer.get_batch_metrics,
-            batch_estimator_map=batch_estimator_map
-        )
-
         self._data_tuples = None
-
-    @property
-    def outputs(self) -> list[list[Tensor]]:
-        if self._outputs is None:
-            self._outputs = [
-                list(map(self._batch_outputs_fn, loader))
-                for loader in self.dataloaders
-            ]
-        return self._outputs
-
-    @property
-    def metrics(self) -> list[list[dict[str, float]]]:
-        if self._metrics is None:
-            self._metrics = [
-                list(map(self._batch_metrics_fn, loader))
-                for loader in self.dataloaders
-            ]
-        return self._metrics
 
     @property
     def data_tuples(self) -> list[tuple[Tensor, Tensor, str]]:
         """
         Produce data items; to be cached. Zip later with axes
         """
+
+        self.trainer.estimator.eval()
 
         if self._data_tuples is not None:
             return self._data_tuples
@@ -89,10 +62,14 @@ class Plotter[B, K: EstimatorKwargs]:
         for i, loader in enumerate(self.dataloaders):
             label = self.dataloader_labels[i]
 
-            batch = next(iter(loader))
-            est_kwargs = self.batch_estimator_map(batch, self.trainer)
-            actual = self.estimator_to_output_map(est_kwargs)
-            output = self._batch_outputs_fn(batch)
+            actual = torch.cat([
+                self.kw_to_actual(batch_kwargs).detach().cpu()
+                for batch_kwargs in loader
+            ])
+            output = torch.cat([
+                self.trainer.estimator(**batch_kwargs)[0].detach().cpu()
+                for batch_kwargs in loader
+            ])
 
             data_tuples.append((actual, output, label))
 
@@ -218,6 +195,14 @@ class Plotter[B, K: EstimatorKwargs]:
         """
         Note: transform samples in dataloader definitions beforehand if you
         want to change data
+
+        .. todo::
+
+            Merge in logic from general diagnostics, allowing collapse from
+            either dim and transposing.
+
+            Later: multi-trial error bars, or at least the ability to pass that
+            downstream
 
         Parameters:
             row_size:
@@ -462,3 +447,72 @@ class Plotter[B, K: EstimatorKwargs]:
             combine_dims=combine_dims,
             figure_kwargs=figure_kwargs,
         )
+
+    def estimator_diagnostic(
+        self,
+        row_size: int | float = 2,
+        col_size: int | float = 4,
+        session_name: str | None = None,
+        combine_groups: bool = False,
+        combine_metrics: bool = False,
+        transpose_layout: bool = False,
+        figure_kwargs: SubplotsKwargs | None = None,
+    ):
+        session_map = self.trainer._event_log
+        session_name = session_name or next(iter(session_map))
+        groups = session_map[session_name]
+        num_metrics = len(groups[next(iter(groups))])
+        colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
+
+        rows = 1 if combine_groups else len(groups)
+        cols = 1 if combine_metrics else num_metrics
+        if transpose_layout:
+            rows, cols = cols, rows
+
+        fig, axes = self._create_subplots(
+            rows=rows,
+            cols=cols,
+            row_size=row_size,
+            col_size=col_size,
+            figure_kwargs=figure_kwargs,
+        )
+        if transpose_layout:
+            axes = axes.T
+
+        for i, group_name in enumerate(groups):
+            axes_row = axes[0 if combine_groups else i]
+            group_metrics = groups[group_name]
+
+            for j, metric_name in enumerate(group_metrics):
+                ax = axes_row[0 if combine_metrics else j]
+
+                metric_dict = group_metrics[metric_name]
+                metric_data = np.array([
+                    (k, np.mean(v)) for k, v in metric_dict.items()
+                ])
+
+                if combine_groups and combine_metrics:
+                    label = f"{group_name}-{metric_name}"
+                    title_prefix = "all"
+                elif combine_groups:
+                    label = group_name
+                    title_prefix = metric_name
+                # elif combine_metrics:
+                else:
+                    label = metric_name
+                    title_prefix = group_name
+                # else:
+                #     label = ""
+                #     title_prefix = f"{group_name},{metric_name}"
+
+                ax.plot(
+                    metric_data[:, 0],
+                    metric_data[:, 1],
+                    label=label,
+                    # color=colors[j],
+                )
+
+                ax.set_title(f"[{title_prefix}] Metrics over epochs")
+                ax.set_xlabel("epoch", fontstyle='italic')
+                ax.set_ylabel("value", fontstyle='italic')
+                ax.legend()

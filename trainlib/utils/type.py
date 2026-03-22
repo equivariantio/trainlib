@@ -11,7 +11,7 @@ from trainlib.dataset import BatchedDataset
 type AxesArray = np.ndarray[tuple[int, int], np.dtype[np.object_]]
 
 class LoaderKwargs(TypedDict, total=False):
-    batch_size: int
+    batch_size: int | None
     shuffle: bool
     sampler: Sampler | Iterable | None
     batch_sampler: Sampler[list] | Iterable[list] | None
