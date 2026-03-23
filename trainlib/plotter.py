@@ -26,6 +26,8 @@ class Plotter[Kw: EstimatorKwargs]:
       intervals broken over the training epochs at 0, 50, 100, 150, ... and
       highlight the best one, even if that's not actually the single best
       epoch)
+    - Implement data and dimension limits; in the instance dataloaders have
+      huge numbers of samples or labels are high-dimensional
     """
 
     def __init__(
@@ -255,6 +257,12 @@ class Plotter[Kw: EstimatorKwargs]:
 
         return fig, axes
 
+    # def plot_ordered(...): ...
+    #     """
+    #     Simple ordered view of output dimensions, with actual and output
+    #     overlaid.
+    #     """
+
     def plot_actual_output(
         self,
         row_size: int | float = 2,
@@ -457,12 +465,12 @@ class Plotter[Kw: EstimatorKwargs]:
         combine_metrics: bool = False,
         transpose_layout: bool = False,
         figure_kwargs: SubplotsKwargs | None = None,
-    ):
+    ) -> tuple[plt.Figure, AxesArray]:
         session_map = self.trainer._event_log
         session_name = session_name or next(iter(session_map))
         groups = session_map[session_name]
         num_metrics = len(groups[next(iter(groups))])
-        colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
+        # colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
 
         rows = 1 if combine_groups else len(groups)
         cols = 1 if combine_metrics else num_metrics
@@ -513,6 +521,8 @@ class Plotter[Kw: EstimatorKwargs]:
                 )
 
                 ax.set_title(f"[{title_prefix}] Metrics over epochs")
-                ax.set_xlabel("epoch", fontstyle='italic')
-                ax.set_ylabel("value", fontstyle='italic')
+                ax.set_xlabel("epoch")
+                ax.set_ylabel("value")
                 ax.legend()
+
+        return fig, axes

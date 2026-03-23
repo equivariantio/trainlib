@@ -108,7 +108,7 @@ class Trainer[I, Kw: EstimatorKwargs]:
         Set initial tracking parameters for the primary training loop.
         """
 
-        self._epoch: int = 1
+        self._epoch: int = 0
         self._summary = defaultdict(lambda: defaultdict(list))
 
         self._conv_loss = float("inf")
@@ -231,7 +231,9 @@ class Trainer[I, Kw: EstimatorKwargs]:
                 for metric_name, metric_value in estimator_metrics.items():
                     self._log_event(label, metric_name, metric_value)
 
-        return loss_sums
+        avg_losses = [loss_sum / (i+1) for loss_sum in loss_sums]
+
+        return avg_losses
 
     def _eval_loaders(
         self,
@@ -252,6 +254,24 @@ class Trainer[I, Kw: EstimatorKwargs]:
         ``get_batch_outputs()`` or ``get_batch_metrics()`` while iterating over
         batches. This will have no internal side effects and provides much more
         information (just aggregated losses are provided here).
+
+        .. admonition:: On epoch counting
+
+            Epoch counts start at 0 to allow for a sensible place to benchmark
+            the initial (potentially untrained/pre-trained) model before any
+            training data is seen. In the train loop, we increment the epoch
+            immediately, and all logging happens under the epoch value that's
+            set at the start of the iteration (rather than incrementing at the
+            end). Before beginning an additional training iteration, the
+            convergence condition in the ``while`` is effectively checking what
+            happened during the last epoch (the counter has not yet been
+            incremented); if no convergence, we begin again. (This is only
+            being noted because the epoch counting was previously quite
+            different: indexing started at ``1``, we incremented at the end of
+            the loop, and we didn't evaluate the model before the loop began.
+            This affects how we interpret plots and TensorBoard records, for
+            instance, so it's useful to spell out the approach clearly
+            somewhere given the many possible design choices here.)
         """
 
         train_loss = self._eval_epoch(train_loader, "train")
@@ -418,9 +438,10 @@ class Trainer[I, Kw: EstimatorKwargs]:
         self._eval_loaders(train_loader, val_loader, aux_loaders)
         optimizers = self.estimator.optimizers(lr=lr, eps=eps)
 
-        while self._epoch <= max_epochs and not self._converged(
+        while self._epoch < max_epochs and not self._converged(
             self._epoch, stop_after_epochs
         ):
+            self._epoch += 1
             train_frac = f"{self._epoch}/{max_epochs}"
             stag_frac = f"{self._stagnant_epochs}/{stop_after_epochs}"
             print(f"Training epoch {train_frac}...")
@@ -434,20 +455,21 @@ class Trainer[I, Kw: EstimatorKwargs]:
             train_loss, val_loss, _ = self._eval_loaders(
                 train_loader, val_loader, aux_loaders
             )
-            self._conv_loss = sum(val_loss) if val_loss else sum(train_loss)
+            # determine loss to use for measuring convergence
+            conv_loss = val_loss if val_loss else train_loss
+            self._conv_loss = sum(conv_loss) / len(conv_loss)
 
             if self._epoch % summarize_every == 0:
                 self._summarize()
             if self._epoch % chkpt_every == 0:
                 self.save_model()
-            self._epoch += 1
 
         return self.estimator
 
     def _converged(self, epoch: int, stop_after_epochs: int) -> bool:
         converged = False
 
-        if epoch == 1 or self._conv_loss < self._best_val_loss:
+        if epoch == 0 or self._conv_loss < self._best_val_loss:
             self._best_val_loss = self._conv_loss
             self._stagnant_epochs = 0
             self._best_model_state_dict = deepcopy(self.estimator.state_dict())
