@@ -32,6 +32,7 @@ from trainlib.estimator import Estimator, EstimatorKwargs
 from trainlib.utils.map import nested_defaultdict
 from trainlib.dataloader import EstimatorDataLoader
 from trainlib.utils.module import ModelWrapper
+from trainlib.utils.session import ensure_same_device
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -121,6 +122,7 @@ class Trainer[I, Kw: EstimatorKwargs]:
         loader: EstimatorDataLoader[Any, Kw],
         optimizers: tuple[Optimizer, ...],
         max_grad_norm: float | None = None,
+        progress_bar: tqdm | None = None,
     ) -> list[float]:
         """
         Train the estimator for a single epoch.
@@ -128,32 +130,40 @@ class Trainer[I, Kw: EstimatorKwargs]:
 
         loss_sums = []
         self.estimator.train()
-        with tqdm(loader, unit="batch") as batches:
-            for i, batch_kwargs in enumerate(batches):
-                losses = self.estimator.loss(**batch_kwargs)
+        for i, batch_kwargs in enumerate(loader):
+            batch_kwargs = ensure_same_device(batch_kwargs, self.device)
+            losses = self.estimator.loss(**batch_kwargs)
 
-                for o_idx, (loss, optimizer) in enumerate(
-                    zip(losses, optimizers, strict=True)
-                ):
-                    if len(loss_sums) <= o_idx:
-                        loss_sums.append(0.0)
-                    loss_sums[o_idx] += loss.item()
+            for o_idx, (loss, optimizer) in enumerate(
+                zip(losses, optimizers, strict=True)
+            ):
+                if len(loss_sums) <= o_idx:
+                    loss_sums.append(0.0)
+                loss_sums[o_idx] += loss.item()
 
-                    optimizer.zero_grad()
-                    loss.backward()
+                optimizer.zero_grad()
+                loss.backward()
 
-                    # clip gradients for optimizer's parameters
-                    if max_grad_norm is not None:
-                        clip_grad_norm_(
-                            self._get_optimizer_parameters(optimizer),
-                            max_norm=max_grad_norm
-                        )
+                # clip gradients for optimizer's parameters
+                if max_grad_norm is not None:
+                    clip_grad_norm_(
+                        self._get_optimizer_parameters(optimizer),
+                        max_norm=max_grad_norm
+                    )
 
-                    optimizer.step()
+                optimizer.step()
 
-                # set loop loss to running average (reducing if multi-loss)
-                loss_avg = sum(loss_sums) / (len(loss_sums)*(i+1))
-                batches.set_postfix(loss=f"{loss_avg:8.2f}")
+            # set loop loss to running average (reducing if multi-loss)
+            loss_avg = sum(loss_sums) / (len(loss_sums)*(i+1))
+
+            if progress_bar:
+                progress_bar.update(1)
+                progress_bar.set_postfix(
+                    epoch=self._epoch,
+                    mode="opt",
+                    data="train",
+                    loss=f"{loss_avg:8.2f}",
+                )
 
         # step estimator hyperparam schedules
         self.estimator.epoch_step()
@@ -163,7 +173,8 @@ class Trainer[I, Kw: EstimatorKwargs]:
     def _eval_epoch(
         self,
         loader: EstimatorDataLoader[Any, Kw],
-        label: str
+        label: str,
+        progress_bar: tqdm | None = None,
     ) -> list[float]:
         """
         Perform and record validation scores for a single epoch.
@@ -191,45 +202,53 @@ class Trainer[I, Kw: EstimatorKwargs]:
 
         loss_sums = []
         self.estimator.eval()
-        with tqdm(loader, unit="batch") as batches:
-            for i, batch_kwargs in enumerate(batches):
-                losses = self.estimator.loss(**batch_kwargs)
-                
-                # one-time logging
-                if self._epoch == 0:
-                    self._writer.add_graph(
-                        ModelWrapper(self.estimator), batch_kwargs
-                    )
-                # once-per-epoch logging
-                if i == 0:
-                    self.estimator.epoch_write(
-                        self._writer,
-                        step=self._epoch,
-                        group=label,
-                        **batch_kwargs
-                    )
+        for i, batch_kwargs in enumerate(loader):
+            batch_kwargs = ensure_same_device(batch_kwargs, self.device)
+            losses = self.estimator.loss(**batch_kwargs)
 
-                loss_items = []
-                for o_idx, loss in enumerate(losses):
-                    if len(loss_sums) <= o_idx:
-                        loss_sums.append(0.0)
+            # once-per-session logging
+            if self._epoch == 0 and i == 0:
+                self._writer.add_graph(
+                    ModelWrapper(self.estimator), batch_kwargs
+                )
+            # once-per-epoch logging
+            if i == 0:
+                self.estimator.epoch_write(
+                    self._writer,
+                    step=self._epoch,
+                    group=label,
+                    **batch_kwargs
+                )
 
-                    loss_item = loss.item()
-                    loss_sums[o_idx] += loss_item
-                    loss_items.append(loss_item)
+            loss_items = []
+            for o_idx, loss in enumerate(losses):
+                if len(loss_sums) <= o_idx:
+                    loss_sums.append(0.0)
 
-                # set loop loss to running average (reducing if multi-loss)
-                loss_avg = sum(loss_sums) / (len(loss_sums)*(i+1))
-                batches.set_postfix(loss=f"{loss_avg:8.2f}")
+                loss_item = loss.item()
+                loss_sums[o_idx] += loss_item
+                loss_items.append(loss_item)
 
-                # log individual loss terms after each batch
-                for o_idx, loss_item in enumerate(loss_items):
-                    self._log_event(label, f"loss_{o_idx}", loss_item)
+            # set loop loss to running average (reducing if multi-loss)
+            loss_avg = sum(loss_sums) / (len(loss_sums)*(i+1))
 
-                # log metrics for batch
-                estimator_metrics = self.estimator.metrics(**batch_kwargs)
-                for metric_name, metric_value in estimator_metrics.items():
-                    self._log_event(label, metric_name, metric_value)
+            if progress_bar:
+                progress_bar.update(1)
+                progress_bar.set_postfix(
+                    epoch=self._epoch,
+                    mode="eval",
+                    data=label,
+                    loss=f"{loss_avg:8.2f}",
+                )
+
+            # log individual loss terms after each batch
+            for o_idx, loss_item in enumerate(loss_items):
+                self._log_event(label, f"loss_{o_idx}", loss_item)
+
+            # log metrics for batch
+            estimator_metrics = self.estimator.metrics(**batch_kwargs)
+            for metric_name, metric_value in estimator_metrics.items():
+                self._log_event(label, metric_name, metric_value)
 
         avg_losses = [loss_sum / (i+1) for loss_sum in loss_sums]
 
@@ -240,6 +259,7 @@ class Trainer[I, Kw: EstimatorKwargs]:
         train_loader: EstimatorDataLoader[Any, Kw],
         val_loader: EstimatorDataLoader[Any, Kw] | None = None,
         aux_loaders: list[EstimatorDataLoader[Any, Kw]] | None = None,
+        progress_bar: tqdm | None = None,
     ) -> tuple[list[float], list[float] | None, *list[float]]:
         """
         Evaluate estimator over each provided dataloader.
@@ -274,12 +294,15 @@ class Trainer[I, Kw: EstimatorKwargs]:
             somewhere given the many possible design choices here.)
         """
 
-        train_loss = self._eval_epoch(train_loader, "train")
-        val_loss = self._eval_epoch(val_loader, "val") if val_loader else None
+        train_loss = self._eval_epoch(train_loader, "train", progress_bar)
+
+        val_loss = None
+        if val_loader is not None:
+            val_loss = self._eval_epoch(val_loader, "val", progress_bar) 
 
         aux_loaders = aux_loaders or []
         aux_losses = [
-            self._eval_epoch(aux_loader, f"aux{i}")
+            self._eval_epoch(aux_loader, f"aux{i}", progress_bar)
             for i, aux_loader in enumerate(aux_loaders)
         ]
         
@@ -433,9 +456,10 @@ class Trainer[I, Kw: EstimatorKwargs]:
         self._session_name = session_name or str(int(time.time()))
         tblog_path = Path(self.tblog_dir, self._session_name)
         self._writer = summary_writer or SummaryWriter(f"{tblog_path}")
+        progress_bar = tqdm(train_loader, unit="batch")
 
         # evaluate model on dataloaders once before training starts
-        self._eval_loaders(train_loader, val_loader, aux_loaders)
+        self._eval_loaders(train_loader, val_loader, aux_loaders, progress_bar)
         optimizers = self.estimator.optimizers(lr=lr, eps=eps)
 
         while self._epoch < max_epochs and not self._converged(
@@ -444,16 +468,21 @@ class Trainer[I, Kw: EstimatorKwargs]:
             self._epoch += 1
             train_frac = f"{self._epoch}/{max_epochs}"
             stag_frac = f"{self._stagnant_epochs}/{stop_after_epochs}"
-            print(f"Training epoch {train_frac}...")
-            print(f"Stagnant epochs {stag_frac}...")
+            #print(f"Training epoch {train_frac}...")
+            #print(f"Stagnant epochs {stag_frac}...")
 
             epoch_start_time = time.time()
-            self._train_epoch(train_loader, optimizers, max_grad_norm)
+            self._train_epoch(
+                train_loader,
+                optimizers,
+                max_grad_norm,
+                progress_bar=progress_bar
+            )
             epoch_end_time = time.time() - epoch_start_time
             self._log_event("train", "epoch_duration", epoch_end_time)
 
-            train_loss, val_loss, _ = self._eval_loaders(
-                train_loader, val_loader, aux_loaders
+            train_loss, val_loss, *_ = self._eval_loaders(
+                train_loader, val_loader, aux_loaders, progress_bar
             )
             # determine loss to use for measuring convergence
             conv_loss = val_loss if val_loss else train_loss
@@ -491,6 +520,7 @@ class Trainer[I, Kw: EstimatorKwargs]:
         print(f"==== Epoch [{self._epoch}] summary ====")
         for (group, name), epoch_map in self._summary.items():
             for epoch, values in epoch_map.items():
+                # compute average over batch items recorded for the epoch
                 mean = torch.tensor(values).mean().item()
                 self._writer.add_scalar(f"{group}-{name}", mean, epoch)
                 if epoch == self._epoch:
