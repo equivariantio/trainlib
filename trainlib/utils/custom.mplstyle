@@ -11,6 +11,7 @@ font.cursive                  : DejaVu Sans
 mathtext.fontset              : dejavuserif
 font.size                     : 9
 figure.titlesize              : 9
+figure.labelsize              : 9
 legend.fontsize               : 9
 axes.titlesize                : 9
 axes.labelsize                : 9
