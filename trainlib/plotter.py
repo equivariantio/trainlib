@@ -3,6 +3,7 @@ from collections.abc import Callable
 
 import numpy as np
 import torch
+import pandas as pd
 import matplotlib.pyplot as plt
 from torch import Tensor
 
@@ -529,3 +530,33 @@ class Plotter[Kw: EstimatorKwargs]:
                 ax.legend()
 
         return fig, axes
+
+    def estimator_table(
+        self, session_name: str | None = None,
+    ) -> dict[str, pd.DataFrame]:
+        group_tables = {}
+        session_map = self.trainer._event_log
+        session_name = session_name or next(iter(session_map))
+        groups = session_map[session_name]
+
+        for  group_name in groups:
+            group_metrics = groups[group_name]
+            group_series = []
+
+            for metric_name in group_metrics:
+                metric_dict = group_metrics[metric_name]
+                metric_data = np.array([
+                    (k, np.mean(v)) for k, v in metric_dict.items()
+                ])
+
+                metric_series = pd.Series(
+                    metric_data[:, 1],
+                    index=metric_data[:, 0],
+                    name=metric_name
+                )
+                # group_metric_data[group_name][metric_name] = metric_data
+                group_series.append(metric_series)
+
+            group_tables[group_name] = pd.concat(group_series, axis=1)
+
+        return group_tables

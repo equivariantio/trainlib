@@ -117,6 +117,12 @@ class SlidingWindowDataset(TupleDataset[Tensor]):
             TODO: implement options for `fill_with`; currently just passing
             through a `pad_mode` the Functional call, which does the job
 
+            num_windows: number of items in the domain for which windows should
+              be calculated. For instance, when the domain is a sequence of
+              tensor tuples (the expected type), the first `num_windows`
+              elements of each tuple will be used to form the sliding windows.
+              The remaining items of each tuple will be used to form the
+              (non-sliding) target tensors.
             fill_with: strategy to use for padding values in windows
               - `zero`: fill with zeros
               - `left`: use nearest window column (repeat leftmost)

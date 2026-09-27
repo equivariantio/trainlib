@@ -102,8 +102,8 @@ class LSTM[Kw: RNNKwargs](Estimator[Kw]):
         predictions = self(**kwargs)[0]
         labels = kwargs["labels"]
 
-        yield F.mse_loss(predictions, labels)
-        #yield F.l1_loss(predictions, labels)
+        #yield F.mse_loss(predictions, labels)
+        yield F.l1_loss(predictions, labels)
 
     def metrics(self, **kwargs: Unpack[Kw]) -> dict[str, float]:
         with torch.no_grad():
@@ -444,8 +444,8 @@ class ConvGRU[Kw: RNNKwargs](Estimator[Kw]):
         # squeeze last dim; we've mapped T -> 1
         predictions = predictions.squeeze(-1)
 
-        yield F.mse_loss(predictions, labels, reduction="mean")
-        #yield F.l1_loss(predictions, labels)
+        # yield F.mse_loss(predictions, labels, reduction="mean")
+        yield F.l1_loss(predictions, labels)
 
     def metrics(self, **kwargs: Unpack[Kw]) -> dict[str, float]:
         with torch.no_grad():
