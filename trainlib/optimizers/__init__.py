@@ -5,7 +5,7 @@ from trainlib.loss import Loss
 from trainlib.optimizer import Optimizer
 from trainlib.utils.text import camel_to_snake
 from trainlib.utils.type import OptimizerComp
-from trainlib.optimizer.simple import SipmleOptimizer
+from trainlib.optimizers.simple import SimpleOptimizer
 
 _optimizer_comps: list[type[OptimizerComp]] = [
     Adam, AdamW, SGD

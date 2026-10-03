@@ -9,21 +9,16 @@ from trainlib.estimators.adversarial import (
 class AdversarialOptimizer[Kw: AdversarialEstimatorKwargs](Optimizer[Kw]):
     def __init__(
         self,
-        estimator: AdversarialEstimator[Kw],
         optimizer: type[OptimizerComp],
         optimizer_kwargs: OptimizerKwargs,
         **kwargs,
     ) -> None:
-        super().__init__(estimator, **kwargs)
+        super().__init__(**kwargs)
 
-        # self.optimizer = optimizer
-        # self.optimizer_kwargs = optimizer_kwargs
+        self.optimizer_comp = optimizer
+        self.optimizer_kwargs = dict(optimizer_kwargs)
 
-        self.optimizer = optimizer(
-            self.estimator.parameters(),
-            **optimizer_kwargs,
+    def build_components(self) -> tuple[OptimizerComp, ...]:
+        return (
+            self._prepare_optimizer(self.optimizer_comp, self.optimizer_kwargs),
         )
-
-    @property
-    def components(self) -> tuple[OptimizerComp, ...]:
-        return (self.optimizer,)

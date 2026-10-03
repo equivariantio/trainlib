@@ -4,21 +4,18 @@ from collections.abc import Generator
 from torch import Tensor
 
 from trainlib.loss import Loss
-from trainlib.estimator import Estimator
-from trainlib.objective import ObjectiveKwargs
+from trainlib.objective import SupervisedObjectiveKwargs
 from trainlib.utils.type import LossComp, LossKwargs
 
 
-class CompositeLoss[Kw: ObjectiveKwargs](Loss[Kw]):
+class CompositeLoss[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](Loss[Kw]):
     def __init__(
         self,
-        estimator: Estimator[Kw],
         loss_comp_tuple: tuple[type[LossComp], ...],
         loss_kwargs_tuple: tuple[LossKwargs, ...],
         weights: tuple[float, ...],
-        **kwargs,
     ) -> None:
-        super().__init__(estimator, **kwargs)
+        super().__init__()
 
         self.weights = weights
         self.losses = tuple(
@@ -29,9 +26,10 @@ class CompositeLoss[Kw: ObjectiveKwargs](Loss[Kw]):
         )
 
     def __call__(self, **kwargs: Unpack[Kw]) -> Generator[Tensor]:
-        output = self.estimator(**kwargs)
+        output = self.estimator(**kwargs)[0]
+        labels = kwargs["labels"]
         values = [
-            w * loss(output)
+            w * loss(output, labels)
             for (w, loss) in zip(self.weights, self.losses, strict=True)
         ]
 

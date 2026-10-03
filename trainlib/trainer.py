@@ -23,7 +23,7 @@ from collections import defaultdict
 
 import torch
 from tqdm import tqdm
-from torch import cuda, Tensor
+from torch import cuda
 from torch.utils.tensorboard import SummaryWriter
 
 from trainlib.loss import Loss
@@ -73,7 +73,7 @@ class Trainer[I, Kw: ObjectiveKwargs]:
             estimator: ``Estimator`` model object
             loss: ``Loss`` objective for estimator training
             optimizer: ``Optimizer`` policy
-            validation_loss: optional separate objective for model selection
+            val_loss: optional separate objective for model selection
             device: device on which to carry out training
             chkpt_dir: directory to write model checkpoints
             tblog_dir: directory to write TensorBoard logs
@@ -112,12 +112,11 @@ class Trainer[I, Kw: ObjectiveKwargs]:
 
         self.estimator = estimator
         self.estimator.to(self.device)
-        self.optimizer = optimizer
+        self.optimizer = optimizer.bind(self.estimator)
 
-        self.loss = loss
-        self.loss.to(self.device)
+        self.loss = loss.bind(self.estimator).to(self.device)
         self.val_loss = (
-            val_loss.to(self.device)
+            val_loss.bind(self.estimator).to(self.device)
             if val_loss is not None else self.loss
         )
 
@@ -173,6 +172,7 @@ class Trainer[I, Kw: ObjectiveKwargs]:
 
         loss_sums = []
         self.estimator.train()
+        self.loss.train()
         for i, batch_kwargs in enumerate(loader):
             batch_kwargs = ensure_same_device(batch_kwargs, self.device)
             losses = self.loss(**batch_kwargs)
@@ -244,9 +244,10 @@ class Trainer[I, Kw: ObjectiveKwargs]:
         loss_sums = []
         objective = self.loss if label == "train" else self.val_loss
         self.estimator.eval()
+        objective.eval()
         for i, batch_kwargs in enumerate(loader):
             batch_kwargs = ensure_same_device(batch_kwargs, self.device)
-            losses = objective.loss(**batch_kwargs)
+            losses = objective(**batch_kwargs)
 
             # once-per-session logging
             if self.trace_graph and self._epoch == 0 and i == 0:
@@ -524,7 +525,6 @@ class Trainer[I, Kw: ObjectiveKwargs]:
             self._stagnant_epochs += 1
 
         if self._stagnant_epochs >= stop_after_epochs:
-            self.estimator.load_state_dict(self._best_model_state_dict)
             converged = True
 
         return converged
@@ -596,4 +596,3 @@ class Trainer[I, Kw: ObjectiveKwargs]:
 
         model_dict = torch.load(model_buff, weights_only=True)
         self.estimator.load_state_dict(model_dict)
-

@@ -3,27 +3,23 @@ from collections.abc import Generator
 
 from torch import Tensor
 
-from trainlib.estimator import Estimator, EstimatorKwargs
-from trainlib.utils.type import LossComp
+from trainlib.loss import Loss
+from trainlib.objective import UnsupervisedObjectiveKwargs
+from trainlib.utils.type import LossComp, LossKwargs
 
 
-class SupervisedLoss[Kw: UnsupervisedEstimatorKwargs](Loss[Kw]):
+class UnsupervisedLoss[Kw: UnsupervisedObjectiveKwargs[Tensor]](Loss[Kw]):
     def __init__(
         self,
-        estimator: UnsupervisedEstimator[Kw],
         loss_comp: type[LossComp],
         loss_kwargs: LossKwargs,
-        **kwargs,
     ) -> None:
-        super(estimator, **kwargs)
-
-        # self.loss_comp = loss_comp
-        # self.loss_kwargs = loss_kwargs
-
+        super().__init__()
         self.loss = loss_comp(**loss_kwargs)
 
     def __call__(self, **kwargs: Unpack[Kw]) -> Generator[Tensor]:
-        output = self.estimator(**kwargs)
+        output = self.estimator(**kwargs)[0]
+
         yield self.loss(output)
 
     @property

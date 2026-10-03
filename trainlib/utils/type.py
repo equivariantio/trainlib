@@ -1,4 +1,4 @@
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict
 from collections.abc import Callable, Iterable, Sequence
 
 import numpy as np
@@ -60,17 +60,13 @@ class OptimizerKwargs(TypedDict, total=False):
     fused: bool | None
 
 class LossKwargs(TypedDict, total=False):
-    # TODO: go grab all loss items
-    lr: float | Tensor
-    betas: tuple[float | Tensor, float | Tensor]
-    eps: float
-    weight_decay: float
-    amsgrad: bool
-    maximize: bool
-    foreach: bool | None
-    capturable: bool
-    differentiable: bool
-    fused: bool | None
+    reduction: Literal["none", "mean", "sum"]
+    weight: Tensor | None
+    pos_weight: Tensor | None
+    ignore_index: int
+    label_smoothing: float
+    beta: float
+    delta: float
 
 class SubplotsKwargs(TypedDict, total=False):
     sharex: bool | str

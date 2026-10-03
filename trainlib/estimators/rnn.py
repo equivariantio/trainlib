@@ -1,5 +1,5 @@
 import logging
-from typing import Unpack, NotRequired
+from typing import Unpack
 from collections.abc import Generator
 
 import torch
@@ -9,11 +9,8 @@ from torch.optim import Optimizer
 from torch.utils.tensorboard import SummaryWriter
 
 from trainlib.utils import op
-from trainlib.estimator import Estimator
-from trainlib.objective import (
-    SupervisedObjectiveKwargs,
-    SupervisedAuxiliaryObjectiveKwargs,
-)
+from trainlib.estimator import SupervisedEstimator
+from trainlib.objective import SupervisedObjectiveKwargs
 from trainlib.utils.type import OptimizerKwargs
 from trainlib.utils.module import get_grad_norm
 from trainlib.estimators.tdnn import TDNNLayer
@@ -21,9 +18,11 @@ from trainlib.estimators.tdnn import TDNNLayer
 logger: logging.Logger = logging.getLogger(__name__)
 
 
-class LSTM[Kw: SupervisedObjectiveKwargs](Estimator[Kw]):
+class LSTM[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
+    SupervisedEstimator[Kw]
+):
     """
-    Base RNN architecture.
+    Base LSTM architecture.
     """
 
     def __init__(
@@ -101,7 +100,7 @@ class LSTM[Kw: SupervisedObjectiveKwargs](Estimator[Kw]):
         predictions = self(**kwargs)[0]
         labels = kwargs["labels"]
 
-        #yield F.mse_loss(predictions, labels)
+        # yield F.mse_loss(predictions, labels)
         yield F.l1_loss(predictions, labels)
 
     def metrics(self, **kwargs: Unpack[Kw]) -> dict[str, float]:
@@ -120,15 +119,14 @@ class LSTM[Kw: SupervisedObjectiveKwargs](Estimator[Kw]):
             "mse": mse,
             "mae": mae,
             "r2": r2,
-            "grad_norm": get_grad_norm(self)
+            "grad_norm": get_grad_norm(self),
         }
 
     def optimizers(
         self,
         **kwargs: Unpack[OptimizerKwargs],
     ) -> tuple[Optimizer, ...]:
-        """
-        """
+        """ """
 
         default_kwargs: Unpack[OptimizerKwargs] = {
             "lr": 1e-3,
@@ -164,7 +162,9 @@ class LSTM[Kw: SupervisedObjectiveKwargs](Estimator[Kw]):
         logger.info(f"| > {self.output_dim=}")
 
 
-class MultiheadLSTM[Kw: SupervisedAuxiliaryObjectiveKwargs](Estimator[Kw]):
+class MultiheadLSTM[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
+    SupervisedEstimator[Kw]
+):
     def __init__(
         self,
         input_dim: int,
@@ -194,10 +194,9 @@ class MultiheadLSTM[Kw: SupervisedAuxiliaryObjectiveKwargs](Estimator[Kw]):
 
         lstm_out_dim = hidden_dim * (2 if bidirectional else 1)
         self.dense_z_out = nn.Linear(lstm_out_dim, output_dim)
-        self.dense_z_heads = nn.ModuleList([
-            nn.Linear(lstm_out_dim, head_dim)
-            for head_dim in self.head_dims
-        ])
+        self.dense_z_heads = nn.ModuleList(
+            [nn.Linear(lstm_out_dim, head_dim) for head_dim in self.head_dims]
+        )
 
         # weight initialization for LSTM layers
         def init_weights(m: nn.Module) -> None:
@@ -247,16 +246,13 @@ class MultiheadLSTM[Kw: SupervisedAuxiliaryObjectiveKwargs](Estimator[Kw]):
             yield F.mse_loss(pred, labels) + F.mse_loss(pred_aux, aux_labels)
 
     def metrics(self, **kwargs: Unpack[Kw]) -> dict[str, float]:
-        return {
-            "grad_norm": get_grad_norm(self)
-        }
+        return {"grad_norm": get_grad_norm(self)}
 
     def optimizers(
         self,
         **kwargs: Unpack[OptimizerKwargs],
     ) -> tuple[Optimizer, ...]:
-        """
-        """
+        """ """
 
         default_kwargs: Unpack[OptimizerKwargs] = {
             "lr": 1e-3,
@@ -292,7 +288,9 @@ class MultiheadLSTM[Kw: SupervisedAuxiliaryObjectiveKwargs](Estimator[Kw]):
         logger.info(f"| > {self.output_dim=}")
 
 
-class ConvGRU[Kw: SupervisedObjectiveKwargs](Estimator[Kw]):
+class ConvGRU[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
+    SupervisedEstimator[Kw]
+):
     """
     Base recurrent convolutional architecture.
 
@@ -359,7 +357,7 @@ class ConvGRU[Kw: SupervisedObjectiveKwargs](Estimator[Kw]):
                 conv_dim,
                 kernel_size=self.conv_kernel_sizes[i],
                 dilation=self.conv_dilations[i],
-                #pad=False,
+                # pad=False,
             )
             self.receptive_field += tdnn_layer.receptive_field
 
@@ -368,10 +366,7 @@ class ConvGRU[Kw: SupervisedObjectiveKwargs](Estimator[Kw]):
 
         # self.dense_in = nn.Linear(self.input_dim, gru_dim)
         self.dense_in = TDNNLayer(
-            self.input_dim,
-            gru_dim,
-            kernel_size=1,
-            pad=False
+            self.input_dim, gru_dim, kernel_size=1, pad=False
         )
         # will be (B, T, C), applies indep at each time step across channels
         # self.dense_z = nn.Linear(layer_in_dim, self.output_dim)
@@ -456,15 +451,14 @@ class ConvGRU[Kw: SupervisedObjectiveKwargs](Estimator[Kw]):
             "mse": mse,
             "mae": mae,
             "r2": r2,
-            "grad_norm": get_grad_norm(self)
+            "grad_norm": get_grad_norm(self),
         }
 
     def optimizers(
         self,
         **kwargs: Unpack[OptimizerKwargs],
     ) -> tuple[Optimizer, ...]:
-        """
-        """
+        """ """
 
         default_kwargs: Unpack[OptimizerKwargs] = {
             "lr": 1e-3,

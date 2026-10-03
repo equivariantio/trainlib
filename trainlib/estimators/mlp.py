@@ -8,7 +8,7 @@ from torch import nn, Tensor
 from torch.optim import Optimizer
 from torch.utils.tensorboard import SummaryWriter
 
-from trainlib.estimator import Estimator
+from trainlib.estimator import SupervisedEstimator
 from trainlib.objective import SupervisedObjectiveKwargs
 from trainlib.utils.type import OptimizerKwargs
 from trainlib.utils.module import get_grad_norm
@@ -16,7 +16,7 @@ from trainlib.utils.module import get_grad_norm
 logger: logging.Logger = logging.getLogger(__name__)
 
 
-class MLP[Kw: SupervisedObjectiveKwargs](Estimator[Kw]):
+class MLP[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](SupervisedEstimator[Kw]):
     """
     Base multi-layer perceptron (MLP) architecture.
     """
@@ -38,6 +38,12 @@ class MLP[Kw: SupervisedObjectiveKwargs](Estimator[Kw]):
             input_dim: dimensionality of the input
             output_dim: dimensionality of the output
             hidden_dims: dimensionalities of hidden layers
+            norm_layer: normalization layer module 
+            activation_fn: activation function
+            inplace: 
+            bias: whether to 
+            dropout: dropout probability
+            verbose: whether to enable verbose logging
         """
 
         super().__init__()

@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import Unpack
+from typing import Self, Unpack
 from collections.abc import Generator
 
 from torch import Tensor
@@ -20,18 +20,21 @@ class Loss[Kw: ObjectiveKwargs](ABC):
     more of the structure that *supports* a class of losses rather than a
     concrete loss itself.
 
-    The intended general form is to accept an estimator and a collection of
-    to-be-initialized-loss callables, and have the Loss class be responsible
-    for mapping data through/combine the estimator outputs and loss operators.
+    Construction configures the loss components. Trainer binds the estimator
+    after placing it on its device. The loss flow then accesses that model
+    through ``self.estimator``. Binding selects the model; ``to`` separately
+    places the loss components and their buffers on the desired device.
 
     Method override guide:
 
-    - ``__init__``: handle any parameterized scheme desired (on top of the
-      required ``estimator``). Any loss components (i.e., concrete torch losses
+    - ``__init__``: call the base initializer and configure the loss flow.
+      Any loss components (i.e., concrete torch losses
       of type ``LossComp``) should be *constructed here*.
     - ``__call__``: implement the computational loss flow. This is the actual
       sequence of pushing values through the loss operators, and any other
       transformations, before yielding the (possible sequence of) loss values.
+      This can only be called once an estimator has been bound with
+      ``.bind()``.
     - ``.components``: should collect up all loss components (which should
       formally be ``nn.Modules``) and return them in a tuple. Any such
       components can be held in whatever structures/variables you'd like for
@@ -58,12 +61,39 @@ class Loss[Kw: ObjectiveKwargs](ABC):
        weights).
     """ 
 
-    def __init__(self, estimator: Estimator[Kw]) -> None:
+    def __init__(self) -> None:
+        self._estimator: Estimator[Kw] | None = None
+        self.training = True
+
+    @property
+    def estimator(self) -> Estimator[Kw]:
+        if self._estimator is None:
+            raise RuntimeError("Bind the loss to an estimator before computing it")
+        return self._estimator
+
+    def bind(self, estimator: Estimator[Kw]) -> Self:
         """
-        Note: any loss components should be constructed here so that they
-        remain persistent throughout the lifetime of the object.
+        Bind an estimator to this flow without recreating loss components.
+
+        Rebinding the same model has no effect, but a different model requires
+        a new ``Loss`` instance to avoid state transfer conflicts.
         """
-        self.estimator = estimator
+        if self._estimator is not None and self._estimator is not estimator:
+            raise ValueError("Loss is already bound to a different estimator")
+        self._estimator = estimator
+        return self
+
+    def train(self, mode: bool = True) -> Self:
+        """
+        Set the mode for loss components.
+        """
+        for component in self.components:
+            component.train(mode)
+        self.training = mode
+        return self
+
+    def eval(self) -> Self:
+        return self.train(False)
 
     @abstractmethod
     def __call__(self, **kwargs: Unpack[Kw]) -> Generator[Tensor]:
@@ -84,16 +114,15 @@ class Loss[Kw: ObjectiveKwargs](ABC):
             class SupervisedLoss[Kw: SupervisedLossKwargs](Loss[Kw]):
                 def __init__(
                     self,
-                    estimator: SupervisedEstimator[Kw]],
-                    criterion: Callable[..., Tensor]
+                    criterion: LossComp
                 ) -> None:
-                    self.estimator = estimator
+                    super().__init__()
                     self.criterion = criterion
 
                 def __call__(self, **kwargs: Unpack[Kw]):
-                    output = self.estimator(**kwargs)
+                    output = self.estimator(**kwargs)[0]
                     labels = kwargs["labels"]
-                    yield self.criterion(predicted, labels)
+                    yield self.criterion(output, labels)
 
         Note that the method itself implements a generator, yielding possibly
         many loss values in sequence (allowing later terms to be computed using
@@ -119,7 +148,7 @@ class Loss[Kw: ObjectiveKwargs](ABC):
         """
         ...
 
-    def to(self, device: str) -> "Loss":
+    def to(self, device: str) -> Self:
         for component in self.components:
             if any(p.requires_grad for p in component.parameters()):
                 raise ValueError(
