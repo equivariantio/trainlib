@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 from torch import Tensor
 
 from trainlib.trainer import Trainer
-from trainlib.estimator import EstimatorKwargs
+from trainlib.objective import ObjectiveKwargs
 from trainlib.dataloader import EstimatorDataLoader
 from trainlib.utils.type import AxesArray, SubplotsKwargs
 
@@ -16,7 +16,7 @@ type SubplotFn = Callable[[plt.Axes, int, Tensor, Tensor], None]
 type ContextFn = Callable[[plt.Axes, str], None]
 
 
-class Plotter[Kw: EstimatorKwargs]:
+class Plotter[Kw: ObjectiveKwargs]:
     """
     TODOs:
 

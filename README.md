@@ -1,7 +1,7 @@
 # Overview
 Minimal framework for ML modeling, supporting advanced dataset operations and
 streamlined training workflows.
-
+    
 # Install
 The `trainlib` package can be installed from PyPI:
 
@@ -31,16 +31,16 @@ pip install trainlib
   `ParamSpec`-based typing scheme to better orchestrate alignment in the
   `Trainer.train()` loop, e.g., so we can statically check whether a dataset
   appears to be fulfilling the argument requirements for the estimator's
-  `loss()` / `metrics()`  methods. Something like
+  `forward()` / `metrics()`  methods. Something like
 
   ```py
   class Estimator[**P](nn.Module):
-      def loss(
+      def forward(
           self,
           input: Tensor,
           *args: P.args,
           **kwargs: P.kwargs,
-      ) -> Generator:
+      ) -> Tensor:
           ...
 
   class Trainer[**P]:
@@ -92,7 +92,10 @@ pip install trainlib
 
   Here there's no way for me to shape a `ParamSpec` to indicate arbitrarily
   many arguments of a fixed type (`I` in this case) to allow me to unpack my
-  item tuples into an appropriate `PackedItem`.
+  item tuples into an appropriate `PackedItem` (since `ParamSpec` isn't exactly
+  controllable in that way; it's meant make a generic signature expressible as
+  a type variable, *not to express particular shapes* of the types in that
+  signature).
 
   Until this (among other issues) becomes clearer, I'm setting up around a
   simpler `TypedDict` type variable. We won't have particularly strong static

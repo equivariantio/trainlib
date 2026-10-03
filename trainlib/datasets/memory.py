@@ -90,6 +90,11 @@ class RandomXYDataset(TupleDataset[Tensor]):
         output_dim: int,
         **kwargs: Unpack[DatasetKwargs],
     ) -> None:
+        """
+        Note: despite the reported type error, ``TensorDataset`` is
+        structurally a ``Sequence[tuple[Tensor, ...]]`` type since it
+        implements ``__getitem__`` and ``__len__``.
+        """
         domain = SequenceDomain[tuple[Tensor, Tensor]](
             TensorDataset(
                 torch.randn((num_samples, input_dim)),

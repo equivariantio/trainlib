@@ -20,7 +20,20 @@
     "dataloader_kwargs": {
         "batch_size": 16
     },
+    "loss": {
+        "name": "mse",
+        "prediction": 0
+    },
+    "optimizer": {
+        "name": "adamw",
+        "max_grad_norm": 1.0,
+        "kwargs": {
+            "lr": 0.001,
+            "weight_decay": 0.0001
+        }
+    },
     "train_kwargs": {
+        "loss_inputs": {"target": "labels"},
         "summarize_every": 20,
         "max_epochs": 100,
         "stop_after_epochs": 100

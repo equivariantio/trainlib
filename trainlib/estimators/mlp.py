@@ -1,5 +1,5 @@
 import logging
-from typing import Unpack, NotRequired
+from typing import Unpack
 from collections.abc import Callable, Generator
 
 import torch
@@ -8,22 +8,17 @@ from torch import nn, Tensor
 from torch.optim import Optimizer
 from torch.utils.tensorboard import SummaryWriter
 
-from trainlib.estimator import Estimator, EstimatorKwargs
+from trainlib.estimator import Estimator
+from trainlib.objective import SupervisedObjectiveKwargs
 from trainlib.utils.type import OptimizerKwargs
 from trainlib.utils.module import get_grad_norm
-from trainlib.estimators.tdnn import TDNNLayer
 
 logger: logging.Logger = logging.getLogger(__name__)
 
 
-class MLPKwargs(EstimatorKwargs):
-    inputs: Tensor
-    labels: NotRequired[Tensor]
-
-
-class MLP[Kw: MLPKwargs](Estimator[Kw]):
+class MLP[Kw: SupervisedObjectiveKwargs](Estimator[Kw]):
     """
-    Base MLP architecture.
+    Base multi-layer perceptron (MLP) architecture.
     """
 
     def __init__(

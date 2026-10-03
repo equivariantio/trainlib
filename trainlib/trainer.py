@@ -24,45 +24,60 @@ from collections import defaultdict
 import torch
 from tqdm import tqdm
 from torch import cuda, Tensor
-from torch.optim import Optimizer
-from torch.nn.utils import clip_grad_norm_
 from torch.utils.tensorboard import SummaryWriter
 
-from trainlib.estimator import Estimator, EstimatorKwargs
+from trainlib.loss import Loss
+from trainlib.estimator import Estimator
+from trainlib.objective import ObjectiveKwargs
+from trainlib.optimizer import Optimizer
 from trainlib.utils.map import nested_defaultdict
-from trainlib.dataloader import EstimatorDataLoader
+from trainlib.dataloader import DataLoader
 from trainlib.utils.module import ModelWrapper
 from trainlib.utils.session import ensure_same_device
 
 logger: logging.Logger = logging.getLogger(__name__)
 
 
-class Trainer[I, Kw: EstimatorKwargs]:
+class Trainer[I, Kw: ObjectiveKwargs]:
     """
-    Training interface for optimizing parameters of ``Estimators`` with
-    ``Datasets``.
+    Training interface for optimizing parameters of ``Estimators``.
 
-    This class is generic to a dataset item type ``I`` and an estimator kwarg
+    The ``Trainer`` primarily servers as a *generic orchestrator of
+    objectives*. Compatible objective-wise constructs like ``Estimator``,
+    ``Loss``, ``Optimizer``, ``DataLoader``, ``Plotter``, ``Reporter``, etc,
+    all coalesce here, collectively representing a highly configurable class of
+    model training and reporting pipelines.
+
+    This class is generic to a dataset item type ``I`` and an objective kwarg
     type ``Kw``. These are the two primary components ``Trainer`` objects need
     to coordinate: they ultimately rely on a provided map to ensure data items
     (type ``I``) from a dataset are appropriately routed as inputs to key
-    estimator methods (like ``forward()`` and ``loss()``), which accept inputs
-    of type ``Kw``.
+    estimator methods (namely ``forward()``) and ``Loss`` operators, which
+    should generally be coordinated around the same object type and accept
+    arguments of shape ``Kw``.
     """
 
     def __init__(
         self,
         estimator: Estimator[Kw],
+        optimizer: Optimizer[Kw],
+        loss: Loss[Kw],
+        val_loss: Loss[Kw] | None = None,
         device: str | None = None,
         chkpt_dir: str = "chkpt/",
         tblog_dir: str = "tblog/",
+        trace_graph: bool = False,
     ) -> None:
         """
         Parameters:
             estimator: ``Estimator`` model object
+            loss: ``Loss`` objective for estimator training
+            optimizer: ``Optimizer`` policy
+            validation_loss: optional separate objective for model selection
             device: device on which to carry out training
             chkpt_dir: directory to write model checkpoints
             tblog_dir: directory to write TensorBoard logs
+            trace_graph: whether to enable TensorBoard tracing for model output
         """
 
         self.device: str
@@ -97,6 +112,16 @@ class Trainer[I, Kw: EstimatorKwargs]:
 
         self.estimator = estimator
         self.estimator.to(self.device)
+        self.optimizer = optimizer
+
+        self.loss = loss
+        self.loss.to(self.device)
+        self.val_loss = (
+            val_loss.to(self.device)
+            if val_loss is not None else self.loss
+        )
+
+        self.trace_graph = trace_graph
         self._event_log = nested_defaultdict(4, list)
 
         self.chkpt_dir = Path(chkpt_dir).resolve()
@@ -104,25 +129,30 @@ class Trainer[I, Kw: EstimatorKwargs]:
 
         self.reset()
 
-    def reset(self, resume: bool = False) -> None:
+    def reset(self, keep_history: bool = False) -> None:
         """
-        Set initial tracking parameters for the primary training loop.
+        Reset tracking parameters for the primary training loop.
 
         Parameters:
-            resume: if ``True``, just resets the stagnant epoch counter, with
-                the aims of continuing any existing training state under
-                resumed ``train()`` call. This should likely only be set when
-                training is continued on the same dataset and the goal is to
-                resume convergence loss-based scoring for a fresh set of
-                epochs. If even that element of the training loop should resume
-                (which should only happen if a training loop was interrupted or
-                a max epoch limit was reached), then this method shouldn't be
-                called at all between ``train()`` invocations.
+            keep_history: whether to preserve core state variables tracking
+                best model/loss/optimizers seen during previous training
+                sessions. By default (``keep_history=False``), all tracked
+                state variables are fully reset, meaning subsequent ``train()``
+                calls will effectively treat the current (possibly already
+                trained) estimator as if it were a new model starting point. In
+                other words, best model/loss states are only tracked from there
+                on out.
+
+                If set to ``True``, existing state tracking variables are left
+                untouched, but the stagnant epoch counter is reset. This allows
+                subsequent ``train()`` calls to "resume" with a refreshed
+                tolerance for unchanging model performance without wiping
+                session history. 
         """
 
         self._stagnant_epochs = 0
 
-        if not resume:
+        if not keep_history:
             self._epoch: int = 0
             self._summary = defaultdict(lambda: defaultdict(list))
 
@@ -130,12 +160,11 @@ class Trainer[I, Kw: EstimatorKwargs]:
             self._best_conv_loss = float("inf")
             self._best_conv_epoch = 0
             self._best_model_state_dict: dict[str, Any] = {}
+            self._best_optimizer_states: list[dict[str, Any]] = []
 
     def _train_epoch(
         self,
-        loader: EstimatorDataLoader[Any, Kw],
-        optimizers: tuple[Optimizer, ...],
-        max_grad_norm: float | None = None,
+        loader: DataLoader[Any, Kw],
         progress_bar: tqdm | None = None,
     ) -> list[float]:
         """
@@ -146,10 +175,10 @@ class Trainer[I, Kw: EstimatorKwargs]:
         self.estimator.train()
         for i, batch_kwargs in enumerate(loader):
             batch_kwargs = ensure_same_device(batch_kwargs, self.device)
-            losses = self.estimator.loss(**batch_kwargs)
+            losses = self.loss(**batch_kwargs)
 
             for o_idx, (loss, optimizer) in enumerate(
-                zip(losses, optimizers, strict=True)
+                zip(losses, self.optimizer.components, strict=True)
             ):
                 if len(loss_sums) <= o_idx:
                     loss_sums.append(0.0)
@@ -157,14 +186,6 @@ class Trainer[I, Kw: EstimatorKwargs]:
 
                 optimizer.zero_grad()
                 loss.backward()
-
-                # clip gradients for optimizer's parameters
-                if max_grad_norm is not None:
-                    clip_grad_norm_(
-                        self._get_optimizer_parameters(optimizer),
-                        max_norm=max_grad_norm
-                    )
-
                 optimizer.step()
 
             # set loop loss to running average (reducing if multi-loss)
@@ -184,20 +205,26 @@ class Trainer[I, Kw: EstimatorKwargs]:
 
         return loss_sums
 
+    @torch.no_grad()
     def _eval_epoch(
         self,
-        loader: EstimatorDataLoader[Any, Kw],
+        loader: DataLoader[Any, Kw],
         label: str,
         progress_bar: tqdm | None = None,
     ) -> list[float]:
         """
-        Perform and record validation scores for a single epoch.
+        Evaluate the estimator over a single epoch.
+
+        This method is the evaluation analog to ``_train_epoch()``. While both
+        methods share the same core loss computation flow, this method does not
+        perform parameter updates and instead focuses on providing reporting
+        logic.
 
         .. On summary writers::
 
             See the similarly titled note for ``_train_epoch()`` for general
             remarks about optimizers and how we're recording losses/metrics.
-            The same mostly applies here in the validation setting, but we
+            The same mostly applies here in the evaluation setting, but we
             crucially aren't stepping forward ``_step`` between batches. This
             means that, even though we're writing losses and metrics once for
             each val batch, those values are simply piling up under the same
@@ -215,13 +242,14 @@ class Trainer[I, Kw: EstimatorKwargs]:
         """
 
         loss_sums = []
+        objective = self.loss if label == "train" else self.val_loss
         self.estimator.eval()
         for i, batch_kwargs in enumerate(loader):
             batch_kwargs = ensure_same_device(batch_kwargs, self.device)
-            losses = self.estimator.loss(**batch_kwargs)
+            losses = objective.loss(**batch_kwargs)
 
             # once-per-session logging
-            if self._epoch == 0 and i == 0:
+            if self.trace_graph and self._epoch == 0 and i == 0:
                 self._writer.add_graph(
                     ModelWrapper(self.estimator), batch_kwargs
                 )
@@ -270,24 +298,24 @@ class Trainer[I, Kw: EstimatorKwargs]:
 
     def _eval_loaders(
         self,
-        train_loader: EstimatorDataLoader[Any, Kw],
-        val_loader: EstimatorDataLoader[Any, Kw] | None = None,
-        aux_loaders: list[EstimatorDataLoader[Any, Kw]] | None = None,
+        train_loader: DataLoader[Any, Kw],
+        val_loader: DataLoader[Any, Kw] | None = None,
+        aux_loaders: list[DataLoader[Any, Kw]] | None = None,
         progress_bar: tqdm | None = None,
     ) -> tuple[list[float], list[float] | None, *list[float]]:
         """
         Evaluate estimator over each provided dataloader.
 
-        This streamlines the general train/val/etc evaluation pipeline during
-        training. This triggers logging of summary items, TensorBoard writes,
-        etc, and is therefore exclusively intended for use inside the primary
-        ``train()`` loop.
+        This method streamlines the general train/val/etc evaluation pipeline
+        during training. It triggers logging of summary items, TensorBoard
+        writes, etc, and is therefore exclusively intended for use inside the
+        primary ``train()`` loop.
 
-        If looking to use this method publicly, you should instead work with
-        individual dataloaders and call helper methods like
-        ``get_batch_outputs()`` or ``get_batch_metrics()`` while iterating over
-        batches. This will have no internal side effects and provides much more
-        information (just aggregated losses are provided here).
+        If you find yourself reaching for this method in a public context, you
+        should instead work with individual dataloaders and call helper methods
+        like ``get_batch_outputs()`` or ``get_batch_metrics()`` while iterating
+        over batches. This will have no internal side effects and provides much
+        more information (just aggregated losses are provided here).
 
         .. admonition:: On epoch counting
 
@@ -324,81 +352,20 @@ class Trainer[I, Kw: EstimatorKwargs]:
 
     def train(
         self,
-        train_loader: EstimatorDataLoader[Any, Kw],
-        val_loader: EstimatorDataLoader[Any, Kw] | None = None,
-        aux_loaders: list[EstimatorDataLoader[Any, Kw]] | None = None,
+        train_loader: DataLoader[Any, Kw],
+        val_loader: DataLoader[Any, Kw] | None = None,
+        aux_loaders: list[DataLoader[Any, Kw]] | None = None,
         *,
-        lr: float = 1e-3,
-        eps: float = 1e-8,
-        max_grad_norm: float | None = None,
         max_epochs: int = 10,
         stop_after_epochs: int = 5,
         summarize_every: int = 1,
         chkpt_every: int = 1,
         session_name: str | None = None,
         summary_writer: SummaryWriter | None = None,
+        restore_best: bool = True,
     ) -> Estimator:
         """
-        .. todo::
-
-            - consider making the dataloader ``collate_fn`` an explicit
-              parameter with a type signature that reflects ``B``, connecting
-              the ``batch_estimator_map`` somewhere. Might also re-type a
-              ``DataLoader`` in-house to allow a generic around ``B``
-            - Rework the validation specification. Accept something like a
-              "validate_with" parameter, or perhaps just move entirely to
-              accepting a dataloader list, label list. You might then also need
-              a "train_with," and you could set up sensible defaults so you
-              basically have the same interaction as now. The "problem" is you
-              always need a train set, and there's some clearly dependent logic
-              on a val set, but you don't *need* val, so this should be
-              slightly reworked (and the more general, *probably* the better in
-              this case, given I want to plug into the Plotter with possibly
-              several purely eval sets over the model training lifetime).
-
-        Note: this method attempts to implement a general scheme for passing
-        needed items to the estimator's loss function from the dataloader. The
-        abstract ``Estimator`` base only requires the model output be provided
-        for any given loss calculation, but concrete estimators will often
-        require additional arguments (e.g., labels or length masks, as is the
-        case with sequential models). In any case, this method defers any
-        further logic to the ``loss`` method of the underlying estimator, so
-        one should take care to synchronize the sample structure with `dataset`
-        to match that expected by ``self.estimator.loss(...)``.
-
-        .. admonition:: On ``batch_estimator_map``
-
-            Dataloader collate functions are responsible for mapping a
-            collection of items into an item of collections, roughly speaking.
-            If items are tuples of tensors,
-
-            .. code-block:: text
-
-                [
-                    ( [1, 1], [1, 1] ),
-                    ( [2, 2], [2, 2] ),
-                    ( [3, 3], [3, 3] ),
-                ]
-
-            the collate function maps back into the item skeleton, producing a
-            single tuple of (stacked) tensors
-
-            .. code-block:: text
-
-                ( [[1, 1],
-                   [2, 2],
-                   [3, 3]],
-
-                  [[1, 1],
-                   [2, 2],
-                   [3, 3]] )
-
-            This function should map from batches - which *may* be item
-            shaped, i.e., have an ``I`` skeleton, even if stacked items may be
-            different on the inside - into estimator keyword arguments (type
-            ``Kw``). Collation behavior from a DataLoader (which can be
-            customized) doesn't consistently yield a known type shape, however,
-            so it's not appropriate to use ``I`` as the callable param type.
+        Run the training pipeline.
 
         .. admonition:: On session management
 
@@ -410,7 +377,7 @@ class Trainer[I, Kw: EstimatorKwargs]:
             another. Relevant details persist across calls: the estimator is
             still attached, best val scores stowed, current epoch tracked. By
             default, new ``session_names`` are always generated, but you can
-            write to the same TB location if you using the same
+            write to the same TB location if you provide the same
             ``session_name`` across calls; that's about as close to a direct
             training resume as you could want.
 
@@ -418,15 +385,15 @@ class Trainer[I, Kw: EstimatorKwargs]:
             fine-tuning on training-plus-validation data, it's often sensible
             to call ``.reset()`` between ``.train()`` calls. While the same
             estimator will be used, tracked variables will be wiped; subsequent
-            model updates take place under a fresh epoch, no val losses, and be
-            logged under a separate TB session. This is the general approach to
-            "piecemeal" training, i.e., incremental model updates under varying
-            conditions (often just data changes).
+            model updates take place under a fresh epoch, no val losses, and
+            can be logged under a separate TB session. This is the general
+            approach to "piecemeal" training, i.e., incremental model updates
+            under varying conditions (often just data changes).
 
         .. warning::
 
-            Validation convergence when there are multiple losses may be
-            ambiguous. These are cases where certain parameter sets are
+            Validation convergence when there are multiple/composite losses may
+            be ambiguous. These are cases where certain parameter sets are
             optimized independently; the sum over these losses may not reflect
             expected or consistent behavior. For instance, we may record a low
             cumulative loss early with a small 1st loss and moderate 2nd loss,
@@ -441,58 +408,46 @@ class Trainer[I, Kw: EstimatorKwargs]:
             dataset: dataset to train the estimator
             batch_estimator_map: function mapping from batch data to expected
                 estimator kwargs
-            lr: learning rate (default: 1e-3)
-            eps: adam EPS (default: 1e-8)
-            max_grad_norm: upper bound to use when clipping gradients. If left
-                as ``None``, no gradient clipping is performed.
             max_epochs: maximum number of training epochs
             stop_after_epochs: number of epochs with stagnant validation losses
-                to allow before early stopping. If training stops earlier, the
-                parameters for the best recorded validation score are loaded
-                into the estimator before the method returns. If
-                `stop_after_epochs >= max_epochs`, the estimator will train
-                over all epochs and return as is, irrespective of validation
-                scores.
-            batch_size: size of batch to use when training on the provided
-                dataset
-            val_split_frac: fraction of dataset to use for validation
+                to allow before early stopping.
             chkpt_every: how often model checkpoints should be saved
+            session_name: how often model checkpoints should be saved
+            summary_writer: TensorBoard writer to use for reporting
+            restore_best: whether to restore the best recorded estimator and
+                optimizer parameters before returning. This is enabled by
+                default; returned models will be those which attained the
+                lowest convergence loss during the training session (where
+                "convergence loss" is the validation loss when one is
+                specified, otherwise the training loss is used).
         """
 
         logger.info("> Begin train loop:")
-        logger.info(f"| > {lr=}")
-        logger.info(f"| > {eps=}")
+        logger.info(f"| > loss: {self.loss}")
+        logger.info(f"| > optimizer: {self.optimizer}")
         logger.info(f"| > {max_epochs=}")
         logger.info(f"| > {chkpt_every=}")
         logger.info(f"| > with device: {self.device}")
         logger.info(f"| > core count: {os.cpu_count()}")
 
-        self._session_name = session_name or str(int(time.time()))
+        self._session_name = session_name or str(time.time_ns())
         tblog_path = Path(self.tblog_dir, self._session_name)
-        self._writer = summary_writer or SummaryWriter(f"{tblog_path}")
+        self._writer = summary_writer or SummaryWriter(str(tblog_path))
         progress_bar = tqdm(train_loader, unit="batch")
 
         # evaluate model on dataloaders once before training starts
         train_loss, val_loss, *_ = self._eval_loaders(
             train_loader, val_loader, aux_loaders, progress_bar
         )
-        conv_loss = val_loss if val_loss else train_loss
+        conv_loss = val_loss if val_loss is not None else train_loss
         self._conv_loss = sum(conv_loss) / len(conv_loss)
+        converged = self._converged(stop_after_epochs)
 
-        optimizers = self.estimator.optimizers(lr=lr, eps=eps)
-
-        while self._epoch < max_epochs and not self._converged(stop_after_epochs):
+        while self._epoch < max_epochs and not converged:
             self._epoch += 1
-            #train_frac = f"{self._epoch}/{max_epochs}"
-            #stag_frac = f"{self._stagnant_epochs}/{stop_after_epochs}"
-            #print(f"Training epoch {train_frac}...")
-            #print(f"Stagnant epochs {stag_frac}...")
-
             epoch_start_time = time.time()
             self._train_epoch(
                 train_loader,
-                optimizers,
-                max_grad_norm,
                 progress_bar=progress_bar
             )
             epoch_end_time = time.time() - epoch_start_time
@@ -502,13 +457,23 @@ class Trainer[I, Kw: EstimatorKwargs]:
                 train_loader, val_loader, aux_loaders, progress_bar
             )
             # determine loss to use for measuring convergence
-            conv_loss = val_loss if val_loss else train_loss
+            conv_loss = val_loss if val_loss is not None else train_loss
             self._conv_loss = sum(conv_loss) / len(conv_loss)
+            converged = self._converged(stop_after_epochs)
 
             if self._epoch % summarize_every == 0:
                 self._summarize()
             if self._epoch % chkpt_every == 0:
                 self.save_model()
+
+        if restore_best:
+            self.estimator.load_state_dict(self._best_model_state_dict)
+            for optimizer, state in zip(
+                self.optimizer.components,
+                self._best_optimizer_states,
+                strict=True,
+            ):
+                optimizer.load_state_dict(state)
 
         return self.estimator
 
@@ -550,6 +515,11 @@ class Trainer[I, Kw: EstimatorKwargs]:
             self._best_conv_loss = self._conv_loss
             self._best_conv_epoch = self._epoch
             self._best_model_state_dict = deepcopy(self.estimator.state_dict())
+            self._best_optimizer_states = [
+                deepcopy(optimizer.state_dict())
+                for optimizer in self.optimizer.components
+            ]
+
         else:
             self._stagnant_epochs += 1
 
@@ -578,17 +548,6 @@ class Trainer[I, Kw: EstimatorKwargs]:
 
         self._writer.flush()
         self._summary = defaultdict(lambda: defaultdict(list))
-
-    def _get_optimizer_parameters(
-        self,
-        optimizer: torch.optim.Optimizer,
-    ) -> list[Tensor]:
-        return [
-            param
-            for param_group in optimizer.param_groups
-            for param in param_group["params"]
-            if param.grad is not None
-        ]
 
     def _log_event(self, group: str, name: str, value: float) -> None:
         session, epoch = self._session_name, self._epoch
@@ -624,8 +583,8 @@ class Trainer[I, Kw: EstimatorKwargs]:
         being loaded.
 
         Parameters:
-            epoch: epoch of saved model
-            chkpt_dir: 
+            chkpt_dir: directory containing model checkpoints
+            epoch: training epoch of saved model
         """
 
         model_class = self.estimator.__class__.__name__
@@ -637,3 +596,4 @@ class Trainer[I, Kw: EstimatorKwargs]:
 
         model_dict = torch.load(model_buff, weights_only=True)
         self.estimator.load_state_dict(model_dict)
+

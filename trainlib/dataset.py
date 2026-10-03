@@ -11,7 +11,7 @@ and so long as we're talking about the same items, it can be instantiated
 using *any domain*. You wouldn't need specific subclasses for disk or
 network or in-memory structures; you can tell it directly at runtime.
 
-That's an eventually possibility, anyway. As it stands, however, this is
+That's an eventual possibility, anyway. As it stands, however, this is
 effectively impossible:
 
 You can't easily abstract the batch-to-item splitting process, i.e.,
@@ -90,10 +90,11 @@ class DatasetKwargs[I](TypedDict, total=False):
 
 class BatchedDataset[U, R, I](Dataset):
     """
-    Generic dataset that dynamically pulls batched data from resources (e.g.,
-    files, remote locations, streams, etc).
+    Generic dataset that dynamically pulls batched data from resources.
 
-    The class is generic over a URI type ``U``, a resource type ``R`` (both of
+    (e.g., files, remote locations, streams, etc).
+
+    This class is generic over a URI type ``U``, a resource type ``R`` (both of
     which are used to concretize a domain ``Domain[U, R]``), and an item type
     ``I``.
 
@@ -141,10 +142,11 @@ class BatchedDataset[U, R, I](Dataset):
 
         As far as positioning, this class is meant to play nice with PyTorch
         DataLoaders, hence the inheritance from ``torch.Dataset``. The value
-        add for this over the ``torch.Dataset`` base is almost entirely in the
-        logic it implements to map out of *batched resources* that are holding
-        data, and flattening it out into typical dataset items. There are also
-        some QoL features when it comes to splitting and balancing samples.
+        add in using this class rather than the ``torch.Dataset`` base directly
+        is almost entirely in the logic it implements to map out of *batched
+        resources* that are holding data, and flattening them out into typical
+        dataset items. There are also some QoL features when it comes to
+        splitting and balancing samples.
 
     .. note::
 
@@ -260,7 +262,8 @@ class BatchedDataset[U, R, I](Dataset):
             batch_index: index of batch
         """
 
-        raise NotImplementedError
+        ...
+
 
     @abstractmethod
     def _process_item_data(
@@ -281,7 +284,7 @@ class BatchedDataset[U, R, I](Dataset):
             item_index: index of item
         """
 
-        raise NotImplementedError
+        ...
 
     def _get_item(self, item_index: int) -> I:
         """

@@ -3,9 +3,14 @@ from collections.abc import Callable, Iterable, Sequence
 
 import numpy as np
 from torch import Tensor
+from torch.optim import Optimizer as TorchOptimizer
+from torch.nn.modules.loss import _Loss as TorchLoss
 from torch.utils.data.sampler import Sampler
 
 from trainlib.dataset import BatchedDataset
+
+type LossComp = TorchLoss
+type OptimizerComp = TorchOptimizer
 
 # need b/c matplotlib axes are insanely stupid
 type AxesArray = np.ndarray[tuple[int, int], np.dtype[np.object_]]
@@ -54,6 +59,18 @@ class OptimizerKwargs(TypedDict, total=False):
     differentiable: bool
     fused: bool | None
 
+class LossKwargs(TypedDict, total=False):
+    # TODO: go grab all loss items
+    lr: float | Tensor
+    betas: tuple[float | Tensor, float | Tensor]
+    eps: float
+    weight_decay: float
+    amsgrad: bool
+    maximize: bool
+    foreach: bool | None
+    capturable: bool
+    differentiable: bool
+    fused: bool | None
 
 class SubplotsKwargs(TypedDict, total=False):
     sharex: bool | str

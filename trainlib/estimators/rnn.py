@@ -9,7 +9,11 @@ from torch.optim import Optimizer
 from torch.utils.tensorboard import SummaryWriter
 
 from trainlib.utils import op
-from trainlib.estimator import Estimator, EstimatorKwargs
+from trainlib.estimator import Estimator
+from trainlib.objective import (
+    SupervisedObjectiveKwargs,
+    SupervisedAuxiliaryObjectiveKwargs,
+)
 from trainlib.utils.type import OptimizerKwargs
 from trainlib.utils.module import get_grad_norm
 from trainlib.estimators.tdnn import TDNNLayer
@@ -17,12 +21,7 @@ from trainlib.estimators.tdnn import TDNNLayer
 logger: logging.Logger = logging.getLogger(__name__)
 
 
-class RNNKwargs(EstimatorKwargs):
-    inputs: Tensor
-    labels: NotRequired[Tensor]
-
-
-class LSTM[Kw: RNNKwargs](Estimator[Kw]):
+class LSTM[Kw: SupervisedObjectiveKwargs](Estimator[Kw]):
     """
     Base RNN architecture.
     """
@@ -165,13 +164,7 @@ class LSTM[Kw: RNNKwargs](Estimator[Kw]):
         logger.info(f"| > {self.output_dim=}")
 
 
-class MultiheadLSTMKwargs(EstimatorKwargs):
-    inputs: Tensor
-    labels: NotRequired[Tensor]
-    auxiliary: NotRequired[Tensor]
-
-
-class MultiheadLSTM[Kw: MultiheadLSTMKwargs](Estimator[Kw]):
+class MultiheadLSTM[Kw: SupervisedAuxiliaryObjectiveKwargs](Estimator[Kw]):
     def __init__(
         self,
         input_dim: int,
@@ -299,7 +292,7 @@ class MultiheadLSTM[Kw: MultiheadLSTMKwargs](Estimator[Kw]):
         logger.info(f"| > {self.output_dim=}")
 
 
-class ConvGRU[Kw: RNNKwargs](Estimator[Kw]):
+class ConvGRU[Kw: SupervisedObjectiveKwargs](Estimator[Kw]):
     """
     Base recurrent convolutional architecture.
 

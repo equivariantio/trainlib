@@ -5,7 +5,7 @@ Development note
 
 I'd rather lay out bare args and kwargs in the estimator methods, but the
 allowed variance in subclasses makes this difficult. To ease the pain of typing
-coordination with datasets, `loss()` / `forward()` / `metrics()` specify their
+coordination with datasets, `forward()` / `metrics()` specify their
 arguments through a TypedDict. This makes those signatures more portable, and
 can bound type variables in other places.
 
@@ -16,108 +16,124 @@ strings and bytes unchanged, so not all kinds of data are batched into a
 `Sequence`, let alone a tensor. Nevertheless, estimators are `nn.Module`
 derivatives, so it's at minimum a safe assumption we'll need at least one
 tensor (or *should* have one).
+
+Update: the aforementioned relaxation has been made, mostly for the sake of
+cleanliness and the fact that `nn.Module` itself does not presuppose the number
+of inputs or their types going into methods like `forward`. So an empty
+`EstimatorKwargs` is suitable here, and allows us to convey the need for common
+argument structure across methods without having any initial argument
+requirement.
+
+Awaiting PEP 827
+
+Note the general type checker complaints about using `Unpack` without a
+`TypedDict` across the `Estimator` base and derived classes elsewhere in the
+package. This is because we're attempting to use `Unpack[Kw]` where `Kw` is a
+type variable bound by a `TypedDict` (i.e., `Kw: TypedDict`) rather than a
+direct reference to a `TypedDict`. For our purposes, this may as well be what's
+taking place but is not yet a formally supported typing mechanism. PEP 827
+specifically lays out a plan that accounts for this usage pattern, and `Unpack`
+with type variables is mentioned as a fairly minimal change in [this
+section][1]. So in the hope this is eventually integrated, and given the
+conceptual clarity of this pattern for the `Estimator` and `Trainer` workflows,
+we keep this approach as is.
+
+[1]: https://peps.python.org/pep-0827/?utm_source=chatgpt.com#unpack-of-typevars-for-kwargs
 """
 
 import logging
-from typing import Unpack, TypedDict
-from collections.abc import Generator
+from abc import ABCMeta, abstractmethod
+from typing import Any, Unpack, override
+from collections.abc import Mapping
 
 from torch import nn, Tensor
-from torch.optim import Optimizer
 from torch.utils.tensorboard import SummaryWriter
 
-from trainlib.utils.type import OptimizerKwargs
+from trainlib.objective import (
+    ObjectiveKwargs,
+    SupervisedObjectiveKwargs,
+    UnsupervisedObjectiveKwargs,
+)
 
 logger: logging.Logger = logging.getLogger(__name__)
 
-
-class EstimatorKwargs(TypedDict):
-    inputs: Tensor
+type EstimatorOutput = Tensor | tuple[Any, ...] | Mapping[str, Any]
 
 
-class SupervisedKwargs(EstimatorKwargs):
-    labels: Tensor
-
-
-class Estimator[Kw: EstimatorKwargs](nn.Module):
+class Estimator[Kw: ObjectiveKwargs](nn.Module, metaclass=ABCMeta):
     """
     Estimator base class.
 
-    All methods that raise ``NotImplementedErrors`` are directly invoked in the
-    ``Trainer.train(...)`` loop.
-
     Note the flexibility afforded to the signatures of `forward()`, `loss()`,
     and `metrics()` methods, which should generally have identical sets of
-    arguments in inheriting classes. The base class is generic to a type `K`,
-    which should be a `TypedDict` for inheriting classes (despite not being
-    enforceable as an upper bound) that reflects the keyword argument
-    structure for these methods.
+    arguments in inheriting classes. The base class is generic to a type `Kw`,
+    which should be a `TypedDict` for inheriting classes, bound by the
+    barebones `EstimatorKwargs`, that reflects the keyword argument structure
+    for these methods.
 
     For instance, in a sequence prediction model with labels and masking, you
     might have something like:
 
     .. code-block:: python
 
-        class PredictorKwargs(TypedDict, total=False):
+        class PredictorKwargs(EstimatorKwargs):
+            inputs: Tensor
             labels: list[Tensor]
             lengths: Tensor
             mask: Tensor
 
-        class SequencePredictor(Estimator[PredictorKwargs]):
+
+        class SequencePredictor[Kw: PredictorKwargs](Estimator[Kw]):
             def forward(
                 self,
-                input: Tensor,
                 **kwargs: Unpack[PredictorKwargs],
-            ) -> tuple[Tensor, ...]:
-                ...
+            ) -> tuple[Tensor, ...]: ...
 
             def loss(
                 self,
-                input: Tensor,
                 **kwargs: Unpack[PredictorKwargs],
-            ) -> Generator[Tensor]:
-                ...
+            ) -> Generator[Tensor]: ...
 
             def metrics(
                 self,
-                input: Tensor,
                 **kwargs: Unpack[PredictorKwargs],
-            ) -> dict[str, float]:
-                ...
+            ) -> dict[str, float]: ...
 
     While `loss` and `metrics` should leverage the full set of keyword
     arguments, `forward` may not (e.g., in the example above, it shouldn't use
     `labels`).
 
     Subclasses of `SequencePredictor` should then be generic over subtypes of
-    `PredictorKwargs`.
+    `PredictorKwargs`, at least *structural subtypes* (that is, they need to
+    reflect at least the same base set of attributes but don't strictly need to
+    be nominally inherited, although *that is encouraged*).
+
+    Note that, while the `Kw` type allows us to express the common signature
+    structure across several methods, being generic over kwarg structure also
+    allows subclasses to formally extend signature requirements for these
+    methods without violating supertype-subtype substitutability. In other
+    words, `Estimator` subclasses may leverage structural subtypes of
+    `EstimatorKwargs` in their rebound generic having new attributes that don't
+    strictly need `NotRequired` shrouding around their types. This encourages
+    workflows to be built in a way that decouples models from even the
+    *structure* of the data they operate on, allowing us to remain generic in
+    kwargs types for any `Estimator` type upper bound we may want to impose
+    (the `Trainer` is the primary example of such a generic pipe; we need to be
+    able to type the data going into the core estimator and how it gets passed
+    around internal methods).
     """
 
+    @override
+    @abstractmethod
     def forward(
         self,
         **kwargs: Unpack[Kw],
     ) -> tuple[Tensor, ...]:
-        raise NotImplementedError
-
-    def loss(
-        self,
-        **kwargs: Unpack[Kw],
-    ) -> Generator:
         """
-        Compute model loss for the given input.
-
-        Note that the loss is implemented as a generator to support
-        multi-objective estimator setups. That is, losses can be yielded in
-        sequence, allowing for a training loop to propagate model parameter
-        updates before the next loss function is calculated. For instance, in a
-        GAN-like setup, one might first emit the D-loss, update D parameters,
-        then compute the G-loss (*depending* on the updated D parameters). Such
-        a scheme is not otherwise possible without bringing the intermediate
-        parameter update "in house" (breaking a separation of duties with the
-        train loop).
+        Model forward pass. External Loss objects select the relevant tensor
+        from a tensor, output tuple, or named output mapping.
         """
-
-        raise NotImplementedError
+        ...
 
     def metrics(
         self,
@@ -126,30 +142,7 @@ class Estimator[Kw: EstimatorKwargs](nn.Module):
         """
         Compute metrics for the given input.
         """
-
-        raise NotImplementedError
-
-    def optimizers(
-        self,
-        **kwargs: Unpack[OptimizerKwargs],
-    ) -> tuple[Optimizer, ...]:
-        """
-        Get optimizers for the estimator to use in training loops.
-
-        Example providing a singular Adam-based optimizer:
-
-        .. code-block:: python
-
-            def optimizers(...):
-                optimizer = torch.optim.AdamW(
-                    self.parameters(),
-                    lr=1e-3,
-                    eps=1e-8,
-                )
-                return (optimizer,)
-        """
-
-        raise NotImplementedError
+        return {}
 
     def epoch_step(self) -> None:
         """
@@ -161,8 +154,7 @@ class Estimator[Kw: EstimatorKwargs](nn.Module):
         schedules in accordance with the expected call rate (e.g., every
         epoch).
         """
-
-        raise NotImplementedError
+        return None
 
     def epoch_write(
         self,
@@ -185,8 +177,7 @@ class Estimator[Kw: EstimatorKwargs](nn.Module):
             step: current step in the optimization loop
             val: whether input is a validation sample
         """
-
-        raise NotImplementedError
+        return None
 
     def log_arch(self) -> None:
         """
@@ -199,3 +190,13 @@ class Estimator[Kw: EstimatorKwargs](nn.Module):
             p.numel() for p in self.parameters() if p.requires_grad
         )
         logger.info(f"| > # model parameters: {num_params}")
+
+
+class UnsupervisedEstimator[Kw: UnsupervisedObjectiveKwargs[Tensor]](
+    Estimator[Kw]
+): ...
+
+
+class SupervisedEstimator[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
+    Estimator[Kw]
+): ...

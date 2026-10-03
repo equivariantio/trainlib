@@ -9,6 +9,8 @@ import torch
 from trainlib.trainer import Trainer
 from trainlib.datasets import dataset_map
 from trainlib.estimator import Estimator
+from trainlib.loss import Loss
+from trainlib.optimizer import Optimizer
 from trainlib.estimators import estimator_map
 from trainlib.dataloaders import dataloader_map
 
@@ -34,7 +36,23 @@ def run(
     trainer_kwargs: dict[str, Any] | None = None,
     train_kwargs: dict[str, Any] | None = None,
     load_only: bool = False,
+    *,
+    loss: Loss | dict[str, Any],
+    optimizer: Optimizer | dict[str, Any],
+    validation_loss: Loss | dict[str, Any] | None = None,
 ) -> Trainer | Estimator:
+
+    loss = Loss.from_config(loss) if isinstance(loss, dict) else loss
+    optimizer = (
+        Optimizer.from_config(optimizer) if isinstance(optimizer, dict)
+        else optimizer
+    )
+    validation_loss = (
+        Loss.from_config(validation_loss) if isinstance(validation_loss, dict)
+        else validation_loss
+    )
+    if not isinstance(loss, Loss) or not isinstance(optimizer, Optimizer):
+        raise TypeError("Supply explicit Loss and Optimizer objects or configs")
 
     try:
         estimator_cls = estimator_map[estimator_name]
@@ -103,6 +121,9 @@ def run(
 
     trainer = Trainer(
         estimator,
+        loss=loss,
+        optimizer=optimizer,
+        validation_loss=validation_loss,
         **trainer_kwargs,
     )
 

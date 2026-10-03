@@ -26,32 +26,36 @@ otherwise a completely general transform over dataloader batches, highlighting
 that it's *mostly* here to place nice with type checks.
 """
 
+from abc import ABC, abstractmethod
 from typing import Unpack
 from collections.abc import Iterator
 
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader as TorchDataLoader
 
 from trainlib.dataset import BatchedDataset
-from trainlib.estimator import EstimatorKwargs
+from trainlib.objective import ObjectiveKwargs
 from trainlib.utils.type import LoaderKwargs
 
 
-class EstimatorDataLoader[B, Kw: EstimatorKwargs]:
+class DataLoader[B, Kw: ObjectiveKwargs](ABC):
     """
-    Data loaders for estimators.
+    Data loaders for objective.
 
     This class exists to connect batched data from datasets to the expected
-    representation for estimator methods. Datasets may be developed
-    independently from a given model structures, and models should be trainable
-    under any such data. We need a way to ensure the batched groups of items we
-    get from dataloaders match on a type level, i.e., can be reshaped into the
-    expected ``Kw`` signature.
+    representation for objectives. Datasets may be developed independently from
+    a given model/loss/etc structure, but we still want our core training
+    pipelines to support any such data representation. We need a way to ensure
+    the batched groups of items we get from DataLoaders match on a type level,
+    i.e., can be reshaped into the expected ``Kw`` signature.
 
     Note: batch structure ``B`` cannot be directly inferred from type variables
     exposed by ``BatchedDatasets`` (namely ``R`` and ``I``). What's returned by
-    a data loader wrapping any such dataset can be arbitrary (depending on the
-    ``collate_fn``), with default behavior being fairly consistent under nested
-    collections but challenging to accurately type.
+    a DataLoader wrapping any such dataset *can ultimately be arbitrary*
+    (depending on the ``collate_fn``), hence our need to introduce the batch
+    type variable ``B`` with this class. The default collate behavior is
+    *fairly* consistent under nested collections, but remains challenging to
+    accurately type, so this in-house DataLoader primarily serves as a ``B ->
+    Kw`` bridge.
 
     .. todo::
 
@@ -82,9 +86,10 @@ class EstimatorDataLoader[B, Kw: EstimatorKwargs]:
         dataset: BatchedDataset,
         **dataloader_kwargs: Unpack[LoaderKwargs],
     ) -> None:
-        self._dataloader = DataLoader(dataset, **dataloader_kwargs)
+        self._dataloader = TorchDataLoader(dataset, **dataloader_kwargs)
 
-    def batch_to_est_kwargs(self, batch_data: B) -> Kw:
+    @abstractmethod
+    def batch_to_objective(self, batch_data: B) -> Kw:
         """
         .. note::
 
@@ -94,9 +99,46 @@ class EstimatorDataLoader[B, Kw: EstimatorKwargs]:
             structure.
 
             return EstimatorKwargs({"inputs":0})
-        """
 
-        raise NotImplementedError
+        .. admonition:: On ``batch_estimator_map``
+
+            This is an older note from the Trainer; to be evaluated on its
+            relevance here.
+
+            Dataloader collate functions are responsible for mapping a
+            collection of items into an item of collections, roughly speaking.
+            If items are tuples of tensors,
+
+            .. code-block:: text
+
+                [
+                    ( [1, 1], [1, 1] ),
+                    ( [2, 2], [2, 2] ),
+                    ( [3, 3], [3, 3] ),
+                ]
+
+            the collate function maps back into the item skeleton, producing a
+            single tuple of (stacked) tensors
+
+            .. code-block:: text
+
+                ( [[1, 1],
+                   [2, 2],
+                   [3, 3]],
+
+                  [[1, 1],
+                   [2, 2],
+                   [3, 3]] )
+
+            This function should map from batches - which *may* be item
+            shaped, i.e., have an ``I`` skeleton, even if stacked items may be
+            different on the inside - into objective attributes (type
+            ``Kw``). Collation behavior from a DataLoader (which can be
+            customized) doesn't consistently yield a known type shape, however,
+            so it's not appropriate to use ``I`` as the callable param type.
+
+        """
+        ...
 
     def __iter__(self) -> Iterator[Kw]:
-        return map(self.batch_to_est_kwargs, self._dataloader)
+        return map(self.batch_to_objective, self._dataloader)
