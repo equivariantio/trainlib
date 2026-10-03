@@ -1,22 +1,22 @@
 import logging
 from typing import Unpack
-from collections.abc import Callable, Generator
+from collections.abc import Callable
 
 import torch
 import torch.nn.functional as F
 from torch import nn, Tensor
-from torch.optim import Optimizer
 from torch.utils.tensorboard import SummaryWriter
 
 from trainlib.estimator import SupervisedEstimator
 from trainlib.objective import SupervisedObjectiveKwargs
-from trainlib.utils.type import OptimizerKwargs
 from trainlib.utils.module import get_grad_norm
 
 logger: logging.Logger = logging.getLogger(__name__)
 
 
-class MLP[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](SupervisedEstimator[Kw]):
+class MLP[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
+    SupervisedEstimator[Kw]
+):
     """
     Base multi-layer perceptron (MLP) architecture.
     """
@@ -38,10 +38,10 @@ class MLP[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](SupervisedEstimator[Kw]
             input_dim: dimensionality of the input
             output_dim: dimensionality of the output
             hidden_dims: dimensionalities of hidden layers
-            norm_layer: normalization layer module 
+            norm_layer: normalization layer module
             activation_fn: activation function
-            inplace: 
-            bias: whether to 
+            inplace:
+            bias: whether to
             dropout: dropout probability
             verbose: whether to enable verbose logging
         """
@@ -89,12 +89,6 @@ class MLP[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](SupervisedEstimator[Kw]
 
         return (x,)
 
-    def loss(self, **kwargs: Unpack[Kw]) -> Generator[Tensor]:
-        predictions = self(**kwargs)[0]
-        labels = kwargs["labels"]
-
-        yield F.mse_loss(predictions, labels)
-
     def metrics(self, **kwargs: Unpack[Kw]) -> dict[str, float]:
         with torch.no_grad():
             loss = next(self.loss(**kwargs)).item()
@@ -106,28 +100,8 @@ class MLP[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](SupervisedEstimator[Kw]
         return {
             # "mse": loss,
             "mae": mae,
-            "grad_norm": get_grad_norm(self)
+            "grad_norm": get_grad_norm(self),
         }
-
-    def optimizers(
-        self,
-        **kwargs: Unpack[OptimizerKwargs],
-    ) -> tuple[Optimizer, ...]:
-        """
-        """
-
-        default_kwargs: Unpack[OptimizerKwargs] = {
-            "lr": 1e-3,
-            "eps": 1e-8,
-        }
-        opt_kwargs = {**default_kwargs, **kwargs}
-
-        optimizer = torch.optim.AdamW(
-            self.parameters(),
-            **opt_kwargs,
-        )
-
-        return (optimizer,)
 
     def epoch_step(self) -> None:
         return None

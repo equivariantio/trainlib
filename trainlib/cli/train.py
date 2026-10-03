@@ -6,12 +6,12 @@ from argparse import _SubParsersAction
 
 import torch
 
+from trainlib.losses import loss_map
 from trainlib.trainer import Trainer
 from trainlib.datasets import dataset_map
 from trainlib.estimator import Estimator
-from trainlib.loss import Loss
-from trainlib.optimizer import Optimizer
 from trainlib.estimators import estimator_map
+from trainlib.optimizers import optimizer_map
 from trainlib.dataloaders import dataloader_map
 
 
@@ -24,11 +24,31 @@ def prepare_run() -> None:
     gc.collect()
 
 
+def get_cls_from_map(
+    object_map: dict[str, Any], object_name: str, object_str: str
+) -> type[Any]:
+    try:
+        object_cls = object_map[object_name]
+    except KeyError as err:
+        raise ValueError(
+            f"Invalid {object_str} name '{object_name}',"
+            f"must be one of {object_map.keys()}"
+        ) from err
+
+    return object_cls
+
+
 def run(
     estimator_name: str,
+    optimizer_name: str,
+    loss_name: str,
     dataset_name: str,
     dataloader_name: str,
+    val_loss_name: str | None = None,
     estimator_kwargs: dict[str, Any] | None = None,
+    optimizer_kwargs: dict[str, Any] | None = None,
+    loss_kwargs: dict[str, Any] | None = None,
+    val_loss_kwargs: dict[str, Any] | None = None,
     dataset_kwargs: dict[str, Any] | None = None,
     dataset_split_fracs: dict[str, Any] | None = None,
     dataset_split_kwargs: dict[str, Any] | None = None,
@@ -36,49 +56,26 @@ def run(
     trainer_kwargs: dict[str, Any] | None = None,
     train_kwargs: dict[str, Any] | None = None,
     load_only: bool = False,
-    *,
-    loss: Loss | dict[str, Any],
-    optimizer: Optimizer | dict[str, Any],
-    validation_loss: Loss | dict[str, Any] | None = None,
 ) -> Trainer | Estimator:
-
-    loss = Loss.from_config(loss) if isinstance(loss, dict) else loss
-    optimizer = (
-        Optimizer.from_config(optimizer) if isinstance(optimizer, dict)
-        else optimizer
+    estimator_cls = get_cls_from_map(
+        estimator_map, estimator_name, "estimator"
     )
-    validation_loss = (
-        Loss.from_config(validation_loss) if isinstance(validation_loss, dict)
-        else validation_loss
+    optimizer_cls = get_cls_from_map(
+        optimizer_map, optimizer_name, "optimizer"
     )
-    if not isinstance(loss, Loss) or not isinstance(optimizer, Optimizer):
-        raise TypeError("Supply explicit Loss and Optimizer objects or configs")
-
-    try:
-        estimator_cls = estimator_map[estimator_name]
-    except KeyError as err:
-        raise ValueError(
-            f"Invalid estimator name '{estimator_name}',"
-            f"must be one of {estimator_map.keys()}"
-        ) from err
-
-    try:
-        dataset_cls = dataset_map[dataset_name]
-    except KeyError as err:
-        raise ValueError(
-            f"Invalid dataset name '{dataset_name}',"
-            f"must be one of {dataset_map.keys()}"
-        ) from err
-
-    try:
-        dataloader_cls = dataloader_map[dataloader_name]
-    except KeyError as err:
-        raise ValueError(
-            f"Invalid dataloader name '{dataloader_name}',"
-            f"must be one of {dataloader_map.keys()}"
-        ) from err
+    loss_cls = get_cls_from_map(loss_map, loss_name, "loss")
+    dataset_cls = get_cls_from_map(dataset_map, dataset_name, "dataset")
+    dataloader_cls = get_cls_from_map(
+        dataloader_map, dataloader_name, "dataloader"
+    )
+    val_loss_cls = loss_cls
+    if val_loss_name is not None:
+        val_loss_cls = get_cls_from_map(loss_map, val_loss_name, "val_loss")
 
     estimator_kwargs = estimator_kwargs or {}
+    optimizer_kwargs = optimizer_kwargs or {}
+    loss_kwargs = loss_kwargs or {}
+    val_loss_kwargs = val_loss_kwargs or loss_kwargs
     dataset_kwargs = dataset_kwargs or {}
     dataset_split_fracs = dataset_split_fracs or {}
     dataset_split_kwargs = dataset_split_kwargs or {}
@@ -87,6 +84,8 @@ def run(
     train_kwargs = train_kwargs or {}
 
     default_estimator_kwargs = {}
+    default_optimizer_kwargs = {}
+    default_loss_kwargs = {}
     default_dataset_kwargs = {}
     default_dataset_split_kwargs = {}
     default_dataset_split_fracs = {"train": 1.0, "val": 0.0, "aux": []}
@@ -95,22 +94,34 @@ def run(
     default_train_kwargs = {}
 
     estimator_kwargs = {**default_estimator_kwargs, **estimator_kwargs}
+    optimizer_kwargs = {**default_optimizer_kwargs, **optimizer_kwargs}
+    loss_kwargs = {**default_loss_kwargs, **loss_kwargs}
+    val_loss_kwargs = {**default_loss_kwargs, **val_loss_kwargs}
     dataset_kwargs = {**default_dataset_kwargs, **dataset_kwargs}
-    dataset_split_kwargs = {**default_dataset_split_kwargs, **dataset_split_kwargs}
-    dataset_split_fracs = {**default_dataset_split_fracs, **dataset_split_fracs}
+    dataset_split_kwargs = {
+        **default_dataset_split_kwargs,
+        **dataset_split_kwargs,
+    }
+    dataset_split_fracs = {
+        **default_dataset_split_fracs,
+        **dataset_split_fracs,
+    }
     dataloader_kwargs = {**default_dataloader_kwargs, **dataloader_kwargs}
     trainer_kwargs = {**default_trainer_kwargs, **trainer_kwargs}
     train_kwargs = {**default_train_kwargs, **train_kwargs}
 
     estimator = estimator_cls(**estimator_kwargs)
+    optimizer = optimizer_cls(**optimizer_kwargs)
+    loss = loss_cls(**loss_kwargs)
+    val_loss = val_loss_cls(**val_loss_kwargs)
     dataset = dataset_cls(**dataset_kwargs)
     train_dataset, val_dataset, *aux_datasets = dataset.split(
         fracs=[
             dataset_split_fracs["train"],
             dataset_split_fracs["val"],
-            *dataset_split_fracs["aux"]
+            *dataset_split_fracs["aux"],
         ],
-        **dataset_split_kwargs
+        **dataset_split_kwargs,
     )
     train_loader = dataloader_cls(train_dataset, **dataloader_kwargs)
     val_loader = dataloader_cls(val_dataset, **dataloader_kwargs)
@@ -120,10 +131,10 @@ def run(
     ]
 
     trainer = Trainer(
-        estimator,
-        loss=loss,
+        estimator=estimator,
         optimizer=optimizer,
-        validation_loss=validation_loss,
+        loss=loss,
+        val_loss=val_loss,
         **trainer_kwargs,
     )
 

@@ -13,9 +13,13 @@ class SimpleOptimizer[Kw: ObjectiveKwargs](Optimizer[Kw]):
     ) -> None:
         super().__init__(max_grad_norm=max_grad_norm)
         self.optimizer_comp = optimizer_comp
-        self.optimizer_kwargs = dict(optimizer_kwargs)
+        self.optimizer_kwargs = optimizer_kwargs
 
     def build_components(self) -> tuple[OptimizerComp, ...]:
         return (
-            self._prepare_optimizer(self.optimizer_comp, self.optimizer_kwargs),
+            self._prepare_optimizer(
+                self.estimator.parameters(),
+                self.optimizer_comp,
+                **self.optimizer_kwargs,
+            ),
         )

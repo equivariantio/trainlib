@@ -57,8 +57,6 @@ from trainlib.objective import (
 
 logger: logging.Logger = logging.getLogger(__name__)
 
-type EstimatorOutput = Tensor | tuple[Any, ...] | Mapping[str, Any]
-
 
 class Estimator[Kw: ObjectiveKwargs](nn.Module, metaclass=ABCMeta):
     """

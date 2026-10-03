@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import Any, Self
+from typing import Any, Self, Unpack
 
 from torch import Tensor
 from torch.nn.utils import clip_grad_norm_
@@ -94,13 +94,17 @@ class Optimizer[Kw: ObjectiveKwargs](ABC):
         """
         if self._estimator is not None:
             if self._estimator is not estimator:
-                raise ValueError("Optimizer is already bound to a different estimator")
+                raise ValueError(
+                    "Optimizer is already bound to a different estimator"
+                )
             return self
         self._estimator = estimator
         try:
             components = tuple(self.build_components())
             if not components:
-                raise ValueError("An optimizer must provide at least one component")
+                raise ValueError(
+                    "An optimizer must provide at least one component"
+                )
         except Exception:
             self._estimator = None
             raise
@@ -126,7 +130,7 @@ class Optimizer[Kw: ObjectiveKwargs](ABC):
 
         - Create Torch optimizers for each parameter group of the estimator
         - Apply ``_prepare_optimizer`` to set pre/post hooks, etc
- 
+
         The sequence of optimizers returned can then be expected to be invoked
         *serially* downstream. In ``Trainer.train()``, for instance, optimizer
         steps are taken iteratively, meaning updates to one set of estimator
@@ -139,15 +143,17 @@ class Optimizer[Kw: ObjectiveKwargs](ABC):
 
     def _prepare_optimizer(
         self,
+        parameters: Parameters,
         optimizer_comp: type[OptimizerComp],
-        optimizer_kwargs: OptimizerKwargs,
+        **kwargs: Unpack[OptimizerKwargs],
     ) -> OptimizerComp:
         """
         Prepare auxiliary optimizer functionality.
+
+        Facilitates flexible component optimizer creation around a selection of
+        a bound estimator parameters.
         """
-        optimizer = optimizer_comp(
-            self.estimator.parameters(), **optimizer_kwargs
-        )
+        optimizer = optimizer_comp(parameters, **kwargs)
         optimizer.register_step_pre_hook(self._step_pre_hook)
         optimizer.register_step_post_hook(self._step_post_hook)
 
