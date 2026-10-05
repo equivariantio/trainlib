@@ -8,7 +8,7 @@ from trainlib.measure import TorchMeasure
 from trainlib.objective import UnsupervisedObjectiveKwargs
 
 
-class Loss[Kw: UnsupervisedObjectiveKwargs](
+class Loss[Kw: ObjectiveKwargs](
     TorchMeasure[Kw, Generator[Tensor, None, None]]
 ):
     """
@@ -104,9 +104,6 @@ class Loss[Kw: UnsupervisedObjectiveKwargs](
         """
         Loss value standardization for reporting.
 
-        This default implementation is built around an assumption that loss
-        components operate element-wise.
-
         This method returns a numerator and denominator term indicative of an
         aggregated loss value and a normalization factor, respectively. This is
         a separate preparation stage than the formally emitted loss values used
@@ -138,24 +135,8 @@ class Loss[Kw: UnsupervisedObjectiveKwargs](
                 tailoring specific reporting stats if individually yielded
                 loss terms have varying reduction strategies.
         """
-        
-        # simple losses yield only one term
-        del term
 
-        inputs = kwargs["inputs"]
-        weight = float(inputs.shape[0])
-
-        reduction = getattr(self.modules["criterion"], "reduction", "mean")
-        if reduction not in {"mean", "sum"}:
-            raise ValueError(
-                "Override reporting_statistics for this criterion reduction"
-            )
-
-        total = value.detach().item()
-        if reduction == "mean":
-            total = total * weight
-
-        return total, weight
+        ...
 
     @abstractmethod
     def __call__(self, **kwargs: Unpack[Kw]) -> Generator[Tensor, None, None]:
