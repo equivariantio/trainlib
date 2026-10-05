@@ -15,7 +15,7 @@ from trainlib.utils.type import LossComp
 
 
 class SimpleLoss[Kw: ObjectiveKwargs](Loss[Kw]):
-    """A flow owning a single, already constructed torch criterion."""
+    """A simple ``Loss`` wrapping an already constructed PyTorch loss."""
 
     def __init__(self, loss_comp: LossComp) -> None:
         super().__init__({"criterion": loss_comp})
@@ -30,7 +30,7 @@ class UnsupervisedLoss[Kw: UnsupervisedObjectiveKwargs[Tensor]](
         yield criterion(output)
 
     def reporting_statistics(
-        self, value: Tensor, **kwargs: Unpack[Kw]
+        self, value: Tensor, term: int, **kwargs: Unpack[Kw]
     ) -> tuple[float, float]:
         """
         Default element-wise loss value standardization for reporting.
@@ -58,6 +58,9 @@ class UnsupervisedLoss[Kw: UnsupervisedObjectiveKwargs[Tensor]](
         this method given the class-weighted balancing that takes place during
         reduction.
         """
+        
+        # simple losses yield only one term
+        del term
 
         inputs = kwargs["inputs"]
         weight = float(inputs.shape[0])
@@ -78,12 +81,6 @@ class UnsupervisedLoss[Kw: UnsupervisedObjectiveKwargs[Tensor]](
 class SupervisedLoss[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
     UnsupervisedLoss[Kw]
 ):
-    """Generic supervised flow with example-mean reporting by default.
-
-    Criterion-specific subclasses refine the reporting denominator. No torch
-    criterion dispatch is performed here.
-    """
-
     def __call__(self, **kwargs: Unpack[Kw]) -> Generator[Tensor, None, None]:
         output = self.estimator(**kwargs)[0]
         criterion = self.modules["criterion"]

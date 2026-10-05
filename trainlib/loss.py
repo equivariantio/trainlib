@@ -87,21 +87,29 @@ class Loss[Kw: ObjectiveKwargs](
 
     @abstractmethod
     def reporting_statistics(
-        self, value: Tensor, **kwargs: Unpack[Kw]
+        self, value: Tensor, term: int, **kwargs: Unpack[Kw]
     ) -> tuple[float, float]:
         """
         Loss value standardization for reporting.
+
+        Parameters:
+            value: raw yielded loss tensor
+            term: integer order of the yielded loss term (e.g., if the
+                ``Loss`` generator yields 3 terms and ``value`` is the 2nd
+                yielded value, we should have ``term=1``). This allows
+                tailoring specific reporting stats if individually yielded
+                loss terms have varying reduction strategies.
         """
         ...
 
     @abstractmethod
     def __call__(self, **kwargs: Unpack[Kw]) -> Generator[Tensor, None, None]:
         """
-        Compute the loss flow.
+        Compute the loss terms.
 
         This method should be the place where incoming batch data is passed to
-        the estimator (possibly beyond just its ``forward`` call) and its outputs
-        are used together with other batch context within provided loss
+        the estimator (possibly beyond just its ``forward`` call) and its
+        outputs are used together with other batch context within provided loss
         operations.
 
         For instance, a simple supervised loss pattern might be parameterized

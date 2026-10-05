@@ -1,13 +1,13 @@
 """
 Base class for trainable models
 
-Development note
+Development note:
 
 I'd rather lay out bare args and kwargs in the estimator methods, but the
 allowed variance in subclasses makes this difficult. To ease the pain of typing
-coordination with datasets, `forward()` / `metrics()` specify their
-arguments through a TypedDict. This makes those signatures more portable, and
-can bound type variables in other places.
+coordination with datasets, ``forward()`` specifies its arguments through a
+``TypedDict``. This makes those signatures more portable, and can bound type
+variables in other places.
 
 In theory, even the single tensor input base currently in place could be
 relaxed given the allowed variability in dataset / dataloader outputs. The
@@ -17,12 +17,12 @@ strings and bytes unchanged, so not all kinds of data are batched into a
 derivatives, so it's at minimum a safe assumption we'll need at least one
 tensor (or *should* have one).
 
-Update: the aforementioned relaxation has been made, mostly for the sake of
-cleanliness and the fact that `nn.Module` itself does not presuppose the number
-of inputs or their types going into methods like `forward`. So an empty
-`EstimatorKwargs` is suitable here, and allows us to convey the need for common
-argument structure across methods without having any initial argument
-requirement.
+**Update**: the aforementioned relaxation has been made, mostly for the sake of
+cleanliness and the fact that ``nn.Module`` itself does not presuppose the
+number of inputs or their types going into methods like ``forward``. So an
+empty ``ObjectiveKwargs`` is suitable here, and allows us to convey the need
+for common argument structure across methods (and indeed classes across the
+package) without having any initial argument requirement.
 
 Awaiting PEP 827
 
@@ -43,8 +43,7 @@ we keep this approach as is.
 
 import logging
 from abc import ABCMeta, abstractmethod
-from typing import Any, Unpack, override
-from collections.abc import Mapping
+from typing import Unpack, override
 
 from torch import nn, Tensor
 from torch.utils.tensorboard import SummaryWriter
@@ -62,63 +61,44 @@ class Estimator[Kw: ObjectiveKwargs](nn.Module, metaclass=ABCMeta):
     """
     Estimator base class.
 
-    Note the flexibility afforded to the signatures of `forward()`, `loss()`,
-    and `metrics()` methods, which should generally have identical sets of
-    arguments in inheriting classes. The base class is generic to a type `Kw`,
-    which should be a `TypedDict` for inheriting classes, bound by the
-    barebones `EstimatorKwargs`, that reflects the keyword argument structure
-    for these methods.
-
-    For instance, in a sequence prediction model with labels and masking, you
-    might have something like:
+    The base class is generic to a type ``Kw``, bound by the barebones
+    `ObjectiveKwargs`, that reflects the keyword argument structure for model
+    inputs. For instance, in a sequence prediction model with labels and
+    masking, you might have something like:
 
     .. code-block:: python
 
-        class PredictorKwargs(EstimatorKwargs):
+        class SequencePredictionKwargs(ObjectiveKwargs):
             inputs: Tensor
             labels: list[Tensor]
             lengths: Tensor
             mask: Tensor
 
 
-        class SequencePredictor[Kw: PredictorKwargs](Estimator[Kw]):
+        class SequencePredictor[Kw: SequencePredictionKwargs](Estimator[Kw]):
             def forward(
                 self,
                 **kwargs: Unpack[PredictorKwargs],
             ) -> tuple[Tensor, ...]: ...
 
-            def loss(
-                self,
-                **kwargs: Unpack[PredictorKwargs],
-            ) -> Generator[Tensor]: ...
 
-            def metrics(
-                self,
-                **kwargs: Unpack[PredictorKwargs],
-            ) -> dict[str, float]: ...
-
-    While `loss` and `metrics` should leverage the full set of keyword
-    arguments, `forward` may not (e.g., in the example above, it shouldn't use
-    `labels`).
-
-    Subclasses of `SequencePredictor` should then be generic over subtypes of
-    `PredictorKwargs`, at least *structural subtypes* (that is, they need to
-    reflect at least the same base set of attributes but don't strictly need to
-    be nominally inherited, although *that is encouraged*).
-
-    Note that, while the `Kw` type allows us to express the common signature
-    structure across several methods, being generic over kwarg structure also
-    allows subclasses to formally extend signature requirements for these
-    methods without violating supertype-subtype substitutability. In other
-    words, `Estimator` subclasses may leverage structural subtypes of
-    `EstimatorKwargs` in their rebound generic having new attributes that don't
-    strictly need `NotRequired` shrouding around their types. This encourages
-    workflows to be built in a way that decouples models from even the
-    *structure* of the data they operate on, allowing us to remain generic in
-    kwargs types for any `Estimator` type upper bound we may want to impose
-    (the `Trainer` is the primary example of such a generic pipe; we need to be
-    able to type the data going into the core estimator and how it gets passed
-    around internal methods).
+    Subclasses of ``SequencePredictor`` should then be generic over subtypes of
+    ``SequencePredictionKwargs``, or at least *structural subtypes* if not
+    formally nominal (that is, they need to reflect at least the same base set
+    of attributes but don't strictly need to be nominally inherited, although
+    *that is encouraged*). This allows subclasses to formally extend signature
+    requirements for inputs without violating supertype-subtype
+    substitutability. In other words, ``Estimator`` subclasses may leverage
+    structural subtypes of ``ObjectiveKwargs`` in their rebound generic, having
+    new attributes that don't strictly need ``NotRequired`` shrouding around
+    their types. This encourages workflows to be built in a way that decouples
+    models from even the *structure* of the data they operate on, allowing us
+    to remain generic in kwargs types for any ``Estimator`` type upper bound we
+    may want to impose. The ``Trainer`` is the primary example of such a
+    generic pipe; we need to be able to type the data going into the core
+    estimator and how it gets passed around internal methods, but we don't care
+    what that datatype even *structurally* looks like so long as it can be
+    referred to with a type variable.
     """
 
     @override
@@ -132,15 +112,6 @@ class Estimator[Kw: ObjectiveKwargs](nn.Module, metaclass=ABCMeta):
         from a tensor, output tuple, or named output mapping.
         """
         ...
-
-    def metrics(
-        self,
-        **kwargs: Unpack[Kw],
-    ) -> dict[str, float]:
-        """
-        Compute metrics for the given input.
-        """
-        return {}
 
     def epoch_step(self) -> None:
         """
@@ -198,3 +169,11 @@ class UnsupervisedEstimator[Kw: UnsupervisedObjectiveKwargs[Tensor]](
 class SupervisedEstimator[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
     Estimator[Kw]
 ): ...
+
+
+class AdversarialEstimator[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
+    Estimator[Kw]
+):
+    def __init__(self, estimator_a: Estimator, estimator_b: Estimator) -> None:
+        self.estimator_a = estimator_a
+        self.estimator_b = estimator_b

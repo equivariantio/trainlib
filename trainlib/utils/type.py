@@ -11,6 +11,8 @@ from trainlib.dataset import BatchedDataset
 
 type LossComp = TorchLoss
 type OptimizerComp = TorchOptimizer
+# Supports parameter generators and dictionaries with per-group options.
+type OptimizerParameters = Iterable[Tensor] | Iterable[dict[str, Any]]
 
 # need b/c matplotlib axes are insanely stupid
 type AxesArray = np.ndarray[tuple[int, int], np.dtype[np.object_]]
