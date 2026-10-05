@@ -13,6 +13,8 @@ from trainlib.estimator import Estimator
 from trainlib.estimators import estimator_map
 from trainlib.optimizers import optimizer_map
 from trainlib.dataloaders import dataloader_map
+from trainlib.components.loss import loss_comp_map
+from trainlib.components.optimizer import optimizer_comp_map
 
 
 def prepare_run() -> None:
@@ -36,6 +38,37 @@ def get_cls_from_map(
         ) from err
 
     return object_cls
+
+
+def resolve_components(
+    value: Any, component_map: dict[str, type[Any]], component_kind: str
+) -> Any:
+    """
+    Replace config string values recursively with registered components.
+
+    This is a ``run`` helper function that operates recursively on possible
+    config shapes, replacing recognized names that match a component in the
+    ``component_map`` with the corresponding class reference. Other items in
+    the config structure are left alone.
+    """
+    if isinstance(value, str) and value in component_map:
+        return get_cls_from_map(component_map, value, component_kind)
+    if isinstance(value, dict):
+        return {
+            key: resolve_components(item, component_map, component_kind)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [
+            resolve_components(item, component_map, component_kind)
+            for item in value
+        ]
+    if isinstance(value, tuple):
+        return tuple(
+            resolve_components(item, component_map, component_kind)
+            for item in value
+        )
+    return value
 
 
 def run(
@@ -109,6 +142,16 @@ def run(
     dataloader_kwargs = {**default_dataloader_kwargs, **dataloader_kwargs}
     trainer_kwargs = {**default_trainer_kwargs, **trainer_kwargs}
     train_kwargs = {**default_train_kwargs, **train_kwargs}
+
+    optimizer_kwargs = resolve_components(
+        optimizer_kwargs, optimizer_comp_map, "optimizer component"
+    )
+    loss_kwargs = resolve_components(
+        loss_kwargs, loss_comp_map, "loss component"
+    )
+    val_loss_kwargs = resolve_components(
+        val_loss_kwargs, loss_comp_map, "loss component"
+    )
 
     estimator = estimator_cls(**estimator_kwargs)
     optimizer = optimizer_cls(**optimizer_kwargs)
