@@ -1,17 +1,18 @@
-from abc import ABC, abstractmethod
-from typing import Self, Unpack
+from abc import abstractmethod
+from typing import Unpack
 from collections.abc import Generator
 
 from torch import Tensor
 
-from trainlib.estimator import Estimator
+from trainlib.measure import TorchMeasure
 from trainlib.objective import ObjectiveKwargs
-from trainlib.utils.type import LossComp
 
 
-class Loss[Kw: ObjectiveKwargs](ABC):
+class Loss[Kw: ObjectiveKwargs](
+    TorchMeasure[Kw, Generator[Tensor, None, None]]
+):
     """
-    Loss template built around an Estimator structure.
+    Base nominal loss class.
 
     Loss classes work from the exposed computational API of a given Estimator.
     They embody the skeleton of a loss "flow," with precise operations
@@ -19,11 +20,6 @@ class Loss[Kw: ObjectiveKwargs](ABC):
     definitions are parametrizable up to their operational internals; it is
     more of the structure that *supports* a class of losses rather than a
     concrete loss itself.
-
-    Construction configures the loss components. Trainer binds the estimator
-    after placing it on its device. The loss flow then accesses that model
-    through ``self.estimator``. Binding selects the model; ``to`` separately
-    places the loss components and their buffers on the desired device.
 
     Method override guide:
 
@@ -45,63 +41,66 @@ class Loss[Kw: ObjectiveKwargs](ABC):
     .. Development note on decoupling losses from ``Estimators``:
 
        Estimators could define and include their own loss flow within the
-       class, and indeed allow specifying various loss operators. However,
-       decoupling in this manner allows Estimators to leverage not just various
-       losses but various *loss flows*, where a loss flow is something like a
-       particular shape with holes for concrete loss operators. Providing that
-       level of flexibility within the Estimator class is challenging without
-       creating a dedicated "sub-hierarchy" of Estimators to accommodate the
-       variance in loss flows. For instance, with a particular Estimator, it
-       might be perfectly natural to train it using a single standard MSE, *or*
-       a weighted combination of session-specific two loss terms, *or* via some
-       other loss pattern. Accommodating those options canonically within a
-       single Estimator definition would require a very general initialization
-       scheme during construction, or Estimator subclasses for each loss scheme
-       exposing setting-specifics parameters (e.g., the loss combination
-       weights).
-    """ 
+       class, and indeed allow specifying various loss operators through method
+       arguments. However, decoupling in this manner allows Estimators to
+       leverage not just various losses but various *loss flows*, where a loss
+       flow is something like a particular functional shape with holes for
+       concrete loss operators. Providing that level of flexibility within the
+       Estimator class is challenging without creating a dedicated
+       "sub-hierarchy" of Estimators to accommodate the variance in loss flows.
+       For instance, with a particular Estimator, it might be perfectly natural
+       to train it using a single standard MSE, *or* a weighted combination of
+       two session-specific loss terms, *or* via some other loss pattern.
+       Accommodating those options canonically within a single Estimator
+       definition would require a very general initialization scheme during
+       construction, or a large conditional supporting each scheme explicitly,
+       or Estimator subclasses for each loss scheme exposing setting-specifics
+       parameters (e.g., the loss combination weights). None of those
+       approaches are ideal or reusable; that's the problem the ``Loss``
+       hierarchy tries to address.
 
-    def __init__(self) -> None:
-        self._estimator: Estimator[Kw] | None = None
-        self.training = True
+    Note that this class should not house loss operation implementations, but
+    instead serves as an orchestration layer for *using* nn.Module loss
+    operators together with Estimators.
 
-    @property
-    def estimator(self) -> Estimator[Kw]:
-        if self._estimator is None:
-            raise RuntimeError("Bind the loss to an estimator before computing it")
-        return self._estimator
+    ``Measures`` establish that flow in the most generic sense, with no PyTorch
+    involvement explicitly declared. ``TorchMeasures`` provide a clear API for
+    getting any needed nn.Module pieces into a ``Measure`` context, and allow
+    them be used with standard PyTorch-style lifecycle methods (to/train/eval).
+    ``Losses`` are effectively ``TorchMeasures`` with the particular aim of
+    enforcing the Trainer's intended use-site optimization logic (through the
+    generator ``__call__``) and provides a nominal root for the hierarchy of
+    classes that can be used in that role.
 
-    def bind(self, estimator: Estimator[Kw]) -> Self:
-        """
-        Bind an estimator to this flow without recreating loss components.
-
-        Rebinding the same model has no effect, but a different model requires
-        a new ``Loss`` instance to avoid state transfer conflicts.
-        """
-        if self._estimator is not None and self._estimator is not estimator:
-            raise ValueError("Loss is already bound to a different estimator")
-        self._estimator = estimator
-        return self
-
-    def train(self, mode: bool = True) -> Self:
-        """
-        Set the mode for loss components.
-        """
-        for component in self.components:
-            component.train(mode)
-        self.training = mode
-        return self
-
-    def eval(self) -> Self:
-        return self.train(False)
+    Note that none of these constructs are formulated at the same level of
+    abstraction as an nn.Module object; they are fundamentally still *wrappers*
+    around such structures. So ``Loss`` isn't positionally a serviceable base
+    class for something like ``nn.MSELoss``, but instead for a
+    Trainer-compatible pattern that could *call* ``nn.MSELoss`` over provided
+    batch data and outputs from a bound ``Estimator``. All in all: it doesn't
+    attempt to step on the toes of ``nn.Modules``, nor is it purely a vacuous
+    wrapper. It's like an "applicative wrapper" that helps embody specific
+    usage patterns of models and losses (typically glued by a common objective
+    type) and allow pipelines like ``Trainer.train()`` to remain generic over
+    those specifics.
+    """
 
     @abstractmethod
-    def __call__(self, **kwargs: Unpack[Kw]) -> Generator[Tensor]:
+    def reporting_statistics(
+        self, value: Tensor, **kwargs: Unpack[Kw]
+    ) -> tuple[float, float]:
+        """
+        Loss value standardization for reporting.
+        """
+        ...
+
+    @abstractmethod
+    def __call__(self, **kwargs: Unpack[Kw]) -> Generator[Tensor, None, None]:
         """
         Compute the loss flow.
 
         This method should be the place where incoming batch data is passed to
-        the estimator (possibly beyond just its `forward` call) and its outputs
+        the estimator (possibly beyond just its ``forward`` call) and its outputs
         are used together with other batch context within provided loss
         operations.
 
@@ -135,24 +134,3 @@ class Loss[Kw: ObjectiveKwargs](ABC):
         duties with the train loop).
         """
         ...
-
-    @property
-    @abstractmethod
-    def components(self) -> tuple[LossComp, ...]:
-        """
-        Return all loss components.
-
-        Note: this could be private, but I've left it public to mirror the
-        structure of the ``Optimizer`` class, which needs to be publicly
-        returned its ``torch`` components via a method of the same name.
-        """
-        ...
-
-    def to(self, device: str) -> Self:
-        for component in self.components:
-            if any(p.requires_grad for p in component.parameters()):
-                raise ValueError(
-                    "Trainable parameters requires optimizer selection."
-                )
-            component.to(device)
-        return self
