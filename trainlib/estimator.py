@@ -108,8 +108,7 @@ class Estimator[Kw: ObjectiveKwargs](nn.Module, metaclass=ABCMeta):
         **kwargs: Unpack[Kw],
     ) -> tuple[Tensor, ...]:
         """
-        Model forward pass. External Loss objects select the relevant tensor
-        from a tensor, output tuple, or named output mapping.
+        Model forward pass. 
         """
         ...
 

@@ -33,6 +33,6 @@ class AdversarialOptimizer[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](Optimi
             self.estimator.estimator_b.parameters(),
             self.optimizer_b_comp,
             **self.optimizer_b_kwargs,
-        ),
+        )
 
         return (optimizer_a, optimizer_b)

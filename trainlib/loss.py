@@ -5,10 +5,10 @@ from collections.abc import Generator
 from torch import Tensor
 
 from trainlib.measure import TorchMeasure
-from trainlib.objective import ObjectiveKwargs
+from trainlib.objective import UnsupervisedObjectiveKwargs
 
 
-class Loss[Kw: ObjectiveKwargs](
+class Loss[Kw: UnsupervisedObjectiveKwargs](
     TorchMeasure[Kw, Generator[Tensor, None, None]]
 ):
     """
@@ -83,6 +83,18 @@ class Loss[Kw: ObjectiveKwargs](
     usage patterns of models and losses (typically glued by a common objective
     type) and allow pipelines like ``Trainer.train()`` to remain generic over
     those specifics.
+
+    .. admonition:: Terminology note
+
+        Across the package:
+
+        - We generally refer to any concrete PyTorch loss instances inside a
+          ``Loss`` context as "loss components"
+        - The outputs yielded by the core ``Loss.__call__`` generator are
+          generally referred to "loss terms"
+
+        Loss "components" and "terms" are not strictly aligned; each term
+        need not originate from a dedicated component.
     """
 
     @abstractmethod
@@ -92,6 +104,32 @@ class Loss[Kw: ObjectiveKwargs](
         """
         Loss value standardization for reporting.
 
+        This default implementation is built around an assumption that loss
+        components operate element-wise.
+
+        This method returns a numerator and denominator term indicative of an
+        aggregated loss value and a normalization factor, respectively. This is
+        a separate preparation stage than the formally emitted loss values used
+        for optimization. This allows us to independently recover a
+        standardized notion of "average score" during model evaluation across
+        batches without constraining the reduction strategy used by the loss
+        flow itself.
+
+        For instance, one could provide a loss component where
+        ``MSELoss(reduction="sum")`` (which for the record does betray the
+        notion of *mean* squared error, but it's allowed), but for the sake of
+        reporting, we want the average loss. The sum aggregate can be used
+        during optimization, and the proper average is a transform provided by
+        this method for ``Trainer`` records.
+
+        Note that the following implementation covers most PyTorch losses (of
+        type ``LossComp``) that measure element-wise over batch examples;
+        ``reduction=mean`` and ``reduction=sum`` imply transparent aggregations
+        of loss terms with recoverable numerators and denominators. For other
+        losses (e.g., ``nn.CrossEntropyLoss``), one has to further specialize
+        this method given the class-weighted balancing that takes place during
+        reduction.
+
         Parameters:
             value: raw yielded loss tensor
             term: integer order of the yielded loss term (e.g., if the
@@ -100,7 +138,24 @@ class Loss[Kw: ObjectiveKwargs](
                 tailoring specific reporting stats if individually yielded
                 loss terms have varying reduction strategies.
         """
-        ...
+        
+        # simple losses yield only one term
+        del term
+
+        inputs = kwargs["inputs"]
+        weight = float(inputs.shape[0])
+
+        reduction = getattr(self.modules["criterion"], "reduction", "mean")
+        if reduction not in {"mean", "sum"}:
+            raise ValueError(
+                "Override reporting_statistics for this criterion reduction"
+            )
+
+        total = value.detach().item()
+        if reduction == "mean":
+            total = total * weight
+
+        return total, weight
 
     @abstractmethod
     def __call__(self, **kwargs: Unpack[Kw]) -> Generator[Tensor, None, None]:

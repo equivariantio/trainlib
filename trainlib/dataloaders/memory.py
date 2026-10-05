@@ -25,7 +25,7 @@ class UnsupervisedDataLoader[I](
     DataLoader[Sequence[object], UnsupervisedObjectiveKwargs[I]]
 ):
     def batch_to_objective(
-        self, batch_data: Sequence,
+        self, batch_data: Sequence[object],
     ) -> UnsupervisedObjectiveKwargs[I]:
         return UnsupervisedObjectiveKwargs(
             inputs=batch_data[0],
@@ -36,7 +36,7 @@ class SupervisedDataLoader[I, L](
     DataLoader[Sequence[object], SupervisedObjectiveKwargs[I, L]]
 ):
     def batch_to_objective(
-        self, batch_data: Sequence,
+        self, batch_data: Sequence[object],
     ) -> SupervisedObjectiveKwargs[I, L]:
         return SupervisedObjectiveKwargs[I, L](
             inputs=batch_data[0],

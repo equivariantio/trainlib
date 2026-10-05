@@ -1,5 +1,7 @@
 {
     "estimator_name": "mlp",
+    "optimizer_name": "simple_optimizer",
+    "loss_name": "supervised_loss",
     "dataset_name": "random_xy_dataset",
     "dataloader_name": "supervised_data_loader",
     "estimator_kwargs": {
@@ -20,17 +22,17 @@
     "dataloader_kwargs": {
         "batch_size": 16
     },
-    "loss": {
-        "name": "mse",
-        "prediction": 0
+    "optimizer_kwargs": {
+      "optimizer_comp": "adam_w",
+      "optimizer_kwargs": {
+        "lr": 0.001,
+        "weight_decay": 0.0001
+      },
+      "max_grad_norm": 1.0,
     },
-    "optimizer": {
-        "name": "adamw",
-        "max_grad_norm": 1.0,
-        "kwargs": {
-            "lr": 0.001,
-            "weight_decay": 0.0001
-        }
+    "loss_kwargs": {
+      "loss_comp": "mse_loss",
+      "loss_kwargs": {"reduction": "mean"}
     },
     "train_kwargs": {
         "loss_inputs": {"target": "labels"},

@@ -3,12 +3,14 @@ from collections.abc import Generator
 
 from torch import Tensor
 
-from trainlib.loss import Loss
 from trainlib.objective import SupervisedObjectiveKwargs
 from trainlib.utils.type import LossComp, LossKwargs
+from trainlib.losses.simple import SupervisedLoss
 
 
-class CompositeLoss[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](Loss[Kw]):
+class CompositeLoss[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
+    SupervisedLoss[Kw]
+):
     def __init__(
         self,
         loss_comp_tuple: tuple[type[LossComp], ...],

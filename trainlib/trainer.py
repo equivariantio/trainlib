@@ -172,7 +172,7 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
     def _loss_statistics(
         objective: Loss[Kw],
         value: Tensor,
-        term_idx,
+        term_idx: int,
         batch_kwargs: Kw,
     ) -> tuple[float, float]:
         if (
@@ -181,7 +181,9 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
             or not torch.isfinite(value).item()
         ):
             raise ValueError("Loss must yield finite scalar tensors")
-        total, weight = objective.reporting_statistics(value, **batch_kwargs)
+        total, weight = objective.reporting_statistics(
+            value, term_idx, **batch_kwargs
+        )
         if (
             not math.isfinite(total)
             or not math.isfinite(weight)
