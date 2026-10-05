@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from typing import Any, Self, Unpack
 
 from torch import Tensor
+import torch
 from torch.nn.utils import clip_grad_norm_
 
 from trainlib.loss import Loss
@@ -80,6 +81,43 @@ class Optimizer[Kw: ObjectiveKwargs](ABC):
         self._loss: Loss[Kw] | None = None
         self._components: tuple[OptimizerComp, ...] | None = None
         self.max_grad_norm = max_grad_norm
+        self._bound_devices: list[tuple[Tensor, torch.device]] = []
+
+    def validate_binding(
+        self,
+        estimator: Estimator[Kw],
+        loss: Loss[Kw] | None = None,
+        *,
+        device: str | None = None,
+    ) -> None:
+        """
+        Reject conflicting reuse before Trainer relocates any modules.
+        """
+
+        if self._estimator is None:
+            return
+
+        if self._estimator is not estimator or self._loss is not loss:
+            raise ValueError(
+                "Optimizer is already bound to a different estimator/loss pair"
+            )
+
+        target = torch.device(device) if device is not None else None
+        if (
+            target is not None
+            and target.type == "cuda"
+            and target.index is None
+        ):
+            target = torch.device("cuda", torch.cuda.current_device())
+
+        for parameter, original in self._bound_devices:
+            if parameter.device != original or (
+                target is not None and original != target
+            ):
+                raise ValueError(
+                    "Cannot relocate a bound optimizer. "
+                    "Construct a new optimizer wrapper."
+                )
 
     @property
     def estimator(self) -> Estimator[Kw]:
@@ -93,7 +131,9 @@ class Optimizer[Kw: ObjectiveKwargs](ABC):
             raise RuntimeError("Bind the optimizer to a loss first")
         return self._loss
 
-    def bind(self, estimator: Estimator[Kw], loss: Loss[Kw] | None = None) -> Self:
+    def bind(
+        self, estimator: Estimator[Kw], loss: Loss[Kw] | None = None
+    ) -> Self:
         """
         Attach an Estimator after placed on its device and build optimizers.
 
@@ -106,11 +146,8 @@ class Optimizer[Kw: ObjectiveKwargs](ABC):
         Parameters:
             estimator: model subject to optimization.
         """
+        self.validate_binding(estimator, loss)
         if self._estimator is not None:
-            if self._estimator is not estimator or self._loss is not loss:
-                raise ValueError(
-                    "Optimizer is already bound to a different estimator/loss pair"
-                )
             return self
 
         self._estimator = estimator
@@ -118,12 +155,20 @@ class Optimizer[Kw: ObjectiveKwargs](ABC):
         try:
             components = tuple(self.build_components())
             if not components:
-                raise ValueError("Optimizer must provide at least one component")
+                raise ValueError(
+                    "Optimizer must provide at least one component"
+                )
         except Exception:
             self._estimator = None
             self._loss = None
             raise
         self._components = components
+        self._bound_devices = [
+            (p, p.device)
+            for component in components
+            for group in component.param_groups
+            for p in group["params"]
+        ]
 
         return self
 
@@ -161,17 +206,19 @@ class Optimizer[Kw: ObjectiveKwargs](ABC):
 
         .. code-block:: python
 
-            optimizer = torch.optim.AdamW([
-                {
-                    "params": estimator.parameters(),
-                    "lr": model_lr,
-                },
-                {
-                    "params": loss.modules.parameters(),
-                    "lr": loss_lr,
-                    "weight_decay": 0.0,
-                },
-            ])
+            optimizer = torch.optim.AdamW(
+                [
+                    {
+                        "params": estimator.parameters(),
+                        "lr": model_lr,
+                    },
+                    {
+                        "params": loss.modules.parameters(),
+                        "lr": loss_lr,
+                        "weight_decay": 0.0,
+                    },
+                ]
+            )
         """
         ...
 
