@@ -4,6 +4,12 @@ from trainlib.utils.type import OptimizerComp, OptimizerKwargs
 
 
 class SimpleOptimizer[Kw: ObjectiveKwargs](Optimizer[Kw]):
+    """
+    Simple Optimizer base class.
+
+    "Simple" here means a single PyTorch optimizer is used and is attached to
+    all of the bound estimator's parameters.
+    """
     def __init__(
         self,
         optimizer_comp: type[OptimizerComp],

@@ -4,9 +4,14 @@ from typing import Any, Self, Unpack
 from torch import Tensor
 from torch.nn.utils import clip_grad_norm_
 
+from trainlib.loss import Loss
 from trainlib.estimator import Estimator
 from trainlib.objective import ObjectiveKwargs
-from trainlib.utils.type import OptimizerComp, OptimizerKwargs
+from trainlib.utils.type import (
+    OptimizerComp,
+    OptimizerKwargs,
+    OptimizerParameters,
+)
 
 
 class Optimizer[Kw: ObjectiveKwargs](ABC):
@@ -72,6 +77,7 @@ class Optimizer[Kw: ObjectiveKwargs](ABC):
                 gradient clipping is optimizer-agnostic, hence its presence
         """
         self._estimator: Estimator[Kw] | None = None
+        self._loss: Loss[Kw] | None = None
         self._components: tuple[OptimizerComp, ...] | None = None
         self.max_grad_norm = max_grad_norm
 
@@ -81,34 +87,44 @@ class Optimizer[Kw: ObjectiveKwargs](ABC):
             raise RuntimeError("Bind the optimizer to an estimator first")
         return self._estimator
 
-    def bind(self, estimator: Estimator[Kw]) -> Self:
-        """
-        Build once for a model already placed on its final device.
+    @property
+    def loss(self) -> Loss[Kw]:
+        if self._loss is None:
+            raise RuntimeError("Bind the optimizer to a loss first")
+        return self._loss
 
-        Binding again to the same model preserves optimizer state and hooks.
-        A different model requires a new wrapper. Do not relocate the model
-        after binding.
+    def bind(self, estimator: Estimator[Kw], loss: Loss[Kw] | None = None) -> Self:
+        """
+        Attach an Estimator after placed on its device and build optimizers.
+
+        This method should only be called once (provided optimizer component
+        states can have non-trivial side effects when target parameters are
+        swapped), and done so after the target parameters (model and loss) have
+        been moved to their target device (changing devices after constructing
+        optimizer components can cause issues).
 
         Parameters:
             estimator: model subject to optimization.
         """
         if self._estimator is not None:
-            if self._estimator is not estimator:
+            if self._estimator is not estimator or self._loss is not loss:
                 raise ValueError(
-                    "Optimizer is already bound to a different estimator"
+                    "Optimizer is already bound to a different estimator/loss pair"
                 )
             return self
+
         self._estimator = estimator
+        self._loss = loss
         try:
             components = tuple(self.build_components())
             if not components:
-                raise ValueError(
-                    "An optimizer must provide at least one component"
-                )
+                raise ValueError("Optimizer must provide at least one component")
         except Exception:
             self._estimator = None
+            self._loss = None
             raise
         self._components = components
+
         return self
 
     @property
@@ -128,7 +144,8 @@ class Optimizer[Kw: ObjectiveKwargs](ABC):
         embodied by the class's optimization strategy. In particular, this
         method should (at least) handle two key things:
 
-        - Create Torch optimizers for each parameter group of the estimator
+        - Create (PyTorch) optimizers for each relevant parameter group of the
+          estimator and optionally bound loss
         - Apply ``_prepare_optimizer`` to set pre/post hooks, etc
 
         The sequence of optimizers returned can then be expected to be invoked
@@ -138,20 +155,41 @@ class Optimizer[Kw: ObjectiveKwargs](ABC):
         influence the updates to the set of parameters targeted by a subsequent
         optimizer (for the same data batch/training iteration).
 
+        Note that building component optimizers should happen once, and each
+        component capture all relevant parameters at that time of construction
+        (from both model and loss, as needed). For instance:
+
+        .. code-block:: python
+
+            optimizer = torch.optim.AdamW([
+                {
+                    "params": estimator.parameters(),
+                    "lr": model_lr,
+                },
+                {
+                    "params": loss.modules.parameters(),
+                    "lr": loss_lr,
+                    "weight_decay": 0.0,
+                },
+            ])
         """
         ...
 
     def _prepare_optimizer(
         self,
-        parameters: Parameters,
+        parameters: OptimizerParameters,
         optimizer_comp: type[OptimizerComp],
         **kwargs: Unpack[OptimizerKwargs],
     ) -> OptimizerComp:
         """
-        Prepare auxiliary optimizer functionality.
+        Prepare optimizer components.
 
-        Facilitates flexible component optimizer creation around a selection of
-        a bound estimator parameters.
+        This method standards component optimizer creation around a selection
+        of a bound estimator parameters.
+
+        ``parameters`` may be an iterable of tensors (including Parameters)
+        or an iterable of parameter-group dictionaries with ``params`` and
+        optional per-group optimizer settings.
         """
         optimizer = optimizer_comp(parameters, **kwargs)
         optimizer.register_step_pre_hook(self._step_pre_hook)
