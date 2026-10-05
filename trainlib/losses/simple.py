@@ -6,17 +6,16 @@ from collections.abc import Generator
 from torch import Tensor
 
 from trainlib.loss import Loss
-from trainlib.type import LossKwargs
 from trainlib.objective import (
     SupervisedObjectiveKwargs,
     UnsupervisedObjectiveKwargs,
 )
-from trainlib.utils.type import LossComp
+from trainlib.utils.type import LossComp, LossKwargs
 
 
 class SimpleLoss[Kw: UnsupervisedObjectiveKwargs](Loss[Kw]):
     """
-    A simple ``Loss`` wrapping an already constructed PyTorch loss.
+    A simple ``Loss`` constructing a PyTorch criterion from its class and kwargs.
     """
 
     def __init__(

@@ -51,6 +51,9 @@ class BalanceKwargs(TypedDict, total=False):
 
 class OptimizerKwargs(TypedDict, total=False):
     lr: float | Tensor
+    momentum: float
+    dampening: float
+    nesterov: bool
     betas: tuple[float | Tensor, float | Tensor]
     eps: float
     weight_decay: float

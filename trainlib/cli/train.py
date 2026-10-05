@@ -108,7 +108,7 @@ def run(
     estimator_kwargs = estimator_kwargs or {}
     optimizer_kwargs = optimizer_kwargs or {}
     loss_kwargs = loss_kwargs or {}
-    val_loss_kwargs = val_loss_kwargs or loss_kwargs
+    val_loss_kwargs = loss_kwargs if val_loss_kwargs is None else val_loss_kwargs
     dataset_kwargs = dataset_kwargs or {}
     dataset_split_fracs = dataset_split_fracs or {}
     dataset_split_kwargs = dataset_split_kwargs or {}
@@ -167,9 +167,19 @@ def run(
         **dataset_split_kwargs,
     )
     train_loader = dataloader_cls(train_dataset, **dataloader_kwargs)
-    val_loader = dataloader_cls(val_dataset, **dataloader_kwargs)
+
+    # Little extra control on evaluation loaders; no shuffle, keep all samples
+    eval_loader_kwargs = {
+        k: v for k, v in dataloader_kwargs.items()
+        if k not in {"sampler", "batch_sampler", "shuffle", "drop_last"}
+    }
+    eval_loader_kwargs.update(shuffle=False, drop_last=False)
+    val_loader = (
+        dataloader_cls(val_dataset, **eval_loader_kwargs)
+        if len(val_dataset) else None
+    )
     aux_loaders = [
-        dataloader_cls(aux_dataset, **dataloader_kwargs)
+        dataloader_cls(aux_dataset, **eval_loader_kwargs)
         for aux_dataset in aux_datasets
     ]
 

@@ -108,6 +108,10 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
         else:
             logger.info("| > Using CPU device - no additional device info")
 
+        # before moving estimator/loss, check that the provided optimizer
+        # wasn't already used with these objects on another device
+        optimizer.validate_binding(estimator, loss, device=self.device)
+
         self.estimator = estimator
         self.estimator.to(self.device)
 
@@ -565,7 +569,9 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
 
         return self.estimator
 
-    def _converged(self, stop_after_epochs: int) -> bool:
+    def _converged(
+        self, stop_after_epochs: int, *, count_stagnancy: bool = True
+    ) -> bool:
         """
         Check if the estimator has converged.
 
@@ -606,7 +612,7 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
             self._best_conv_epoch = self._epoch
             self._best_state = deepcopy(self._capture_torch_state())
 
-        else:
+        elif count_stagnancy:
             self._stagnant_epochs += 1
 
         if self._stagnant_epochs >= stop_after_epochs:
