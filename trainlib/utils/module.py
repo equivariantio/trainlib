@@ -7,9 +7,9 @@ class ModelWrapper(nn.Module):
         super().__init__()
         self.model = model
 
-    #def forward(self, inputs, **kwargs): 
-        #return self.model(**{"inputs": inputs, **kwargs})
-    def forward(self, kwargs): 
+    # def forward(self, inputs, **kwargs):
+    # return self.model(**{"inputs": inputs, **kwargs})
+    def forward(self, **kwargs):
         return self.model(**kwargs)
 
 
@@ -22,4 +22,3 @@ def get_grad_norm(model: nn.Module, p: int = 2) -> float:
         norm += float(grad_item)
 
     return norm ** (1 / p)
-

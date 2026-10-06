@@ -21,6 +21,7 @@ def seed_all_backends(seed: int | Tensor | None = None) -> None:
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark = False
 
+
 def ensure_same_device[T](tree: T, device: str) -> T:
     return pytree.tree_map(
         lambda x: x.to(device) if isinstance(x, torch.Tensor) else x,

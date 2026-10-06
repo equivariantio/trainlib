@@ -1,6 +1,6 @@
 import logging
 import concurrent
-from concurrent.futures import Future, as_completed
+from concurrent.futures import Future, as_completed, CancelledError
 
 from tqdm import tqdm
 from colorama import Fore, Style
@@ -44,7 +44,7 @@ def process_futures(
         try:
             future.result()
             success += 1
-        except concurrent.futures.CancelledError as e:
+        except CancelledError as e:
             cancelled += 1
             logger.error(f'Future cancelled; "{e}"')
         except Exception as e:
@@ -54,7 +54,7 @@ def process_futures(
         suc_txt = color_text(f"{success}", Fore.GREEN)
         can_txt = color_text(f"{cancelled}", Fore.YELLOW)
         err_txt = color_text(f"{errored}", Fore.RED)
-        tot_txt = color_text(f"{success+cancelled+errored}", Style.BRIGHT)
+        tot_txt = color_text(f"{success + cancelled + errored}", Style.BRIGHT)
         progress_bar.set_description(
             f"{desc} [{tot_txt} / {submitted} | {suc_txt} {can_txt} {err_txt}]"
         )

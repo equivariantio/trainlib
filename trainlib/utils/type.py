@@ -11,11 +11,13 @@ from trainlib.dataset import BatchedDataset
 
 type LossComp = TorchLoss
 type OptimizerComp = TorchOptimizer
-# Supports parameter generators and dictionaries with per-group options.
+
+# supports parameter generators and dictionaries with per-group options
 type OptimizerParameters = Iterable[Tensor] | Iterable[dict[str, Any]]
 
 # need b/c matplotlib axes are insanely stupid
 type AxesArray = np.ndarray[tuple[int, int], np.dtype[np.object_]]
+
 
 class LoaderKwargs(TypedDict, total=False):
     batch_size: int | None
@@ -64,6 +66,7 @@ class OptimizerKwargs(TypedDict, total=False):
     differentiable: bool
     fused: bool | None
 
+
 class LossKwargs(TypedDict, total=False):
     reduction: Literal["none", "mean", "sum"]
     weight: Tensor | None
@@ -72,6 +75,7 @@ class LossKwargs(TypedDict, total=False):
     label_smoothing: float
     beta: float
     delta: float
+
 
 class SubplotsKwargs(TypedDict, total=False):
     sharex: bool | str
