@@ -3,21 +3,25 @@ from collections.abc import Callable
 
 import numpy as np
 import torch
-import pandas as pd
 import matplotlib.pyplot as plt
 from torch import Tensor
 
+from trainlib.record import Record, RecordIndex, ScalarRecord, RecordProcessor
 from trainlib.trainer import Trainer
 from trainlib.objective import ObjectiveKwargs
-from trainlib.dataloader import EstimatorDataLoader
+from trainlib.dataloader import DataLoader
 from trainlib.utils.type import AxesArray, SubplotsKwargs
 
 type SubplotFn = Callable[[plt.Axes, int, Tensor, Tensor], None]
 type ContextFn = Callable[[plt.Axes, str], None]
 
 
-class Plotter[Kw: ObjectiveKwargs]:
+class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
     """
+    Workflow subclasses specialize O and interpret ``records`` for plots.
+    History plots can take a RecordIndex alone, including saved run records.
+    Prediction plots additionally require a Trainer, loaders, and kw_to_actual.
+
     TODOs:
 
     - best fit lines for plots and residuals (compare to ideal lines in each
@@ -33,20 +37,30 @@ class Plotter[Kw: ObjectiveKwargs]:
 
     def __init__(
         self,
-        trainer: Trainer[Any, Kw],
-        dataloaders: list[EstimatorDataLoader[Any, Kw]],
-        kw_to_actual: Callable[[Kw], Tensor],
+        trainer: Trainer[Any, Kw, O] | None = None,
+        dataloaders: list[DataLoader[Any, Kw]] | None = None,
+        kw_to_actual: Callable[[Kw], Tensor] | None = None,
         dataloader_labels: list[str] | None = None,
+        *,
+        record_index: RecordIndex[Record[O] | ScalarRecord] | None = None,
     ) -> None:
+        if record_index is None:
+            if trainer is None:
+                raise ValueError("Provide a record_index or Trainer")
+            record_index = trainer.record_index
+        elif trainer is not None and record_index is not trainer.record_index:
+            raise ValueError("Use a separate Plotter for a different record index")
+        super().__init__(record_index)
         self.trainer = trainer
-        self.dataloaders = dataloaders
+        self.dataloaders = dataloaders or []
         self.dataloader_labels = (
-            dataloader_labels or list(map(str, range(1, len(dataloaders)+1)))
+            dataloader_labels or list(map(str, range(1, len(self.dataloaders)+1)))
         )
+        if len(self.dataloader_labels) != len(self.dataloaders):
+            raise ValueError("Provide one label per dataloader")
         self.kw_to_actual = kw_to_actual
 
         self._outputs: list[list[Tensor]] | None = None
-        self._metrics: list[list[dict[str, float]]] | None = None
 
         self._data_tuples = None
 
@@ -55,6 +69,9 @@ class Plotter[Kw: ObjectiveKwargs]:
         """
         Produce data items; to be cached. Zip later with axes
         """
+
+        if self.trainer is None or self.kw_to_actual is None or not self.dataloaders:
+            raise ValueError("Prediction plots require a Trainer, loaders and kw_to_actual")
 
         self.trainer.estimator.eval()
 
@@ -470,10 +487,11 @@ class Plotter[Kw: ObjectiveKwargs]:
         transpose_layout: bool = False,
         figure_kwargs: SubplotsKwargs | None = None,
     ) -> tuple[plt.Figure, AxesArray]:
-        session_map = self.trainer._event_log
-        session_name = session_name or next(iter(session_map))
-        groups = session_map[session_name]
-        num_metrics = len(groups[next(iter(groups))])
+        groups = self.scalar_groups(session_name)
+        if not groups:
+            raise ValueError("No scalar records to plot")
+        metric_names = list(dict.fromkeys(name for metrics in groups.values() for name in metrics))
+        num_metrics = len(metric_names)
         # colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
 
         rows = 1 if combine_groups else len(groups)
@@ -495,12 +513,13 @@ class Plotter[Kw: ObjectiveKwargs]:
             axes_row = axes[0 if combine_groups else i]
             group_metrics = groups[group_name]
 
-            for j, metric_name in enumerate(group_metrics):
+            for metric_name in group_metrics:
+                j = metric_names.index(metric_name)
                 ax = axes_row[0 if combine_metrics else j]
 
                 metric_dict = group_metrics[metric_name]
                 metric_data = np.array([
-                    (k, np.mean(v)) for k, v in metric_dict.items()
+                    (k, v) for k, v in metric_dict.items()
                 ])
 
                 if combine_groups and combine_metrics:
@@ -529,34 +548,10 @@ class Plotter[Kw: ObjectiveKwargs]:
                 ax.set_ylabel("value")
                 ax.legend()
 
+        if not combine_groups and not combine_metrics:
+            for i, group_metrics in enumerate(groups.values()):
+                for j, metric_name in enumerate(metric_names):
+                    if metric_name not in group_metrics:
+                        axes[i, j].set_visible(False)
+
         return fig, axes
-
-    def estimator_table(
-        self, session_name: str | None = None,
-    ) -> dict[str, pd.DataFrame]:
-        group_tables = {}
-        session_map = self.trainer._event_log
-        session_name = session_name or next(iter(session_map))
-        groups = session_map[session_name]
-
-        for  group_name in groups:
-            group_metrics = groups[group_name]
-            group_series = []
-
-            for metric_name in group_metrics:
-                metric_dict = group_metrics[metric_name]
-                metric_data = np.array([
-                    (k, np.mean(v)) for k, v in metric_dict.items()
-                ])
-
-                metric_series = pd.Series(
-                    metric_data[:, 1],
-                    index=metric_data[:, 0],
-                    name=metric_name
-                )
-                # group_metric_data[group_name][metric_name] = metric_data
-                group_series.append(metric_series)
-
-            group_tables[group_name] = pd.concat(group_series, axis=1)
-
-        return group_tables

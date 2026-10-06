@@ -82,7 +82,7 @@ class DataLoader[B, Kw: ObjectiveKwargs](ABC):
     """
 
     def __init__(
-        self, 
+        self,
         dataset: BatchedDataset,
         **dataloader_kwargs: Unpack[LoaderKwargs],
     ) -> None:

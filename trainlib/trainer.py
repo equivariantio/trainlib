@@ -12,19 +12,19 @@ from typing import Any
 from pathlib import Path
 
 import torch
-from tqdm import tqdm
 from torch import cuda, Tensor
 from torch.utils.tensorboard import SummaryWriter
 
 from trainlib.loss import Loss
+from trainlib.record import Record, RecordIndex, ScalarRecord
 from trainlib.measure import Measure, TorchMeasure
+from trainlib.reporter import Reporter, ReportingSession
 from trainlib.estimator import Estimator
 from trainlib.objective import ObjectiveKwargs
 from trainlib.optimizer import Optimizer
 from trainlib.dataloader import DataLoader
-from trainlib.observation import Record, RecordIndex, ScalarRecord
-from trainlib.utils.module import ModelWrapper
 from trainlib.utils.session import ensure_same_device
+from trainlib.utils.artifacts import write_bytes
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -165,7 +165,6 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
 
         if not keep_history:
             self._epoch: int = 0
-            self._summary_position = len(self.record_index)
 
             self._conv_loss = float("inf")
             self._best_conv_loss = float("inf")
@@ -202,7 +201,7 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
     def _train_epoch(
         self,
         loader: DataLoader[Any, Kw],
-        progress_bar: tqdm | None = None,
+        reporting: ReportingSession[Kw, O] | None = None,
     ) -> list[float]:
         """
         Train the estimator for a single epoch.
@@ -210,8 +209,13 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
 
         loss_sums = []
         loss_weights = []
+
         self.estimator.train()
         self.loss.train()
+
+        if reporting is not None:
+            reporting.start_phase("opt", "train", self._epoch)
+
         for batch_kwargs in loader:
             batch_kwargs = ensure_same_device(batch_kwargs, self.device)
             loss_terms = self.loss(**batch_kwargs)
@@ -243,14 +247,8 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
                 ls / lw for ls, lw in zip(loss_sums, loss_weights, strict=True)
             ) / len(loss_sums)
 
-            if progress_bar:
-                progress_bar.update(1)
-                progress_bar.set_postfix(
-                    epoch=self._epoch,
-                    mode="opt",
-                    data="train",
-                    loss=f"{loss_avg:8.2f}",
-                )
+            if reporting is not None:
+                reporting.advance(loss_avg)
 
         if not loss_sums:
             raise ValueError(
@@ -272,7 +270,7 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
         self,
         loader: DataLoader[Any, Kw],
         label: str,
-        progress_bar: tqdm | None = None,
+        reporting: ReportingSession[Kw, O] | None = None,
     ) -> list[float]:
         """
         Evaluate the estimator over a single epoch.
@@ -290,6 +288,7 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
 
         loss_sums = []
         loss_weights = []
+
         stage_count = None
         objective = self.loss if label == "train" else self.val_loss
 
@@ -298,20 +297,15 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
         if isinstance(self.measure, TorchMeasure):
             self.measure.eval()
 
+        if reporting is not None:
+            reporting.start_phase("eval", label, self._epoch)
+
         for batch_idx, batch_kwargs in enumerate(loader):
             batch_kwargs = ensure_same_device(batch_kwargs, self.device)
             loss_terms = objective(**batch_kwargs)
 
-            # once-per-session logging
-            if self.trace_graph and self._epoch == 0 and batch_idx == 0:
-                self._writer.add_graph(
-                    ModelWrapper(self.estimator), batch_kwargs
-                )
-            # once-per-epoch logging
-            if batch_idx == 0:
-                self.estimator.epoch_write(
-                    self._writer, step=self._epoch, group=label, **batch_kwargs
-                )
+            if reporting is not None and batch_idx == 0:
+                reporting.trace(batch_kwargs)
 
             loss_items = []
             for term_idx, loss_term in enumerate(loss_terms):
@@ -334,14 +328,8 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
                 ls / lw for ls, lw in zip(loss_sums, loss_weights, strict=True)
             ) / len(loss_sums)
 
-            if progress_bar:
-                progress_bar.update(1)
-                progress_bar.set_postfix(
-                    epoch=self._epoch,
-                    mode="eval",
-                    data=label,
-                    loss=f"{loss_avg:8.2f}",
-                )
+            if reporting is not None:
+                reporting.advance(loss_avg)
 
             # log individual loss terms after each batch
             if not loss_items or (
@@ -367,9 +355,7 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
                 self.log_record(label, batch_idx, observation)
 
         if not loss_sums:
-            raise ValueError(
-                f"Evaluation loader {label!r} is empty; omit absent validation with None"
-            )
+            raise ValueError(f"Evaluation loader {label!r} is empty")
 
         avg_losses = [
             ls / lw for ls, lw in zip(loss_sums, loss_weights, strict=True)
@@ -382,21 +368,14 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
         train_loader: DataLoader[Any, Kw],
         val_loader: DataLoader[Any, Kw] | None = None,
         aux_loaders: list[DataLoader[Any, Kw]] | None = None,
-        progress_bar: tqdm | None = None,
+        reporting: ReportingSession[Kw, O] | None = None,
     ) -> tuple[list[float], list[float] | None, *list[float]]:
         """
         Evaluate estimator over each provided dataloader.
 
-        This method streamlines the general train/val/etc evaluation pipeline
-        during training. It triggers logging of summary items, TensorBoard
-        writes, etc, and is therefore exclusively intended for use inside the
-        primary ``train()`` loop.
-
-        If you find yourself reaching for this method in a public context, you
-        should instead work with individual dataloaders and call helper methods
-        like ``get_batch_outputs()`` or ``get_batch_metrics()`` while iterating
-        over batches. This will have no internal side effects and provides much
-        more information (just aggregated losses are provided here).
+        This method records evaluated losses and Measure observations for
+        train/validation/auxiliary data inside ``train()``. Live output logging
+        is left to the optional reporting session.
 
         .. admonition:: On epoch counting
 
@@ -417,15 +396,15 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
             somewhere given the many possible design choices here.)
         """
 
-        train_loss = self._eval_epoch(train_loader, "train", progress_bar)
+        train_loss = self._eval_epoch(train_loader, "train", reporting)
 
         val_loss = None
         if val_loader is not None:
-            val_loss = self._eval_epoch(val_loader, "val", progress_bar)
+            val_loss = self._eval_epoch(val_loader, "val", reporting)
 
         aux_loaders = aux_loaders or []
         aux_losses = [
-            self._eval_epoch(aux_loader, f"aux{i}", progress_bar)
+            self._eval_epoch(aux_loader, f"aux{i}", reporting)
             for i, aux_loader in enumerate(aux_loaders)
         ]
 
@@ -444,6 +423,7 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
         session_name: str | None = None,
         summary_writer: SummaryWriter | None = None,
         restore_best: bool = True,
+        reporter: Reporter[Kw, O] | None = None,
     ) -> Estimator:
         """
         Run the training pipeline.
@@ -486,15 +466,20 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
             etc).
 
         Parameters:
-            dataset: dataset to train the estimator
-            batch_estimator_map: function mapping from batch data to expected
-                estimator kwargs
+            train_loader: training data mapped to objective kwargs
+            val_loader: optional validation data for convergence selection
+            aux_loaders: additional evaluation data
+            summarize_every: completed epochs between reporting summaries
             max_epochs: maximum number of training epochs
             stop_after_epochs: number of epochs with stagnant validation losses
                 to allow before early stopping.
             chkpt_every: how often model checkpoints should be saved
-            session_name: how often model checkpoints should be saved
-            summary_writer: TensorBoard writer to use for reporting
+            session_name: name for checkpoint and reporting output
+            summary_writer: TensorBoard writer to use for event recording. If
+                explicitly provided, writer is assumed to be externally managed
+                is only flushed on exit (not closed).
+            reporter: live reporting policy bound to the Trainer. Defaults to
+                console, progress, and TensorBoard reporting
             restore_best: whether to restore the best recorded estimator and
                 optimizer parameters before returning. This is enabled by
                 default; returned models will be those which attained the
@@ -523,51 +508,61 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
         logger.info(f"| > core count: {os.cpu_count()}")
 
         self._session_name = session_name or str(time.time_ns())
-        self._summary_position = len(self.record_index)
-        tblog_path = Path(self.tblog_dir, self._session_name)
-        self._writer = summary_writer or SummaryWriter(str(tblog_path))
-        progress_bar = tqdm(train_loader, unit="batch")
-
-        # evaluate model on dataloaders once before training starts
-        train_loss, val_loss, *_ = self._eval_loaders(
-            train_loader, val_loader, aux_loaders, progress_bar
-        )
-        conv_loss = val_loss if val_loss is not None else train_loss
-        self._conv_loss = sum(conv_loss) / len(conv_loss)
-        converged = self._converged(stop_after_epochs)
-
-        while self._epoch < max_epochs and not converged:
-            self._epoch += 1
-            epoch_start_time = time.time()
-            self._train_epoch(train_loader, progress_bar=progress_bar)
-            epoch_end_time = time.time() - epoch_start_time
-            self._log_event("train", "epoch_duration", epoch_end_time)
-
-            train_loss, val_loss, *_ = self._eval_loaders(
-                train_loader, val_loader, aux_loaders, progress_bar
+        reporter = (
+            reporter
+            if reporter is not None
+            else Reporter(
+                self, tblog_dir=self.tblog_dir, trace_graph=self.trace_graph
             )
-            # determine loss to use for measuring convergence
+        )
+
+        if reporter.trainer is not self:
+            raise ValueError("Reporter must be attached to this Trainer")
+
+        with reporter.session(
+            self._session_name,
+            summary_writer=summary_writer,
+            summarize_every=summarize_every,
+        ) as reporting:
+            # evaluate model on dataloaders once before training starts
+            train_loss, val_loss, *_ = self._eval_loaders(
+                train_loader, val_loader, aux_loaders, reporting
+            )
+
             conv_loss = val_loss if val_loss is not None else train_loss
             self._conv_loss = sum(conv_loss) / len(conv_loss)
-            converged = self._converged(stop_after_epochs)
+            converged = self._converged(
+                stop_after_epochs, count_stagnancy=False
+            )
 
-            if self._epoch % summarize_every == 0:
-                self._summarize()
-            if self._epoch % chkpt_every == 0:
-                self.save_state()
+            while self._epoch < max_epochs and not converged:
+                self._epoch += 1
+                epoch_start_time = time.time()
+                self._train_epoch(train_loader, reporting=reporting)
+                epoch_end_time = time.time() - epoch_start_time
+                self._log_event("train", "epoch_duration", epoch_end_time)
 
-        self._summarize()
+                train_loss, val_loss, *_ = self._eval_loaders(
+                    train_loader, val_loader, aux_loaders, reporting
+                )
 
-        if restore_best:
-            if self._best_state is None:
-                raise RuntimeError("No finite best state was recorded")
-            self._restore_torch_state(self._best_state)
+                # determine loss to use for measuring convergence
+                conv_loss = val_loss if val_loss is not None else train_loss
+                self._conv_loss = sum(conv_loss) / len(conv_loss)
+                converged = self._converged(stop_after_epochs)
 
-        progress_bar.close()
-        if summary_writer is None:
-            self._writer.close()
+                reporting.epoch_completed(self._epoch)
+                if self._epoch % chkpt_every == 0:
+                    self.save_state()
 
-        return self.estimator
+            reporting.summarize(self._epoch)
+
+            if restore_best:
+                if self._best_state is None:
+                    raise RuntimeError("No finite best state was recorded")
+                self._restore_torch_state(self._best_state)
+
+            return self.estimator
 
     def _converged(
         self, stop_after_epochs: int, *, count_stagnancy: bool = True
@@ -619,27 +614,6 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
             converged = True
 
         return converged
-
-    def _summarize(self) -> None:
-        """
-        Flush the training summary to the TensorBoard summary writer and print
-        metrics for the current epoch.
-        """
-
-        end = len(self.record_index)
-        pending = self.record_index[self._summary_position : end]
-        groups = pending.scalar_means().get(self._session_name, {})
-        if groups:
-            print(f"==== Epoch [{self._epoch}] summary ====")
-        for group, metrics in groups.items():
-            for name, epoch_map in metrics.items():
-                for epoch, mean in epoch_map.items():
-                    self._writer.add_scalar(f"{group}-{name}", mean, epoch)
-                    if epoch == self._epoch:
-                        print(f"> [{group}] {name} :: {mean:.2f}")
-
-        self._writer.flush()
-        self._summary_position = end
 
     def log_record(self, group: str, batch: int, observation: O) -> None:
         session, epoch = self._session_name, self._epoch
@@ -720,9 +694,9 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
         ):
             optimizer.load_state_dict(saved)
 
-    def save_state(self) -> None:
+    def save_state(self, path: str | Path | None = None) -> Path:
         """
-        Checkpoint full objective state.
+        Checkpoint full objective state and return its path.
         """
 
         checkpoint = {
@@ -737,23 +711,36 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
         }
         model_class = self.estimator.__class__.__name__
         chkpt_name = f"m_{model_class}-e_{self._epoch}.pth"
-        chkpt_path = Path(self.chkpt_dir, self._session_name, chkpt_name)
+        chkpt_path = (
+            Path(path)
+            if path is not None
+            else Path(self.chkpt_dir, self._session_name, chkpt_name)
+        )
 
         chkpt_path.parent.mkdir(parents=True, exist_ok=True)
         chkpt_buffer = BytesIO()
         torch.save(checkpoint, chkpt_buffer)
-        chkpt_path.write_bytes(chkpt_buffer.getvalue())
+        write_bytes(chkpt_path, chkpt_buffer.getvalue())
+        return chkpt_path
 
-    def load_state(self, chkpt_dir: str, epoch: int) -> None:
+    def load_state(
+        self, chkpt_dir: str | Path, epoch: int | None = None
+    ) -> None:
         """
         Restore a full checkpoint into already constructed compatible objects.
+
+        With epoch omitted, chkpt_dir is the checkpoint file itself.
 
         Note: reporting history is not captured or restored as part of
         checkpoint management.
         """
 
         model_class = self.estimator.__class__.__name__
-        chkpt_path = Path(chkpt_dir, f"m_{model_class}-e_{epoch}.pth")
+        chkpt_path = (
+            Path(chkpt_dir)
+            if epoch is None
+            else Path(chkpt_dir, f"m_{model_class}-e_{epoch}.pth")
+        )
         saved = torch.load(
             chkpt_path, map_location=self.device, weights_only=True
         )
@@ -770,4 +757,3 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
         self._best_conv_epoch = saved["best_conv_epoch"]
         self._stagnant_epochs = saved["stagnant_epochs"]
         self._best_state = saved["best_state"]
-        self._summary_position = len(self.record_index)
