@@ -6,7 +6,6 @@ import torch
 import torch.nn.functional as F
 from torch import nn, Tensor
 from torch.optim import Optimizer
-from torch.utils.tensorboard import SummaryWriter
 
 from trainlib.utils import op
 from trainlib.estimator import SupervisedEstimator
@@ -144,14 +143,6 @@ class LSTM[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
     def epoch_step(self) -> None:
         return None
 
-    def epoch_write(
-        self,
-        writer: SummaryWriter,
-        step: int | None = None,
-        group: str | None = None,
-        **kwargs: Unpack[Kw],
-    ) -> None:
-        return None
 
     def log_arch(self) -> None:
         super().log_arch()
@@ -270,14 +261,6 @@ class MultiheadLSTM[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
     def epoch_step(self) -> None:
         return None
 
-    def epoch_write(
-        self,
-        writer: SummaryWriter,
-        step: int | None = None,
-        group: str | None = None,
-        **kwargs: Unpack[Kw],
-    ) -> None:
-        return None
 
     def log_arch(self) -> None:
         super().log_arch()
@@ -476,14 +459,6 @@ class ConvGRU[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
     def epoch_step(self) -> None:
         return None
 
-    def epoch_write(
-        self,
-        writer: SummaryWriter,
-        step: int | None = None,
-        group: str | None = None,
-        **kwargs: Unpack[Kw],
-    ) -> None:
-        return None
 
     def log_arch(self) -> None:
         super().log_arch()

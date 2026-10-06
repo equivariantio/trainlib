@@ -46,7 +46,6 @@ from abc import ABCMeta, abstractmethod
 from typing import Unpack, override
 
 from torch import nn, Tensor
-from torch.utils.tensorboard import SummaryWriter
 
 from trainlib.objective import (
     ObjectiveKwargs,
@@ -124,28 +123,6 @@ class Estimator[Kw: ObjectiveKwargs](nn.Module, metaclass=ABCMeta):
         """
         return None
 
-    def epoch_write(
-        self,
-        writer: SummaryWriter,
-        step: int | None = None,
-        group: str | None = None,
-        **kwargs: Unpack[Kw],
-    ) -> None:
-        """
-        Write epoch-dependent Tensorboard items.
-
-        If implemented, this should supplement that which is provided in
-        ``metrics()``. Tensors provided as ``input`` should include raw
-        training/validation data; examples include writing raw embeddings,
-        canonical visualizations of the samples (e.g., previewing images), etc.
-
-        Parameters:
-            input: batch of tensors from the current epoch
-            writer: tensorboard writer instance
-            step: current step in the optimization loop
-            val: whether input is a validation sample
-        """
-        return None
 
     def log_arch(self) -> None:
         """

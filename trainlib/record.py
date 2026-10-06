@@ -5,18 +5,16 @@ The key observation is ideally a stable snapshot, e.g., with tensors detached
 or other mutable state copied as needed before recording.
 """
 
-from __future__ import annotations
-
-from dataclasses import dataclass
-from collections.abc import Iterable, Iterator, Callable
+from math import fsum, isfinite
 from typing import Any, overload
-from math import isfinite, fsum
+from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator
 
 
 @dataclass(frozen=True, eq=False)
 class Record[O]:
     """
-    Ordered record.
+    Ordered training record.
     """
 
     session: str
@@ -34,8 +32,14 @@ class ScalarRecord(Record[float]):
     weight: float = 1.0
 
     def __post_init__(self) -> None:
-        if not isfinite(self.observation) or not isfinite(self.weight) or self.weight <= 0:
-            raise ValueError("Scalar records require finite values and positive finite weights")
+        if (
+            not isfinite(self.observation)
+            or not isfinite(self.weight)
+            or self.weight <= 0
+        ):
+            raise ValueError(
+                "Scalar records require finite values and positive finite weights"
+            )
 
 
 class RecordIndex[R: Record]:
@@ -79,15 +83,21 @@ class RecordIndex[R: Record]:
         unknown = fields.keys() - self._fields
         if unknown:
             raise ValueError(f"Unknown record fields: {sorted(unknown)}")
-        return self.where(lambda r: all(getattr(r, k) == v for k, v in fields.items()))
+        return self.where(
+            lambda r: all(getattr(r, k) == v for k, v in fields.items())
+        )
 
     def where(self, predicate: Callable[[R], bool]) -> "RecordIndex[R]":
         return RecordIndex(r for r in self if predicate(r))
 
-    def group_by(self, *fields: str) -> dict[tuple[Any, ...], "RecordIndex[R]"]:
+    def group_by(
+        self, *fields: str
+    ) -> dict[tuple[Any, ...], "RecordIndex[R]"]:
         """Group on metadata, preserving first-seen group and record order."""
         if not fields or set(fields) - self._fields:
-            raise ValueError("Provide one or more valid record metadata fields")
+            raise ValueError(
+                "Provide one or more valid record metadata fields"
+            )
         groups: dict[tuple[Any, ...], RecordIndex[R]] = {}
         for record in self:
             key = tuple(getattr(record, field) for field in fields)
@@ -99,11 +109,14 @@ class RecordIndex[R: Record]:
     def scalars(self, name: str | None = None) -> "RecordIndex[ScalarRecord]":
         """Select explicitly tagged scalars; do not interpret other payloads."""
         return RecordIndex(
-            r for r in self if isinstance(r, ScalarRecord)
-            and (name is None or r.name == name)
+            r
+            for r in self
+            if isinstance(r, ScalarRecord) and (name is None or r.name == name)
         )
 
-    def scalar_events(self) -> dict[str, dict[str, dict[str, dict[int, list[float]]]]]:
+    def scalar_events(
+        self,
+    ) -> dict[str, dict[str, dict[str, dict[int, list[float]]]]]:
         """Derive session/group/name/epoch lists for existing scalar consumers.
 
         This is a fresh presentation view, not a separately maintained log.
@@ -111,17 +124,65 @@ class RecordIndex[R: Record]:
         """
         result = {}
         for r in self.scalars():
-            (result.setdefault(r.session, {}).setdefault(r.group, {})
-             .setdefault(r.name, {}).setdefault(r.epoch, []).append(r.observation))
+            (
+                result.setdefault(r.session, {})
+                .setdefault(r.group, {})
+                .setdefault(r.name, {})
+                .setdefault(r.epoch, [])
+                .append(r.observation)
+            )
         return result
 
-    def scalar_means(self) -> dict[str, dict[str, dict[str, dict[int, float]]]]:
+    def scalar_means(
+        self,
+    ) -> dict[str, dict[str, dict[str, dict[int, float]]]]:
         """Weighted means, using each scalar record's reduction denominator."""
         groups = {}
         for r in self.scalars():
-            groups.setdefault((r.session, r.group, r.name, r.epoch), []).append(r)
+            groups.setdefault(
+                (r.session, r.group, r.name, r.epoch), []
+            ).append(r)
         result = {}
         for (session, group, name, epoch), records in groups.items():
-            mean = fsum(r.observation * r.weight for r in records) / fsum(r.weight for r in records)
-            result.setdefault(session, {}).setdefault(group, {}).setdefault(name, {})[epoch] = mean
+            mean = fsum(r.observation * r.weight for r in records) / fsum(
+                r.weight for r in records
+            )
+            result.setdefault(session, {}).setdefault(group, {}).setdefault(
+                name, {}
+            )[epoch] = mean
         return result
+
+
+class RecordProcessor[O]:
+    """Hold a live index reference, without owning records or output resources.
+
+    Pass an index selected with RecordIndex.select/where for a filtered snapshot.
+    Workflow subclasses may interpret O; the default scalar view only processes
+    explicitly tagged ScalarRecords and preserves their aggregation weights.
+    """
+
+    def __init__(self, record_index: RecordIndex[Record[O] | ScalarRecord]) -> None:
+        self.record_index = record_index
+
+    @property
+    def records(self) -> tuple[Record[O] | ScalarRecord, ...]:
+        return tuple(self.record_index)
+
+    def scalar_groups(
+        self, session: str | None = None,
+    ) -> dict[str, dict[str, dict[int, float]]]:
+        """Weighted group/metric/epoch means for one session.
+
+        Default to the last recorded scalar's session. Empty histories yield no
+        groups; an explicit unknown session raises KeyError. Observation-only
+        sessions are valid and yield no scalar groups.
+        """
+        if session is None:
+            scalars = self.record_index.scalars()
+            if not len(scalars):
+                return {}
+            session = scalars[-1].session
+        selected = self.record_index.select(session=session)
+        if not len(selected):
+            raise KeyError(session)
+        return selected.scalar_means().get(session, {})
