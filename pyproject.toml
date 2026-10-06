@@ -33,6 +33,7 @@ dependencies = [
 ]
 
 [project.scripts]
+trainlib = "trainlib.__main__:main"
 symconf = "trainlib.__main__:main"
 
 [project.optional-dependencies]

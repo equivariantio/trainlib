@@ -224,7 +224,7 @@ def _layout_panels(
     for panel_scopes, shown in zip(panels, panel_columns, strict=True):
         edges = [round(i * width / len(shown)) for i in range(len(shown) + 1)]
         spans = [
-            right - left for left, right in zip(edges, edges[1:], strict=True)
+            right - left for left, right in zip(edges, edges[1:], strict=False)
         ]
         result.append(_Panel(panel_scopes, shown, spans))
 
@@ -236,7 +236,6 @@ def _column_ranks(
     directions: Mapping[str, Direction],
 ) -> dict[RowKey, int]:
     """Rank unrounded scores; near-equal values share the first/second rank."""
-    i
     ranks = {}
     for scope, metric in data.columns:
         direction = directions.get(metric, "min")

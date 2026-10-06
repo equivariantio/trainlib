@@ -3,12 +3,10 @@ from typing import Unpack
 from collections.abc import Callable
 
 import torch
-import torch.nn.functional as F
 from torch import nn, Tensor
 
 from trainlib.estimator import SupervisedEstimator
 from trainlib.objective import SupervisedObjectiveKwargs
-from trainlib.utils.module import get_grad_norm
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -26,7 +24,7 @@ class MLP[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
         output_dim: int,
         hidden_dims: list[int] | None = None,
         norm_layer: Callable[..., nn.Module] | None = None,
-        activation_fn: nn.Module | None = None,
+        activation_fn: Callable[..., nn.Module] | None = None,
         inplace: bool = False,
         bias: bool = True,
         dropout: float = 0.0,
@@ -87,20 +85,6 @@ class MLP[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
         x = self._net(inputs)
 
         return (x,)
-
-    def metrics(self, **kwargs: Unpack[Kw]) -> dict[str, float]:
-        with torch.no_grad():
-            loss = next(self.loss(**kwargs)).item()
-
-            predictions = self(**kwargs)[0]
-            labels = kwargs["labels"]
-            mae = F.l1_loss(predictions, labels).item()
-
-        return {
-            # "mse": loss,
-            "mae": mae,
-            "grad_norm": get_grad_norm(self),
-        }
 
     def epoch_step(self) -> None:
         return None

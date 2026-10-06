@@ -5,7 +5,7 @@ from collections.abc import Generator
 from torch import Tensor
 
 from trainlib.measure import TorchMeasure
-from trainlib.objective import UnsupervisedObjectiveKwargs
+from trainlib.objective import ObjectiveKwargs
 
 
 class Loss[Kw: ObjectiveKwargs](

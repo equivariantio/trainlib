@@ -2,7 +2,9 @@
 Training session management and scoped resources
 """
 
-from typing import Any
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
 from pathlib import Path
 from contextlib import ExitStack, contextmanager
 from collections.abc import Iterator
@@ -11,11 +13,12 @@ from tqdm import tqdm
 from torch.utils.tensorboard import SummaryWriter
 
 from trainlib.record import Record, RecordIndex, ScalarRecord
-from trainlib.trainer import Trainer
 from trainlib.objective import ObjectiveKwargs
 from trainlib.tabulator import Tabulator
 from trainlib.utils.module import ModelWrapper
 
+if TYPE_CHECKING:
+    from trainlib.trainer import Trainer
 
 class Reporter[Kw: ObjectiveKwargs, O]:
     """

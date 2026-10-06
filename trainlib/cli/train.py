@@ -8,6 +8,8 @@ import torch
 
 from trainlib.losses import loss_map
 from trainlib.trainer import Trainer
+from trainlib.reporter import Reporter
+from trainlib.utils.session import seed_all_backends
 from trainlib.datasets import dataset_map
 from trainlib.estimator import Estimator
 from trainlib.estimators import estimator_map
@@ -89,7 +91,21 @@ def run(
     trainer_kwargs: dict[str, Any] | None = None,
     train_kwargs: dict[str, Any] | None = None,
     load_only: bool = False,
+    seed: int | None = None,
+    reporter_kwargs: dict[str, Any] | None = None,
 ) -> Trainer | Estimator:
+    """Construct one supervised/unsupervised run from registered objects.
+
+    Component names are resolved recursively inside loss/optimizer arguments.
+    A seed applies before model/data creation and splitting. Evaluation loaders
+    retain all examples and do not shuffle. Paths are relative to the working
+    directory. load_only constructs the Trainer without performing training.
+    """
+    if seed is not None:
+        if type(seed) is not int or not 0 <= seed < 2**32:
+            raise ValueError("seed must be an integer in [0, 2**32)")
+        seed_all_backends(seed)
+    separate_val_loss = val_loss_name is not None or val_loss_kwargs is not None
     estimator_cls = get_cls_from_map(
         estimator_map, estimator_name, "estimator"
     )
@@ -116,32 +132,9 @@ def run(
     trainer_kwargs = trainer_kwargs or {}
     train_kwargs = train_kwargs or {}
 
-    default_estimator_kwargs = {}
-    default_optimizer_kwargs = {}
-    default_loss_kwargs = {}
-    default_dataset_kwargs = {}
-    default_dataset_split_kwargs = {}
-    default_dataset_split_fracs = {"train": 1.0, "val": 0.0, "aux": []}
-    default_dataloader_kwargs = {}
-    default_trainer_kwargs = {}
-    default_train_kwargs = {}
-
-    estimator_kwargs = {**default_estimator_kwargs, **estimator_kwargs}
-    optimizer_kwargs = {**default_optimizer_kwargs, **optimizer_kwargs}
-    loss_kwargs = {**default_loss_kwargs, **loss_kwargs}
-    val_loss_kwargs = {**default_loss_kwargs, **val_loss_kwargs}
-    dataset_kwargs = {**default_dataset_kwargs, **dataset_kwargs}
-    dataset_split_kwargs = {
-        **default_dataset_split_kwargs,
-        **dataset_split_kwargs,
-    }
     dataset_split_fracs = {
-        **default_dataset_split_fracs,
-        **dataset_split_fracs,
+        "train": 1.0, "val": 0.0, "aux": [], **dataset_split_fracs,
     }
-    dataloader_kwargs = {**default_dataloader_kwargs, **dataloader_kwargs}
-    trainer_kwargs = {**default_trainer_kwargs, **trainer_kwargs}
-    train_kwargs = {**default_train_kwargs, **train_kwargs}
 
     optimizer_kwargs = resolve_components(
         optimizer_kwargs, optimizer_comp_map, "optimizer component"
@@ -156,7 +149,7 @@ def run(
     estimator = estimator_cls(**estimator_kwargs)
     optimizer = optimizer_cls(**optimizer_kwargs)
     loss = loss_cls(**loss_kwargs)
-    val_loss = val_loss_cls(**val_loss_kwargs)
+    val_loss = val_loss_cls(**val_loss_kwargs) if separate_val_loss else None
     dataset = dataset_cls(**dataset_kwargs)
     train_dataset, val_dataset, *aux_datasets = dataset.split(
         fracs=[
@@ -166,6 +159,8 @@ def run(
         ],
         **dataset_split_kwargs,
     )
+    if not len(train_dataset):
+        raise ValueError("Training split must contain samples")
     train_loader = dataloader_cls(train_dataset, **dataloader_kwargs)
 
     # Little extra control on evaluation loaders; no shuffle, keep all samples
@@ -194,7 +189,15 @@ def run(
     if load_only:
         return trainer
 
+    reporter = None
+    if reporter_kwargs is not None:
+        reporter = Reporter(trainer, **{
+            "tblog_dir": trainer.tblog_dir,
+            "trace_graph": trainer.trace_graph,
+            **reporter_kwargs,
+        })
     return trainer.train(
+        reporter=reporter,
         train_loader=train_loader,
         val_loader=val_loader,
         aux_loaders=aux_loaders,
@@ -206,11 +209,11 @@ def run_from_json(
     parameters_json: str | None = None,
     parameters_file: str | None = None,
 ) -> Trainer | Estimator:
-    if not (parameters_json or parameters_file):
-        raise ValueError("parameter json or file required")
+    if (parameters_json is None) == (parameters_file is None):
+        raise ValueError("Provide exactly one of parameters_json or parameters_file")
 
     parameters: dict[str, Any]
-    if parameters_json:
+    if parameters_json is not None:
         try:
             parameters = json.loads(parameters_json)
         except json.JSONDecodeError as e:
@@ -227,6 +230,8 @@ def run_from_json(
         except Exception as e:
             raise ValueError(f"Error loading JSON parameters: {e}") from e
 
+    if not isinstance(parameters, dict):
+        raise ValueError("Training parameters must be a JSON object")
     return run(**parameters)
 
 
@@ -236,12 +241,13 @@ def handle_train(args: argparse.Namespace) -> None:
 
 def register_parser(subparsers: _SubParsersAction) -> None:
     parser = subparsers.add_parser("train", help="run training loop")
-    parser.add_argument(
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument(
         "--parameters-json",
         type=str,
         help="Raw JSON string with train parameters",
     )
-    parser.add_argument(
+    source.add_argument(
         "--parameters-file",
         type=str,
         help="Path to JSON file with train parameters",
