@@ -1,0 +1,157 @@
+"""
+Textual and tabular reports from recorded observations.
+"""
+
+import sys
+from typing import TextIO
+from pathlib import Path
+
+import pandas as pd
+
+from trainlib.record import RecordProcessor
+from trainlib.utils.tables import tex_escape
+from trainlib.utils.artifacts import write_bytes
+
+
+class Tabulator[O](RecordProcessor[O]):
+    """
+    The textual/tabular counterpart to Plotter.
+
+    This class can be used live (during training as records are being written)
+    or entirely for post-processing after a run has completed.
+
+    Override ``tables()`` to interpret workflow-specific ``O``. Text and file
+    rendering use those same tables, so custom observations need no live
+    Trainer/session. Multi-run score aggregation and publication layouts remain
+    utility functions; they have a different input contract from per-epoch
+    observation histories.
+    """
+
+    def tables(
+        self,
+        session: str | None = None,
+        *,
+        epoch: int | None = None,
+    ) -> dict[str, pd.DataFrame]:
+        """
+        Produce an epoch-indexed DataFrame per group, with metrics as columns.
+
+        Metric values are weighted means computed from values in the
+        ``RecordIndex``.
+        """
+
+        tables = {}
+        for group, metrics in self.scalar_groups(session).items():
+            table = pd.DataFrame(metrics).sort_index().rename_axis("epoch")
+
+            if epoch is not None:
+                table = table.loc[table.index == epoch]
+
+            if not table.empty:
+                tables[group] = table
+
+        return tables
+
+    def text(
+        self,
+        session: str | None = None,
+        *,
+        epoch: int | None = None,
+        precision: int = 4,
+    ) -> str:
+        """
+        Format group tables.
+        """
+
+        if precision < 0:
+            raise ValueError("precision must be nonnegative")
+
+        return "\n\n".join(
+            f"[{group}]\n"
+            + table.to_string(float_format=lambda x: f"{x:.{precision}g}")
+            for group, table in self.tables(session, epoch=epoch).items()
+        )
+
+    def print(
+        self,
+        session: str | None = None,
+        *,
+        epoch: int | None = None,
+        precision: int = 4,
+        file: TextIO | None = None,
+    ) -> None:
+        """
+        Print a report to a stream (stdout by default).
+        """
+
+        text = self.text(session, epoch=epoch, precision=precision)
+        if text:
+            print(text, file=sys.stdout if file is None else file)
+
+    def write(
+        self,
+        path: str | Path,
+        session: str | None = None,
+        *,
+        epoch: int | None = None,
+        precision: int = 4,
+    ) -> Path:
+        """
+        Write .txt, .csv, or booktabs .tex table fragment.
+
+        Note the tabular format to write is inferred from the file extension in
+        the provided path.
+
+        CSV records numeric precision and uses group/epoch headers. The TeX
+        option emits one table per group.
+        """
+
+        path = Path(path)
+
+        if precision < 0:
+            raise ValueError("precision must be nonnegative")
+
+        if path.suffix == ".txt":
+            content = self.text(session, epoch=epoch, precision=precision)
+        elif path.suffix == ".csv":
+            tables = self.tables(session, epoch=epoch)
+            if tables:
+                frame = pd.concat(tables, names=["group", "epoch"])
+                content = frame.to_csv()
+            else:
+                content = "group,epoch\n"
+        elif path.suffix == ".tex":
+            lines = ["% Requires booktabs."]
+            for group, table in self.tables(session, epoch=epoch).items():
+                lines += [
+                    r"\par\noindent\textbf{" + tex_escape(group) + "}",
+                    r"\begin{tabular}{l" + "r" * len(table.columns) + "}",
+                    r"\toprule",
+                    " & ".join(
+                        tex_escape(c)
+                        for c in [table.index.name or "epoch", *table.columns]
+                    )
+                    + r" \\",
+                    r"\midrule",
+                ]
+
+                for index, row in table.iterrows():
+                    cells = [tex_escape(index)]
+
+                    for value in row:
+                        if pd.isna(value):
+                            cells.append("---")
+                        elif isinstance(value, (int, float)):
+                            cells.append(tex_escape(f"{value:.{precision}g}"))
+                        else:
+                            cells.append(tex_escape(value))
+
+                    lines.append(" & ".join(cells) + r" \\")
+                lines.append(r"\bottomrule\end{tabular}")
+            content = "\n".join(lines)
+        else:
+            raise ValueError("Report path must end in .txt, .csv or .tex")
+
+        write_bytes(path, (content.rstrip("\n") + "\n").encode())
+
+        return path
