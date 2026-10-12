@@ -24,7 +24,7 @@ together.
 from typing import TypedDict
 
 
-class ObjectiveKwargs(TypedDict):
+class ObjectiveData(TypedDict):
     """
     Base nominal type for objective attributes.
     """
@@ -32,15 +32,15 @@ class ObjectiveKwargs(TypedDict):
     ...
 
 
-class UnsupervisedObjectiveKwargs[I](ObjectiveKwargs):
+class UnsupervisedObjectiveData[I](ObjectiveData):
     inputs: I
 
 
-class SupervisedObjectiveKwargs[I, L](UnsupervisedObjectiveKwargs[I]):
+class SupervisedObjectiveData[I, L](UnsupervisedObjectiveData[I]):
     inputs: I
     labels: L
 
-class AuxiliaryObjectiveKwargs[I, L, A](SupervisedObjectiveKwargs[I, L]):
+class AuxiliaryObjectiveData[I, L, A](SupervisedObjectiveData[I, L]):
     inputs: I
     labels: L
     auxiliary: A

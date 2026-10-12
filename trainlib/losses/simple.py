@@ -7,13 +7,13 @@ from torch import Tensor
 
 from trainlib.loss import Loss
 from trainlib.objective import (
-    SupervisedObjectiveKwargs,
-    UnsupervisedObjectiveKwargs,
+    SupervisedObjectiveData,
+    UnsupervisedObjectiveData,
 )
 from trainlib.utils.type import LossComp, LossKwargs
 
 
-class SimpleLoss[Kw: UnsupervisedObjectiveKwargs](Loss[Kw]):
+class SimpleLoss[D: UnsupervisedObjectiveData](Loss[D]):
     """
     A simple ``Loss`` constructing a PyTorch criterion from its class and kwargs.
     """
@@ -26,16 +26,16 @@ class SimpleLoss[Kw: UnsupervisedObjectiveKwargs](Loss[Kw]):
         super().__init__({"criterion": loss_comp(**loss_kwargs)})
 
 
-class UnsupervisedLoss[Kw: UnsupervisedObjectiveKwargs[Tensor]](
-    SimpleLoss[Kw]
+class UnsupervisedLoss[D: UnsupervisedObjectiveData[Tensor]](
+    SimpleLoss[D]
 ):
-    def __call__(self, **kwargs: Unpack[Kw]) -> Generator[Tensor, None, None]:
-        output = self.estimator(**kwargs)[0]
+    def __call__(self, data: D) -> Generator[Tensor, None, None]:
+        output = self.estimator(data)[0]
         criterion = self.modules["criterion"]
         yield criterion(output)
 
     def reporting_statistics(
-        self, value: Tensor, term: int, **kwargs: Unpack[Kw]
+        self, value: Tensor, term: int, data: D
     ) -> tuple[float, float]:
         """
         Unsupervised loss value standardization for reporting.
@@ -65,7 +65,7 @@ class UnsupervisedLoss[Kw: UnsupervisedObjectiveKwargs[Tensor]](
         # simple losses yield only one term
         del term
 
-        inputs = kwargs["inputs"]
+        inputs = data["inputs"]
         weight = float(inputs.shape[0])
 
         reduction = getattr(self.modules["criterion"], "reduction", "mean")
@@ -81,18 +81,18 @@ class UnsupervisedLoss[Kw: UnsupervisedObjectiveKwargs[Tensor]](
         return total, weight
 
 
-class SupervisedLoss[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
-    UnsupervisedLoss[Kw]
+class SupervisedLoss[D: SupervisedObjectiveData[Tensor, Tensor]](
+    UnsupervisedLoss[D]
 ):
-    def __call__(self, **kwargs: Unpack[Kw]) -> Generator[Tensor, None, None]:
-        output = self.estimator(**kwargs)[0]
+    def __call__(self, data: D) -> Generator[Tensor, None, None]:
+        output = self.estimator(data)[0]
         criterion = self.modules["criterion"]
-        labels = kwargs["labels"]
+        labels = data["labels"]
 
         yield criterion(output, labels)
 
     def reporting_statistics(
-        self, value: Tensor, term: int, **kwargs: Unpack[Kw]
+        self, value: Tensor, term: int, data: D
     ) -> tuple[float, float]:
         """
         This default implementation is built around an assumption that loss
@@ -114,7 +114,7 @@ class SupervisedLoss[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
         # simple losses yield only one term
         del term
 
-        labels = kwargs["labels"]
+        labels = data["labels"]
         weight = float(labels.numel())
 
         reduction = getattr(self.modules["criterion"], "reduction", "mean")

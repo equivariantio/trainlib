@@ -1,13 +1,15 @@
 from torch import Tensor
 
 from trainlib.objective import (
-    SupervisedObjectiveKwargs,
+    SupervisedObjectiveData,
 )
 from trainlib.optimizer import Optimizer
 from trainlib.utils.type import OptimizerComp, OptimizerKwargs
 
 
-class AdversarialOptimizer[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](Optimizer[Kw]):
+class AdversarialOptimizer[D: SupervisedObjectiveData[Tensor, Tensor]](
+    Optimizer[D]
+):
     def __init__(
         self,
         optimizer_a_comp: type[OptimizerComp],

@@ -26,11 +26,10 @@ class DiskDomain(Domain[Path, bytes]):
 
     def __iter__(self) -> Iterator[Path]:
         return (
-            path for path in self.root.iterdir()
-            if path.is_file() and (
-                self.extensions is None
-                or path.suffix in self.extensions
-            )
+            path
+            for path in self.root.iterdir()
+            if path.is_file()
+            and (self.extensions is None or path.suffix in self.extensions)
         )
 
     def __len__(self) -> int:

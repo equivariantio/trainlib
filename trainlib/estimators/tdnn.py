@@ -80,9 +80,9 @@ class TDNNLayer(nn.Module):
         self.lookahead = lookahead
         self.receptive_field: int = (kernel_size - 1) * dilation + 1
 
-        assert (
-            self.lookahead < self.receptive_field
-        ), "Lookahead cannot exceed receptive field"
+        assert self.lookahead < self.receptive_field, (
+            "Lookahead cannot exceed receptive field"
+        )
 
     def forward(self, x: Tensor) -> Tensor:
         """
@@ -104,8 +104,7 @@ class TDNNLayer(nn.Module):
         # shape [B, *, T]
         if self.pad:
             x = F.pad(
-                x,
-                (self.receptive_field - self.lookahead - 1, self.lookahead)
+                x, (self.receptive_field - self.lookahead - 1, self.lookahead)
             )
 
         return self.td_conv(x)

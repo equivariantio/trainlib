@@ -13,4 +13,3 @@ dataloader_map: dict[str, type[DataLoader]] = {
     camel_to_snake(_dataloader.__name__): _dataloader
     for _dataloader in _dataloaders
 }
-

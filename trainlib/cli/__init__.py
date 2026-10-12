@@ -23,4 +23,3 @@ def create_parser() -> argparse.ArgumentParser:
     train.register_parser(subparsers)
 
     return parser
-

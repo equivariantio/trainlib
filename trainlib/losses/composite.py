@@ -1,15 +1,14 @@
-from typing import Unpack
 from collections.abc import Generator
 
 from torch import Tensor
 
-from trainlib.objective import SupervisedObjectiveKwargs
+from trainlib.objective import SupervisedObjectiveData
 from trainlib.utils.type import LossComp, LossKwargs
 from trainlib.losses.simple import SupervisedLoss
 
 
-class CompositeLoss[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
-    SupervisedLoss[Kw]
+class CompositeLoss[D: SupervisedObjectiveData[Tensor, Tensor]](
+    SupervisedLoss[D]
 ):
     def __init__(
         self,
@@ -37,9 +36,9 @@ class CompositeLoss[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
 
         super().__init__({str(i): loss for i, loss in enumerate(losses)})
 
-    def __call__(self, **kwargs: Unpack[Kw]) -> Generator[Tensor]:
-        output = self.estimator(**kwargs)[0]
-        labels = kwargs["labels"]
+    def __call__(self, data: D) -> Generator[Tensor]:
+        output = self.estimator(data)[0]
+        labels = data["labels"]
         values = [
             w * loss(output, labels)
             for (w, loss) in zip(

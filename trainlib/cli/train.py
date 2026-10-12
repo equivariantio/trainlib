@@ -8,13 +8,13 @@ import torch
 
 from trainlib.losses import loss_map
 from trainlib.trainer import Trainer
-from trainlib.reporter import Reporter
-from trainlib.utils.session import seed_all_backends
 from trainlib.datasets import dataset_map
+from trainlib.reporter import Reporter
 from trainlib.estimator import Estimator
 from trainlib.estimators import estimator_map
 from trainlib.optimizers import optimizer_map
 from trainlib.dataloaders import dataloader_map
+from trainlib.utils.session import seed_all_backends
 from trainlib.components.loss import loss_comp_map
 from trainlib.components.optimizer import optimizer_comp_map
 
@@ -105,7 +105,9 @@ def run(
         if type(seed) is not int or not 0 <= seed < 2**32:
             raise ValueError("seed must be an integer in [0, 2**32)")
         seed_all_backends(seed)
-    separate_val_loss = val_loss_name is not None or val_loss_kwargs is not None
+    separate_val_loss = (
+        val_loss_name is not None or val_loss_kwargs is not None
+    )
     estimator_cls = get_cls_from_map(
         estimator_map, estimator_name, "estimator"
     )
@@ -124,7 +126,9 @@ def run(
     estimator_kwargs = estimator_kwargs or {}
     optimizer_kwargs = optimizer_kwargs or {}
     loss_kwargs = loss_kwargs or {}
-    val_loss_kwargs = loss_kwargs if val_loss_kwargs is None else val_loss_kwargs
+    val_loss_kwargs = (
+        loss_kwargs if val_loss_kwargs is None else val_loss_kwargs
+    )
     dataset_kwargs = dataset_kwargs or {}
     dataset_split_fracs = dataset_split_fracs or {}
     dataset_split_kwargs = dataset_split_kwargs or {}
@@ -133,7 +137,10 @@ def run(
     train_kwargs = train_kwargs or {}
 
     dataset_split_fracs = {
-        "train": 1.0, "val": 0.0, "aux": [], **dataset_split_fracs,
+        "train": 1.0,
+        "val": 0.0,
+        "aux": [],
+        **dataset_split_fracs,
     }
 
     optimizer_kwargs = resolve_components(
@@ -165,13 +172,15 @@ def run(
 
     # Little extra control on evaluation loaders; no shuffle, keep all samples
     eval_loader_kwargs = {
-        k: v for k, v in dataloader_kwargs.items()
+        k: v
+        for k, v in dataloader_kwargs.items()
         if k not in {"sampler", "batch_sampler", "shuffle", "drop_last"}
     }
     eval_loader_kwargs.update(shuffle=False, drop_last=False)
     val_loader = (
         dataloader_cls(val_dataset, **eval_loader_kwargs)
-        if len(val_dataset) else None
+        if len(val_dataset)
+        else None
     )
     aux_loaders = [
         dataloader_cls(aux_dataset, **eval_loader_kwargs)
@@ -191,11 +200,14 @@ def run(
 
     reporter = None
     if reporter_kwargs is not None:
-        reporter = Reporter(trainer, **{
-            "tblog_dir": trainer.tblog_dir,
-            "trace_graph": trainer.trace_graph,
-            **reporter_kwargs,
-        })
+        reporter = Reporter(
+            trainer,
+            **{
+                "tblog_dir": trainer.tblog_dir,
+                "trace_graph": trainer.trace_graph,
+                **reporter_kwargs,
+            },
+        )
     return trainer.train(
         reporter=reporter,
         train_loader=train_loader,
@@ -210,7 +222,9 @@ def run_from_json(
     parameters_file: str | None = None,
 ) -> Trainer | Estimator:
     if (parameters_json is None) == (parameters_file is None):
-        raise ValueError("Provide exactly one of parameters_json or parameters_file")
+        raise ValueError(
+            "Provide exactly one of parameters_json or parameters_file"
+        )
 
     parameters: dict[str, Any]
     if parameters_json is not None:

@@ -16,11 +16,17 @@ from torch import cuda, Tensor
 from torch.utils.tensorboard import SummaryWriter
 
 from trainlib.loss import Loss
-from trainlib.record import Record, RecordIndex, ScalarRecord
+from trainlib.record import RecordIndex, RecordChannel
 from trainlib.measure import Measure, TorchMeasure
+from trainlib.channels import (
+    LOSS,
+    EPOCH_DURATION,
+    MeanStatistics,
+    TRAINING_CHANNELS,
+)
 from trainlib.reporter import Reporter, ReportingSession
 from trainlib.estimator import Estimator
-from trainlib.objective import ObjectiveKwargs
+from trainlib.objective import ObjectiveData
 from trainlib.optimizer import Optimizer
 from trainlib.dataloader import DataLoader
 from trainlib.utils.session import ensure_same_device
@@ -29,7 +35,7 @@ from trainlib.utils.artifacts import write_bytes
 logger: logging.Logger = logging.getLogger(__name__)
 
 
-class Trainer[I, Kw: ObjectiveKwargs, O]:
+class Trainer[I, D: ObjectiveData, O]:
     """
     Training interface for optimizing parameters of ``Estimators``.
 
@@ -40,25 +46,26 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
     model training and reporting pipelines.
 
     This class is generic to a dataset item type ``I`` and an objective kwarg
-    type ``Kw``. These are the two primary components ``Trainer`` objects need
+    type ``D``. These are the two primary components ``Trainer`` objects need
     to coordinate: they ultimately rely on a provided map to ensure data items
     (type ``I``) from a dataset are appropriately routed as inputs to key
     estimator methods (namely ``forward()``) and ``Loss`` operators, which
     should generally be coordinated around the same object type and accept
-    arguments of shape ``Kw``.
+    arguments of shape ``D``.
 
-    O is the auxiliary Measure return type, retained unchanged inside Record[O]
-    for workflow-specific reporting and plotting. Scalar loss/event reporting
-    and convergence selection continue to use their existing numeric path.
+    O is the auxiliary Measure return type, retained unchanged on its channel.
+    Loss statistics, durations and observations use the same record index;
+    checkpoint selection still uses the objective's numeric convergence loss.
     """
 
     def __init__(
         self,
-        estimator: Estimator[Kw],
-        optimizer: Optimizer[Kw],
-        loss: Loss[Kw],
-        val_loss: Loss[Kw] | None = None,
-        measure: Measure[Kw, O] | None = None,
+        estimator: Estimator[D],
+        optimizer: Optimizer[D],
+        loss: Loss[D],
+        val_loss: Loss[D] | None = None,
+        measure: Measure[D, O] | None = None,
+        reporter: Reporter[D, O] | None = None,
         device: str | None = None,
         chkpt_dir: str = "chkpt/",
         tblog_dir: str = "tblog/",
@@ -72,6 +79,8 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
             val_loss: optional separate objective for model selection
             measure: optional estimator performance measurements to record
                 during train
+            reporter: live reporting policy bound to the Trainer. Defaults to
+                console, progress, and TensorBoard reporting
             device: device on which to carry out training
             chkpt_dir: directory to write model checkpoints
             tblog_dir: directory to write TensorBoard logs
@@ -131,12 +140,23 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
                 self.measure.to(self.device)
 
         self.trace_graph = trace_graph
-        self.record_index: RecordIndex[Record[O] | ScalarRecord] = (
-            RecordIndex()
-        )
+        self.record_index = RecordIndex(channels=TRAINING_CHANNELS)
+        if self.measure is not None:
+            self.record_index.register(self.measure.channel)
 
         self.chkpt_dir = Path(chkpt_dir).resolve()
         self.tblog_dir = Path(tblog_dir).resolve()
+
+        # self.reporter: Reporter[D, O]
+        if reporter is None:
+            self.reporter = Reporter(
+                self, tblog_dir=self.tblog_dir, trace_graph=self.trace_graph
+            )
+        else:
+            self.reporter = reporter
+
+        # if reporter.trainer is not self:
+        #     raise ValueError("Reporter must be attached to this Trainer")
 
         self.reset()
 
@@ -173,17 +193,28 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
 
     @staticmethod
     def _loss_statistics(
-        objective: Loss[Kw],
+        objective: Loss[D],
         value: Tensor,
         term_idx: int,
-        batch_kwargs: Kw,
+        batch_kwargs: D,
     ) -> tuple[float, float]:
+        """
+        Collect and check a loss term's reporting statistics.
+
+        This method just invokes ``.reporting_statistics()`` for the provided
+        ``Loss``, which returns an aggregate value and a normalization factor
+        as defined by the ``Loss`` class. Additional sanity checks (finite
+        values) are performed on these values before returning to the outer
+        training loop (where this gets called).
+        """
+
         if (
             not isinstance(value, Tensor)
             or value.ndim != 0
             or not torch.isfinite(value).item()
         ):
             raise ValueError("Loss must yield finite scalar tensors")
+
         total, weight = objective.reporting_statistics(
             value, term_idx, **batch_kwargs
         )
@@ -200,8 +231,8 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
 
     def _train_epoch(
         self,
-        loader: DataLoader[Any, Kw],
-        reporting: ReportingSession[Kw, O] | None = None,
+        loader: DataLoader[Any, D],
+        reporting: ReportingSession[D, O] | None = None,
     ) -> list[float]:
         """
         Train the estimator for a single epoch.
@@ -268,9 +299,9 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
     @torch.no_grad()
     def _eval_epoch(
         self,
-        loader: DataLoader[Any, Kw],
+        loader: DataLoader[Any, D],
         label: str,
-        reporting: ReportingSession[Kw, O] | None = None,
+        reporting: ReportingSession[D, O] | None = None,
     ) -> list[float]:
         """
         Evaluate the estimator over a single epoch.
@@ -302,7 +333,7 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
 
         for batch_idx, batch_kwargs in enumerate(loader):
             batch_kwargs = ensure_same_device(batch_kwargs, self.device)
-            loss_terms = objective(**batch_kwargs)
+            loss_terms = objective(batch_kwargs)
 
             if reporting is not None and batch_idx == 0:
                 reporting.trace(batch_kwargs)
@@ -318,7 +349,7 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
                 )
                 loss_sums[term_idx] += total
                 loss_weights[term_idx] += weight
-                loss_items.append((total / weight, weight))
+                loss_items.append(MeanStatistics(total, weight))
 
             if not loss_sums:
                 raise ValueError("Loss must yield at least one scalar")
@@ -340,19 +371,25 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
                 )
 
             stage_count = len(loss_items)
-            for term_idx, (loss_item, weight) in enumerate(loss_items):
-                self._log_event(
-                    label,
-                    f"loss_{term_idx}",
-                    loss_item,
-                    batch=batch_idx,
-                    weight=weight,
-                )
+            self.log_record(
+                LOSS,
+                {
+                    f"loss_{term_idx}": statistics
+                    for term_idx, statistics in enumerate(loss_items)
+                },
+                group=label,
+                batch=batch_idx,
+            )
 
             # log records for batch
             if self.measure is not None:
-                observation = self.measure(**batch_kwargs)
-                self.log_record(label, batch_idx, observation)
+                observation = self.measure(batch_kwargs)
+                self.log_record(
+                    self.measure.channel,
+                    observation,
+                    group=label,
+                    batch=batch_idx,
+                )
 
         if not loss_sums:
             raise ValueError(f"Evaluation loader {label!r} is empty")
@@ -365,10 +402,10 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
 
     def _eval_loaders(
         self,
-        train_loader: DataLoader[Any, Kw],
-        val_loader: DataLoader[Any, Kw] | None = None,
-        aux_loaders: list[DataLoader[Any, Kw]] | None = None,
-        reporting: ReportingSession[Kw, O] | None = None,
+        train_loader: DataLoader[Any, D],
+        val_loader: DataLoader[Any, D] | None = None,
+        aux_loaders: list[DataLoader[Any, D]] | None = None,
+        reporting: ReportingSession[D, O] | None = None,
     ) -> tuple[list[float], list[float] | None, *list[float]]:
         """
         Evaluate estimator over each provided dataloader.
@@ -412,9 +449,9 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
 
     def train(
         self,
-        train_loader: DataLoader[Any, Kw],
-        val_loader: DataLoader[Any, Kw] | None = None,
-        aux_loaders: list[DataLoader[Any, Kw]] | None = None,
+        train_loader: DataLoader[Any, D],
+        val_loader: DataLoader[Any, D] | None = None,
+        aux_loaders: list[DataLoader[Any, D]] | None = None,
         *,
         max_epochs: int = 10,
         stop_after_epochs: int = 5,
@@ -423,7 +460,6 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
         session_name: str | None = None,
         summary_writer: SummaryWriter | None = None,
         restore_best: bool = True,
-        reporter: Reporter[Kw, O] | None = None,
     ) -> Estimator:
         """
         Run the training pipeline.
@@ -478,8 +514,6 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
             summary_writer: TensorBoard writer to use for event recording. If
                 explicitly provided, writer is assumed to be externally managed
                 is only flushed on exit (not closed).
-            reporter: live reporting policy bound to the Trainer. Defaults to
-                console, progress, and TensorBoard reporting
             restore_best: whether to restore the best recorded estimator and
                 optimizer parameters before returning. This is enabled by
                 default; returned models will be those which attained the
@@ -508,18 +542,8 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
         logger.info(f"| > core count: {os.cpu_count()}")
 
         self._session_name = session_name or str(time.time_ns())
-        reporter = (
-            reporter
-            if reporter is not None
-            else Reporter(
-                self, tblog_dir=self.tblog_dir, trace_graph=self.trace_graph
-            )
-        )
 
-        if reporter.trainer is not self:
-            raise ValueError("Reporter must be attached to this Trainer")
-
-        with reporter.session(
+        with self.reporter.session(
             self._session_name,
             summary_writer=summary_writer,
             summarize_every=summarize_every,
@@ -540,7 +564,7 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
                 epoch_start_time = time.time()
                 self._train_epoch(train_loader, reporting=reporting)
                 epoch_end_time = time.time() - epoch_start_time
-                self._log_event("train", "epoch_duration", epoch_end_time)
+                self.log_record(EPOCH_DURATION, epoch_end_time, group="train")
 
                 train_loss, val_loss, *_ = self._eval_loaders(
                     train_loader, val_loader, aux_loaders, reporting
@@ -615,36 +639,25 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
 
         return converged
 
-    def log_record(self, group: str, batch: int, observation: O) -> None:
-        session, epoch = self._session_name, self._epoch
-        record = Record[O](
-            session=session,
-            group=group,
-            epoch=epoch,
-            batch=batch,
-            observation=observation,
-        )
-        self.record_index.add(record)
-
-    def _log_event(
+    def log_record[V, A](
         self,
-        group: str,
-        name: str,
-        value: float,
+        channel: RecordChannel[V, A],
+        value: V,
         *,
+        group: str,
         batch: int | None = None,
-        weight: float = 1.0,
     ) -> None:
+        """
+        Record a channel value at the current session/epoch.
+        """
+
         self.record_index.add(
-            ScalarRecord(
-                session=self._session_name,
-                group=group,
-                epoch=self._epoch,
-                batch=batch,
-                observation=value,
-                name=name,
-                weight=weight,
-            )
+            channel,
+            value,
+            session=self._session_name,
+            group=group,
+            epoch=self._epoch,
+            batch=batch,
         )
 
     def _capture_torch_state(self) -> dict[str, Any]:
@@ -729,7 +742,8 @@ class Trainer[I, Kw: ObjectiveKwargs, O]:
         """
         Restore a full checkpoint into already constructed compatible objects.
 
-        With epoch omitted, chkpt_dir is the checkpoint file itself.
+        When ``epoch`` is omitted, ``chkpt_dir`` is used as the checkpoint
+        *file* itself.
 
         Note: reporting history is not captured or restored as part of
         checkpoint management.

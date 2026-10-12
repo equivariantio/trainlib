@@ -1,16 +1,13 @@
 from abc import abstractmethod
-from typing import Unpack
 from collections.abc import Generator
 
 from torch import Tensor
 
 from trainlib.measure import TorchMeasure
-from trainlib.objective import ObjectiveKwargs
+from trainlib.objective import ObjectiveData
 
 
-class Loss[Kw: ObjectiveKwargs](
-    TorchMeasure[Kw, Generator[Tensor, None, None]]
-):
+class Loss[D: ObjectiveData](TorchMeasure[D, Generator[Tensor, None, None]]):
     """
     Base nominal loss class.
 
@@ -99,7 +96,7 @@ class Loss[Kw: ObjectiveKwargs](
 
     @abstractmethod
     def reporting_statistics(
-        self, value: Tensor, term: int, **kwargs: Unpack[Kw]
+        self, value: Tensor, term: int, data: D
     ) -> tuple[float, float]:
         """
         Loss value standardization for reporting.
@@ -139,7 +136,7 @@ class Loss[Kw: ObjectiveKwargs](
         ...
 
     @abstractmethod
-    def __call__(self, **kwargs: Unpack[Kw]) -> Generator[Tensor, None, None]:
+    def __call__(self, data: D) -> Generator[Tensor, None, None]:
         """
         Compute the loss terms.
 

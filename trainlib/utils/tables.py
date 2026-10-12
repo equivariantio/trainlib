@@ -1,8 +1,5 @@
-"""JSON, CSV and publication TeX export of long-form run summaries.
-
-Publication generation separates data selection, panel layout, column ranking,
-and TeX rendering. The public writers own filesystem output; internal helpers
-operate on data and text only.
+"""
+JSON, CSV and publication TeX export tools for long-form run summaries.
 """
 
 import json
@@ -88,10 +85,12 @@ def _score(value: float, direction: Direction) -> float:
     return -value if direction == "max" else value
 
 
-def _cell(text: str, span: int) -> str:
+def _cell(text: str, span: int, unit_width: float) -> str:
     """Expand a metric cell to its share of the common folded-table grid."""
 
-    length = rf"\dimexpr {1.5 * span:g}em+{2 * (span - 1)}\tabcolsep\relax"
+    length = (
+        rf"\dimexpr {unit_width * span:g}em+{2 * (span - 1)}\tabcolsep\relax"
+    )
 
     return (
         r"\multicolumn{"
@@ -127,7 +126,8 @@ def _render_longtable(rows: Sequence[SummaryRow]) -> list[str]:
         r"\usepackage{booktabs,longtable}",
         r"\begin{document}",
         r"\begin{longtable}{lllrrrr}",
-        r"\toprule Method & Scope & Metric & $n$ & Mean & SD & CI \\ \midrule\endhead",
+        r"\toprule Method & Scope & Metric & $n$ & Mean & SD & CI \\",
+        r"\midrule\endhead",
     ]
 
     for row in rows:
@@ -235,7 +235,10 @@ def _column_ranks(
     data: _TableData,
     directions: Mapping[str, Direction],
 ) -> dict[RowKey, int]:
-    """Rank unrounded scores; near-equal values share the first/second rank."""
+    """
+    Rank scores.
+    """
+
     ranks = {}
     for scope, metric in data.columns:
         direction = directions.get(metric, "min")
@@ -293,13 +296,16 @@ def _panel_header(
     panel: _Panel,
     scope_labels: Mapping[str, str],
     metric_labels: Mapping[str, str],
+    unit_width: float,
 ) -> list[str]:
     header, rules = ["Method"], []
     start = 2  # The first TeX column holds method names.
     for scope in panel.scopes:
         count = sum(
             span
-            for (column_scope, _), span in zip(panel.columns, panel.spans)
+            for (column_scope, _), span in zip(
+                panel.columns, panel.spans, strict=False
+            )
             if column_scope == scope
         )
         label = tex_escape(scope_labels.get(scope, scope))
@@ -308,8 +314,8 @@ def _panel_header(
         start += count
 
     metrics = [
-        _cell(tex_escape(metric_labels.get(metric, metric)), span)
-        for (_, metric), span in zip(panel.columns, panel.spans)
+        _cell(tex_escape(metric_labels.get(metric, metric)), span, unit_width)
+        for (_, metric), span in zip(panel.columns, panel.spans, strict=False)
     ]
 
     return [
@@ -329,11 +335,11 @@ def _table_note(deviation: bool, rank: bool) -> str:
 
     if rank:
         text += (
-            "Bold/underline indicate best/second distinct unrounded scores among "
-            "shown methods; ties share rank. Ranks do not imply significance. "
+            "Bold/underline indicate best/second unrounded scores "
+            "among methods with ranks shared on ties."
         )
 
-    text += "Missing entries are shown as dashes. Supplied scope aggregates are preserved."
+    text += "Dashes indicate missing entries."
 
     return r"\par\noindent{\footnotesize " + tex_escape(text) + "}"
 
@@ -351,12 +357,17 @@ def _render_publication(
     scope_labels: Mapping[str, str],
     metric_labels: Mapping[str, str],
 ) -> list[str]:
+    # The common grid can contain many artificial columns for folding.
+    # Normalize its unit width so it does not inflate the physical table.
+    metric_columns = max(len(panel.columns) for panel in panels)
+    unit_width = max(5.0, precision + 3.0) * metric_columns / width
     lines = [
-        r"% Requires booktabs, array, graphicx, amsmath.",
-        r"\begingroup\setlength{\tabcolsep}{2pt}",
-        r"\resizebox{\linewidth}{!}{%",
+        r"% Requires booktabs, array, graphicx, amsmath, adjustbox.",
+        r"\begingroup\small\setlength{\tabcolsep}{4pt}",
+        r"\begin{adjustbox}{max width=\linewidth}",
         r"\begin{tabular}{@{}l"
-        + r">{\centering\arraybackslash}p{1.5em}" * width
+        + (r">{\centering\arraybackslash}p{" + f"{unit_width:g}em" + "}")
+        * width
         + "@{}}",
         r"\toprule\toprule",
     ]
@@ -365,7 +376,9 @@ def _render_publication(
         if panel_index:
             lines.append(r"\midrule\addlinespace")
 
-        lines.extend(_panel_header(panel, scope_labels, metric_labels))
+        lines.extend(
+            _panel_header(panel, scope_labels, metric_labels, unit_width)
+        )
         for method in data.methods:
             cells = [tex_escape(method_labels.get(method, method))]
             for (scope, metric), span in zip(
@@ -378,12 +391,12 @@ def _render_publication(
                     deviation,
                     ranks.get(key),
                 )
-                cells.append(_cell(text, span))
+                cells.append(_cell(text, span, unit_width))
 
             lines.append(_tex_row(cells))
 
     return lines + [
-        r"\bottomrule\bottomrule\end{tabular}}\endgroup",
+        r"\bottomrule\bottomrule\end{tabular}\end{adjustbox}\endgroup",
         _table_note(deviation, rank),
     ]
 
@@ -392,7 +405,7 @@ def _standalone_wrapper(table_name: str) -> list[str]:
     return [
         r"\documentclass[10pt]{article}",
         r"\usepackage[margin=12mm,landscape]{geometry}",
-        r"\usepackage{booktabs,array,graphicx,amsmath}",
+        r"\usepackage{booktabs,array,graphicx,amsmath,adjustbox}",
         r"\begin{document}",
         r"\input{" + table_name + "}",
         r"\end{document}",
@@ -420,7 +433,8 @@ def write_publication_table(
     Write mean-only and mean/SD tables, plus standalone TeX wrappers.
 
     Grouped scope headers contain metric subcolumns. Folding uses two panels
-    in one table, expanding the shorter panel to fill its width. Best and
+    in one table, expanding the shorter panel to fill its width. Tables shrink
+    to fit the available width but are never enlarged. Best and
     second distinct unrounded scores are bold/underlined; ties share ranks.
     All selected methods participate; disable ranking for ablation deltas.
     Directions default to min; callers must specify max/absolute as needed.

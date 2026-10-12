@@ -20,8 +20,8 @@ tensor (or *should* have one).
 **Update**: the aforementioned relaxation has been made, mostly for the sake of
 cleanliness and the fact that ``nn.Module`` itself does not presuppose the
 number of inputs or their types going into methods like ``forward``. So an
-empty ``ObjectiveKwargs`` is suitable here, and allows us to convey the need
-for common argument structure across methods (and indeed classes across the
+empty ``ObjectiveData`` is suitable here, and allows us to convey the need for
+common argument structure across methods (and indeed classes across the
 package) without having any initial argument requirement.
 
 Awaiting PEP 827
@@ -38,36 +38,41 @@ section][1]. So in the hope this is eventually integrated, and given the
 conceptual clarity of this pattern for the `Estimator` and `Trainer` workflows,
 we keep this approach as is.
 
+Latest: we're subbing out the Unpack pattern for the same design but without
+the kwarg expansion provided it's not currently formally supported (despite
+being perfectly consistent). Should PEP 827 eventually be integrated, we need
+only add back the ``Unpack`` types and keyword argument expansions.
+
 [1]: https://peps.python.org/pep-0827/?utm_source=chatgpt.com#unpack-of-typevars-for-kwargs
 """
 
 import logging
 from abc import ABCMeta, abstractmethod
-from typing import Unpack, override
+from typing import override
 
 from torch import nn, Tensor
 
 from trainlib.objective import (
-    ObjectiveKwargs,
-    SupervisedObjectiveKwargs,
-    UnsupervisedObjectiveKwargs,
+    ObjectiveData,
+    SupervisedObjectiveData,
+    UnsupervisedObjectiveData,
 )
 
 logger: logging.Logger = logging.getLogger(__name__)
 
 
-class Estimator[Kw: ObjectiveKwargs](nn.Module, metaclass=ABCMeta):
+class Estimator[D: ObjectiveData](nn.Module, metaclass=ABCMeta):
     """
     Estimator base class.
 
-    The base class is generic to a type ``Kw``, bound by the barebones
-    `ObjectiveKwargs`, that reflects the keyword argument structure for model
+    The base class is generic to a type ``D``, bound by the barebones
+    `ObjectiveData`, that reflects the keyword argument structure for model
     inputs. For instance, in a sequence prediction model with labels and
     masking, you might have something like:
 
     .. code-block:: python
 
-        class SequencePredictionKwargs(ObjectiveKwargs):
+        class SequencePredictionKwargs(ObjectiveData):
             inputs: Tensor
             labels: list[Tensor]
             lengths: Tensor
@@ -88,7 +93,7 @@ class Estimator[Kw: ObjectiveKwargs](nn.Module, metaclass=ABCMeta):
     *that is encouraged*). This allows subclasses to formally extend signature
     requirements for inputs without violating supertype-subtype
     substitutability. In other words, ``Estimator`` subclasses may leverage
-    structural subtypes of ``ObjectiveKwargs`` in their rebound generic, having
+    structural subtypes of ``ObjectiveData`` in their rebound generic, having
     new attributes that don't strictly need ``NotRequired`` shrouding around
     their types. This encourages workflows to be built in a way that decouples
     models from even the *structure* of the data they operate on, allowing us
@@ -102,12 +107,9 @@ class Estimator[Kw: ObjectiveKwargs](nn.Module, metaclass=ABCMeta):
 
     @override
     @abstractmethod
-    def forward(
-        self,
-        **kwargs: Unpack[Kw],
-    ) -> tuple[Tensor, ...]:
+    def forward(self, data: D) -> tuple[Tensor, ...]:
         """
-        Model forward pass. 
+        Model forward pass.
         """
         ...
 
@@ -123,7 +125,6 @@ class Estimator[Kw: ObjectiveKwargs](nn.Module, metaclass=ABCMeta):
         """
         return None
 
-
     def log_arch(self) -> None:
         """
         Log Estimator architecture details.
@@ -137,18 +138,18 @@ class Estimator[Kw: ObjectiveKwargs](nn.Module, metaclass=ABCMeta):
         logger.info(f"| > # model parameters: {num_params}")
 
 
-class UnsupervisedEstimator[Kw: UnsupervisedObjectiveKwargs[Tensor]](
-    Estimator[Kw]
+class UnsupervisedEstimator[D: UnsupervisedObjectiveData[Tensor]](
+    Estimator[D]
 ): ...
 
 
-class SupervisedEstimator[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
-    Estimator[Kw]
+class SupervisedEstimator[D: SupervisedObjectiveData[Tensor, Tensor]](
+    Estimator[D]
 ): ...
 
 
-class AdversarialEstimator[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
-    Estimator[Kw]
+class AdversarialEstimator[D: SupervisedObjectiveData[Tensor, Tensor]](
+    Estimator[D]
 ):
     def __init__(self, estimator_a: Estimator, estimator_b: Estimator) -> None:
         self.estimator_a = estimator_a

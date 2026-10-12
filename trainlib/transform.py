@@ -2,6 +2,9 @@
 Transform base for dataset records
 """
 
+from abc import abstractmethod
+
+
 class Transform[I]:
     """
     Dataset transform base class.
@@ -11,6 +14,7 @@ class Transform[I]:
     checks for purpose-built transforms.
     """
 
+    @abstractmethod
     def __call__(self, item: I) -> I:
         """
         Apply transform to item.
@@ -22,4 +26,4 @@ class Transform[I]:
             transformed item (same type ``I`` as input)
         """
 
-        raise NotImplementedError
+        ...

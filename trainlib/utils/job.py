@@ -1,5 +1,4 @@
 import logging
-import concurrent
 from concurrent.futures import Future, as_completed, CancelledError
 
 from tqdm import tqdm

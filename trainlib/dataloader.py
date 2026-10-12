@@ -33,11 +33,11 @@ from collections.abc import Iterator
 from torch.utils.data import DataLoader as TorchDataLoader
 
 from trainlib.dataset import BatchedDataset
-from trainlib.objective import ObjectiveKwargs
+from trainlib.objective import ObjectiveData
 from trainlib.utils.type import LoaderKwargs
 
 
-class DataLoader[B, Kw: ObjectiveKwargs](ABC):
+class DataLoader[B, D: ObjectiveData](ABC):
     """
     Data loaders for objective.
 
@@ -46,7 +46,7 @@ class DataLoader[B, Kw: ObjectiveKwargs](ABC):
     a given model/loss/etc structure, but we still want our core training
     pipelines to support any such data representation. We need a way to ensure
     the batched groups of items we get from DataLoaders match on a type level,
-    i.e., can be reshaped into the expected ``Kw`` signature.
+    i.e., can be reshaped into the expected ``D`` signature.
 
     Note: batch structure ``B`` cannot be directly inferred from type variables
     exposed by ``BatchedDatasets`` (namely ``R`` and ``I``). What's returned by
@@ -55,7 +55,7 @@ class DataLoader[B, Kw: ObjectiveKwargs](ABC):
     type variable ``B`` with this class. The default collate behavior is
     *fairly* consistent under nested collections, but remains challenging to
     accurately type, so this in-house DataLoader primarily serves as a ``B ->
-    Kw`` bridge.
+    D`` bridge.
 
     .. todo::
 
@@ -89,7 +89,7 @@ class DataLoader[B, Kw: ObjectiveKwargs](ABC):
         self._dataloader = TorchDataLoader(dataset, **dataloader_kwargs)
 
     @abstractmethod
-    def batch_to_objective(self, batch_data: B) -> Kw:
+    def batch_to_objective(self, batch_data: B) -> D:
         """
         .. note::
 
@@ -133,12 +133,12 @@ class DataLoader[B, Kw: ObjectiveKwargs](ABC):
             This function should map from batches - which *may* be item
             shaped, i.e., have an ``I`` skeleton, even if stacked items may be
             different on the inside - into objective attributes (type
-            ``Kw``). Collation behavior from a DataLoader (which can be
+            ``D``). Collation behavior from a DataLoader (which can be
             customized) doesn't consistently yield a known type shape, however,
             so it's not appropriate to use ``I`` as the callable param type.
 
         """
         ...
 
-    def __iter__(self) -> Iterator[Kw]:
+    def __iter__(self) -> Iterator[D]:
         return map(self.batch_to_objective, self._dataloader)

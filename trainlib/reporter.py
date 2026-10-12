@@ -4,41 +4,49 @@ Training session management and scoped resources
 
 from __future__ import annotations
 
+import json
 from typing import Any, TYPE_CHECKING
 from pathlib import Path
 from contextlib import ExitStack, contextmanager
-from collections.abc import Iterator
+from collections.abc import Mapping, Iterator
 
 from tqdm import tqdm
 from torch.utils.tensorboard import SummaryWriter
 
-from trainlib.record import Record, RecordIndex, ScalarRecord
-from trainlib.objective import ObjectiveKwargs
+from trainlib.record import RecordIndex
+from trainlib.objective import ObjectiveData
 from trainlib.tabulator import Tabulator
 from trainlib.utils.module import ModelWrapper
 
 if TYPE_CHECKING:
     from trainlib.trainer import Trainer
 
-class Reporter[Kw: ObjectiveKwargs, O]:
+
+class Reporter[D: ObjectiveData, O]:
     """
     Console, progress bar, and TensorBoard outputs for a Trainer.
 
-    ``write_records`` should be overridden as needed to interpret non-scalar
-    ``Measure`` observations.
+    Reportable channels provide console/TensorBoard columns automatically.
+    ``write_records`` can be overridden for additional live output formats.
     """
 
     def __init__(
         self,
-        trainer: Trainer[Any, Kw, O],
+        trainer: Trainer[Any, D, O],
         *,
         progress: bool = True,
         console: bool = True,
         tensorboard: bool = True,
         tblog_dir: str | Path = "tblog/",
         trace_graph: bool = False,
-        tabulator_type: type[Tabulator[O]] = Tabulator,
+        tabulator_type: type[Tabulator] = Tabulator,
+        run_label: str = "",
+        progress_position: int = 0,
+        metadata: Mapping[str, Any] | None = None,
     ) -> None:
+        self.run_label = run_label
+        self.progress_position = progress_position
+        self.metadata = dict(metadata or {})
         self.trainer = trainer
         self.progress = progress
         self.console = console
@@ -48,7 +56,7 @@ class Reporter[Kw: ObjectiveKwargs, O]:
         self.tabulator_type = tabulator_type
 
     @property
-    def record_index(self) -> RecordIndex[Record[O] | ScalarRecord]:
+    def record_index(self) -> RecordIndex:
         return self.trainer.record_index
 
     @contextmanager
@@ -58,7 +66,7 @@ class Reporter[Kw: ObjectiveKwargs, O]:
         *,
         summary_writer: SummaryWriter | None = None,
         summarize_every: int = 1,
-    ) -> "Iterator[ReportingSession[Kw, O]]":
+    ) -> Iterator[ReportingSession[D, O]]:
         """
         Provide live resources for one training session.
 
@@ -80,24 +88,36 @@ class Reporter[Kw: ObjectiveKwargs, O]:
                 writer = SummaryWriter(str(self.tblog_dir / name))
                 resources.callback(writer.close)
 
+            if writer is not None and self.metadata:
+                writer.add_text(
+                    "run/config",
+                    json.dumps(self.metadata, indent=2, sort_keys=True),
+                    0,
+                )
+
             bar = None
             if self.progress:
-                bar = resources.enter_context(tqdm(total=0, unit="batch"))
+                bar = resources.enter_context(
+                    tqdm(
+                        total=None,
+                        unit="batch",
+                        position=self.progress_position,
+                        leave=False,
+                    )
+                )
 
             yield ReportingSession(self, name, writer, bar, summarize_every)
 
     def write_records(
         self,
-        records: RecordIndex[Record[O] | ScalarRecord],
+        records: RecordIndex,
         *,
         session: str,
         epoch: int,
         writer: SummaryWriter | None,
     ) -> None:
         """
-        Export weighted scalars.
-
-        This should be overridden to interpret a workflow-specific ``O``.
+        Export numeric columns from all reportable channels.
         """
 
         report = self.tabulator_type(records)
@@ -113,14 +133,17 @@ class Reporter[Kw: ObjectiveKwargs, O]:
                         writer.add_scalar(f"{group}-{name}", value, int(step))
 
 
-class ReportingSession[Kw: ObjectiveKwargs, O]:
+class ReportingSession[D: ObjectiveData, O]:
     """
     Transient output state for reporting sessions.
+
+    Handles key reporting objects like TensorBoard writers, progress bars in
+    the console, summary outputs, etc.
     """
 
     def __init__(
         self,
-        reporter: Reporter[Kw, O],
+        reporter: Reporter[D, O],
         name: str,
         writer: SummaryWriter | None,
         bar: tqdm | None,
@@ -138,25 +161,28 @@ class ReportingSession[Kw: ObjectiveKwargs, O]:
         self, mode: str, group: str, epoch: int, total: int | None = None
     ) -> None:
         if self.bar is not None:
+            desc_str = (
+                f"{self.reporter.run_label} | Epoch {epoch} | {mode} | {group}"
+            )
             self.bar.set_postfix_str("", refresh=False)
             self.bar.set_description(
-                f"Epoch {epoch} | {mode} | {group}", refresh=False
+                desc_str.lstrip(" |"),
+                refresh=False,
             )
-            if total is not None:
-                self.bar.reset(total=total)
+            self.bar.reset(total=total)
 
     def advance(self, loss: float) -> None:
         if self.bar is not None:
             self.bar.set_postfix(loss=f"{loss:.4g}", refresh=False)
             self.bar.update(1)
 
-    def trace(self, batch: Kw) -> None:
+    def trace(self, batch: D) -> None:
         if self.writer is None:
             return
 
         if self.reporter.trace_graph and not self._graph_written:
             self.writer.add_graph(
-                ModelWrapper(self.reporter.trainer.estimator), batch
+                ModelWrapper(self.reporter.trainer.estimator), (batch,)
             )
             self._graph_written = True
 

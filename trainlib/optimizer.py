@@ -1,13 +1,13 @@
 from abc import ABC, abstractmethod
 from typing import Any, Self, Unpack
 
-from torch import Tensor
 import torch
+from torch import Tensor
 from torch.nn.utils import clip_grad_norm_
 
 from trainlib.loss import Loss
 from trainlib.estimator import Estimator
-from trainlib.objective import ObjectiveKwargs
+from trainlib.objective import ObjectiveData
 from trainlib.utils.type import (
     OptimizerComp,
     OptimizerKwargs,
@@ -15,7 +15,7 @@ from trainlib.utils.type import (
 )
 
 
-class Optimizer[Kw: ObjectiveKwargs](ABC):
+class Optimizer[D: ObjectiveData](ABC):
     """
     Optimizer template built around an Estimator structure.
 
@@ -33,7 +33,7 @@ class Optimizer[Kw: ObjectiveKwargs](ABC):
     supervised learning task setup given it doesn't presuppose a particular
     loss operator, optimization algorithm, etc:
 
-    SupervisedEstimator[Kw]
+    SupervisedEstimator[D]
     SupervisedLoss
     SimpleOptimizer
 
@@ -77,16 +77,16 @@ class Optimizer[Kw: ObjectiveKwargs](ABC):
             max_grad_norm: Max norm value to use for gradient clipping. Note:
                 gradient clipping is optimizer-agnostic, hence its presence
         """
-        self._estimator: Estimator[Kw] | None = None
-        self._loss: Loss[Kw] | None = None
+        self._estimator: Estimator[D] | None = None
+        self._loss: Loss[D] | None = None
         self._components: tuple[OptimizerComp, ...] | None = None
         self.max_grad_norm = max_grad_norm
         self._bound_devices: list[tuple[Tensor, torch.device]] = []
 
     def validate_binding(
         self,
-        estimator: Estimator[Kw],
-        loss: Loss[Kw] | None = None,
+        estimator: Estimator[D],
+        loss: Loss[D] | None = None,
         *,
         device: str | None = None,
     ) -> None:
@@ -120,19 +120,19 @@ class Optimizer[Kw: ObjectiveKwargs](ABC):
                 )
 
     @property
-    def estimator(self) -> Estimator[Kw]:
+    def estimator(self) -> Estimator[D]:
         if self._estimator is None:
             raise RuntimeError("Bind the optimizer to an estimator first")
         return self._estimator
 
     @property
-    def loss(self) -> Loss[Kw]:
+    def loss(self) -> Loss[D]:
         if self._loss is None:
             raise RuntimeError("Bind the optimizer to a loss first")
         return self._loss
 
     def bind(
-        self, estimator: Estimator[Kw], loss: Loss[Kw] | None = None
+        self, estimator: Estimator[D], loss: Loss[D] | None = None
     ) -> Self:
         """
         Attach an Estimator after placed on its device and build optimizers.

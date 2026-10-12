@@ -1,10 +1,11 @@
-from trainlib.objective import ObjectiveKwargs
-from trainlib.optimizer import Optimizer
-from trainlib.utils.type import OptimizerComp, OptimizerKwargs
 from itertools import chain
 
+from trainlib.objective import ObjectiveData
+from trainlib.optimizer import Optimizer
+from trainlib.utils.type import OptimizerComp, OptimizerKwargs
 
-class SimpleOptimizer[Kw: ObjectiveKwargs](Optimizer[Kw]):
+
+class SimpleOptimizer[D: ObjectiveData](Optimizer[D]):
     """
     Simple Optimizer base class.
 

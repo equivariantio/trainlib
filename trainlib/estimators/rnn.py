@@ -9,7 +9,7 @@ from torch.optim import Optimizer
 
 from trainlib.utils import op
 from trainlib.estimator import SupervisedEstimator
-from trainlib.objective import SupervisedObjectiveKwargs
+from trainlib.objective import SupervisedObjectiveData
 from trainlib.utils.type import OptimizerKwargs
 from trainlib.utils.module import get_grad_norm
 from trainlib.estimators.tdnn import TDNNLayer
@@ -17,9 +17,7 @@ from trainlib.estimators.tdnn import TDNNLayer
 logger: logging.Logger = logging.getLogger(__name__)
 
 
-class LSTM[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
-    SupervisedEstimator[Kw]
-):
+class LSTM[D: SupervisedObjectiveData[Tensor, Tensor]](SupervisedEstimator[D]):
     """
     Base LSTM architecture.
     """
@@ -83,8 +81,8 @@ class LSTM[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
             max=1.0,
         )
 
-    def forward(self, **kwargs: Unpack[Kw]) -> tuple[Tensor, ...]:
-        inputs = kwargs["inputs"]
+    def forward(self, data: D) -> tuple[Tensor, ...]:
+        inputs = data["inputs"]
 
         # data shaped (B, C, T); map to (B, T, C)
         x = inputs.permute(0, 2, 1)
@@ -95,7 +93,7 @@ class LSTM[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
 
         return z[:, -1, :], hidden
 
-    def loss(self, **kwargs: Unpack[Kw]) -> Generator[Tensor]:
+    def loss(self, data: D) -> Generator[Tensor]:
         predictions = self(**kwargs)[0]
         labels = kwargs["labels"]
 
@@ -143,7 +141,6 @@ class LSTM[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
     def epoch_step(self) -> None:
         return None
 
-
     def log_arch(self) -> None:
         super().log_arch()
 
@@ -153,8 +150,8 @@ class LSTM[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
         logger.info(f"| > {self.output_dim=}")
 
 
-class MultiheadLSTM[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
-    SupervisedEstimator[Kw]
+class MultiheadLSTM[D: SupervisedObjectiveData[Tensor, Tensor]](
+    SupervisedEstimator[D]
 ):
     def __init__(
         self,
@@ -212,8 +209,8 @@ class MultiheadLSTM[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
             max=1.0,
         )
 
-    def forward(self, **kwargs: Unpack[Kw]) -> tuple[Tensor, ...]:
-        inputs = kwargs["inputs"]
+    def forward(self, data: D) -> tuple[Tensor, ...]:
+        inputs = data["inputs"]
 
         # data shaped (B, C, T); map to (B, T, C)
         x = inputs.permute(0, 2, 1)
@@ -226,7 +223,7 @@ class MultiheadLSTM[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
 
         return z[:, -1, :], zs[:, -1, :]
 
-    def loss(self, **kwargs: Unpack[Kw]) -> Generator[Tensor]:
+    def loss(self, data: D) -> Generator[Tensor]:
         pred, pred_aux = self(**kwargs)
         labels = kwargs["labels"]
         aux_labels = kwargs.get("auxiliary")
@@ -239,28 +236,8 @@ class MultiheadLSTM[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
     def metrics(self, **kwargs: Unpack[Kw]) -> dict[str, float]:
         return {"grad_norm": get_grad_norm(self)}
 
-    def optimizers(
-        self,
-        **kwargs: Unpack[OptimizerKwargs],
-    ) -> tuple[Optimizer, ...]:
-        """ """
-
-        default_kwargs: Unpack[OptimizerKwargs] = {
-            "lr": 1e-3,
-            "eps": 1e-8,
-        }
-        opt_kwargs = {**default_kwargs, **kwargs}
-
-        optimizer = torch.optim.AdamW(
-            self.parameters(),
-            **opt_kwargs,
-        )
-
-        return (optimizer,)
-
     def epoch_step(self) -> None:
         return None
-
 
     def log_arch(self) -> None:
         super().log_arch()
@@ -271,8 +248,8 @@ class MultiheadLSTM[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
         logger.info(f"| > {self.output_dim=}")
 
 
-class ConvGRU[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
-    SupervisedEstimator[Kw]
+class ConvGRU[D: SupervisedObjectiveData[Tensor, Tensor]](
+    SupervisedEstimator[D]
 ):
     """
     Base recurrent convolutional architecture.
@@ -382,8 +359,8 @@ class ConvGRU[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
             max=1.0,
         )
 
-    def forward(self, **kwargs: Unpack[Kw]) -> tuple[Tensor, ...]:
-        inputs = kwargs["inputs"]
+    def forward(self, data: D) -> tuple[Tensor, ...]:
+        inputs = data["inputs"]
 
         # embedding shaped (B, C, T)
         x = self._clamp_rand(torch.tanh(self.dense_in(inputs)))
@@ -408,7 +385,7 @@ class ConvGRU[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
 
         return (z,)
 
-    def loss(self, **kwargs: Unpack[Kw]) -> Generator[Tensor]:
+    def loss(self, data: D) -> Generator[Tensor]:
         predictions = self(**kwargs)[0]
         labels = kwargs["labels"]
 
@@ -437,28 +414,8 @@ class ConvGRU[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
             "grad_norm": get_grad_norm(self),
         }
 
-    def optimizers(
-        self,
-        **kwargs: Unpack[OptimizerKwargs],
-    ) -> tuple[Optimizer, ...]:
-        """ """
-
-        default_kwargs: Unpack[OptimizerKwargs] = {
-            "lr": 1e-3,
-            "eps": 1e-8,
-        }
-        opt_kwargs = {**default_kwargs, **kwargs}
-
-        optimizer = torch.optim.AdamW(
-            self.parameters(),
-            **opt_kwargs,
-        )
-
-        return (optimizer,)
-
     def epoch_step(self) -> None:
         return None
-
 
     def log_arch(self) -> None:
         super().log_arch()

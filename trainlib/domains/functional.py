@@ -52,10 +52,7 @@ class SimulatorPredictiveDomain[P, R](Domain[int, tuple[R, ...]]):
     def __getitem__(self, uri: int) -> tuple[R, ...]:
         sample = self.simulator(self.parameters[uri])
 
-        return (
-            sample,
-            *(p(sample) for p in self.predictives)
-        )
+        return (sample, *(p(sample) for p in self.predictives))
 
     def __iter__(self) -> Iterator[int]:
         return iter(range(len(self.parameters)))

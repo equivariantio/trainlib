@@ -13,14 +13,15 @@ from trainlib.utils.tables import tex_escape
 from trainlib.utils.artifacts import write_bytes
 
 
-class Tabulator[O](RecordProcessor[O]):
+class Tabulator(RecordProcessor):
     """
     The textual/tabular counterpart to Plotter.
 
     This class can be used live (during training as records are being written)
     or entirely for post-processing after a run has completed.
 
-    Override ``tables()`` to interpret workflow-specific ``O``. Text and file
+    Channels define reduction and report columns without subclassing.
+    Override ``tables()`` only for a different layout. Text and file
     rendering use those same tables, so custom observations need no live
     Trainer/session. Multi-run score aggregation and publication layouts remain
     utility functions; they have a different input contract from per-epoch
@@ -36,12 +37,11 @@ class Tabulator[O](RecordProcessor[O]):
         """
         Produce an epoch-indexed DataFrame per group, with metrics as columns.
 
-        Metric values are weighted means computed from values in the
-        ``RecordIndex``.
+        Each metric follows its channel's reduction/reporting rules.
         """
 
         tables = {}
-        for group, metrics in self.scalar_groups(session).items():
+        for group, metrics in self.metric_groups(session).items():
             table = pd.DataFrame(metrics).sort_index().rename_axis("epoch")
 
             if epoch is not None:

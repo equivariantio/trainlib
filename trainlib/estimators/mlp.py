@@ -1,18 +1,17 @@
 import logging
-from typing import Unpack
 from collections.abc import Callable
 
 import torch
 from torch import nn, Tensor
 
 from trainlib.estimator import SupervisedEstimator
-from trainlib.objective import SupervisedObjectiveKwargs
+from trainlib.objective import SupervisedObjectiveData
 
 logger: logging.Logger = logging.getLogger(__name__)
 
 
-class MLP[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
-    SupervisedEstimator[Kw]
+class MLP[D: SupervisedObjectiveData[Tensor, Tensor]](
+    SupervisedEstimator[D]
 ):
     """
     Base multi-layer perceptron (MLP) architecture.
@@ -80,8 +79,8 @@ class MLP[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
             max=1.0,
         )
 
-    def forward(self, **kwargs: Unpack[Kw]) -> tuple[Tensor, ...]:
-        inputs = kwargs["inputs"]
+    def forward(self, data: D) -> tuple[Tensor, ...]:
+        inputs = data["inputs"]
         x = self._net(inputs)
 
         return (x,)

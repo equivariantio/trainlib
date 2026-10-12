@@ -1,14 +1,15 @@
 from abc import ABC, abstractmethod
-from typing import Self, Unpack
+from typing import Any, Self
 from collections.abc import Mapping
 
-from torch import nn, Tensor
+from torch import nn
 
+from trainlib.record import RecordChannel
 from trainlib.estimator import Estimator
-from trainlib.objective import ObjectiveKwargs
+from trainlib.objective import ObjectiveData
 
 
-class Measure[Kw: ObjectiveKwargs, R](ABC):
+class Measure[D: ObjectiveData, R](ABC):
     """
     Measure base built around an Estimator structure.
 
@@ -27,38 +28,53 @@ class Measure[Kw: ObjectiveKwargs, R](ABC):
     the optimization process of an ``Estimator`` during training; that's
     reserved explicitly for ``Loss``. They nevertheless remain useful as the
     shell of all auxiliary measurement that takes place in the ``Trainer``.
-    """ 
 
-    def __init__(self) -> None:
-        self._estimator: Estimator[Kw] | None = None
+    The channel defines how recorded return values are reduced, reported and
+    serialized. Pass a shared RecordChannel handle for those behaviors; the
+    default channel retains raw values without prescribing an aggregation.
+    """
+
+    def __init__(
+        self, *, channel: RecordChannel[R, Any] | None = None
+    ) -> None:
+        self._estimator: Estimator[D] | None = None
+        self.channel = (
+            channel
+            if channel is not None
+            else RecordChannel[R, Any]("measure")
+        )
 
     @property
-    def estimator(self) -> Estimator[Kw]:
+    def estimator(self) -> Estimator[D]:
         if self._estimator is None:
-            raise RuntimeError("Bind the loss to an estimator before computing it")
+            raise RuntimeError(
+                "Bind the measure to an estimator before computing it"
+            )
         return self._estimator
 
-    def bind(self, estimator: Estimator[Kw]) -> Self:
+    def bind(self, estimator: Estimator[D]) -> Self:
         """
-        Bind an estimator to this flow without recreating loss components.
+        Bind an estimator to this flow without recreating its state.
 
         Rebinding the same model has no effect, but a different model requires
-        a new ``Loss`` instance to avoid state transfer conflicts.
+        a new ``Measure`` instance to avoid state transfer conflicts.
         """
         if self._estimator is not None and self._estimator is not estimator:
-            raise ValueError("Loss is already bound to a different estimator")
+            raise ValueError(
+                "Measure is already bound to a different estimator"
+            )
         self._estimator = estimator
         return self
 
     @abstractmethod
-    def __call__(self, **kwargs: Unpack[Kw]) -> R:
+    def __call__(self, data: D) -> R:
         """
         Compute the measure flow.
         """
         ...
 
 
-class TorchMeasure[Kw: ObjectiveKwargs, R](Measure[Kw, R]):
+class TorchMeasure[D: ObjectiveData, R](Measure[D, R]):
     """
     Measure with state managed as an ``nn.Module``.
 
@@ -69,8 +85,14 @@ class TorchMeasure[Kw: ObjectiveKwargs, R](Measure[Kw, R]):
     explicitly useful for later subclasses, like ``Loss``, which may themselves
     contain tunable hyperparameters.
     """
-    def __init__(self, module_map: Mapping[str, nn.Module]) -> None:
-        super().__init__()
+
+    def __init__(
+        self,
+        module_map: Mapping[str, nn.Module],
+        *,
+        channel: RecordChannel[R, Any] | None = None,
+    ) -> None:
+        super().__init__(channel=channel)
         self.modules = nn.ModuleDict(module_map)
 
     @property

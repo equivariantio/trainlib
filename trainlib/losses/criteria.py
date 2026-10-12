@@ -2,11 +2,11 @@
 Named single-criterion flows for the components.loss registry.
 """
 
-from typing import Unpack, Literal
+from typing import Literal
 
 from torch import nn, Tensor
 
-from trainlib.objective import SupervisedObjectiveKwargs
+from trainlib.objective import SupervisedObjectiveData
 from trainlib.losses.simple import SupervisedLoss
 
 type Reduction = Literal["mean", "sum"]
@@ -17,16 +17,17 @@ def _check_reduction(reduction: Reduction) -> None:
         raise ValueError("Loss flows support reduction='mean' or 'sum'")
 
 
-class CrossEntropyLoss[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
-    SupervisedLoss[Kw]
+class CrossEntropyLoss[D: SupervisedObjectiveData[Tensor, Tensor]](
+    SupervisedLoss[D]
 ):
     """
     **Currently not to be used.**
 
     Class-index reporting excludes ignored targets and uses class weights.
 
-    Probability-target reporting counts target positions, including the unbatched
-    (C,) case. Class weights and label smoothing stay inside torch's numerator.
+    Probability-target reporting counts target positions, including the
+    unbatched (C,) case. Class weights and label smoothing stay inside torch's
+    numerator.
     """
 
     def __init__(
@@ -38,21 +39,28 @@ class CrossEntropyLoss[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
         reduction: Reduction = "mean",
     ) -> None:
         _check_reduction(reduction)
+
         super().__init__(
-            nn.CrossEntropyLoss(
-                weight=weight,
-                ignore_index=ignore_index,
-                label_smoothing=label_smoothing,
-                reduction=reduction,
-            )
+            nn.CrossEntropyLoss,
+            {
+                "weight": weight,
+                "ignore_index": ignore_index,
+                "label_smoothing": label_smoothing,
+                "reduction": reduction,
+            },
         )
 
     def reporting_statistics(
-        self, value: Tensor, **kwargs: Unpack[Kw]
+        self,
+        value: Tensor,
+        term: int,
+        data: D,
     ) -> tuple[float, float]:
+        del term
         criterion = self.modules["criterion"]
         _check_reduction(criterion.reduction)
-        labels = kwargs["labels"]
+
+        labels = data["labels"]
         if labels.is_floating_point():
             class_dim = 0 if labels.ndim == 1 else 1
             weight = float(labels.numel() / labels.shape[class_dim])
@@ -63,7 +71,9 @@ class CrossEntropyLoss[Kw: SupervisedObjectiveKwargs[Tensor, Tensor]](
                 if criterion.weight is None
                 else float(criterion.weight[labels[valid]].sum().item())
             )
+
         total = value.detach().item()
+
         return (
             total * weight if criterion.reduction == "mean" else total
         ), weight
