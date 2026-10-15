@@ -5,21 +5,31 @@ Training session management and scoped resources
 from __future__ import annotations
 
 import json
-from typing import Any, TYPE_CHECKING
+from typing import Any, TypedDict
 from pathlib import Path
 from contextlib import ExitStack, contextmanager
-from collections.abc import Mapping, Iterator
+from collections.abc import Mapping, Generator
 
 from tqdm import tqdm
 from torch.utils.tensorboard import SummaryWriter
 
 from trainlib.record import RecordIndex
+from trainlib.estimator import Estimator
 from trainlib.objective import ObjectiveData
 from trainlib.tabulator import Tabulator
 from trainlib.utils.module import ModelWrapper
 
-if TYPE_CHECKING:
-    from trainlib.trainer import Trainer
+
+class ReporterKwargs(TypedDict, total=False):
+    progress: bool
+    console: bool
+    tensorboard: bool
+    tblog_dir: str | Path
+    trace_graph: bool
+    tabulator_type: type[Tabulator]
+    run_label: str
+    progress_position: int
+    metadata: Mapping[str, Any] | None
 
 
 class Reporter[D: ObjectiveData, O]:
@@ -32,7 +42,6 @@ class Reporter[D: ObjectiveData, O]:
 
     def __init__(
         self,
-        trainer: Trainer[Any, D, O],
         *,
         progress: bool = True,
         console: bool = True,
@@ -47,17 +56,12 @@ class Reporter[D: ObjectiveData, O]:
         self.run_label = run_label
         self.progress_position = progress_position
         self.metadata = dict(metadata or {})
-        self.trainer = trainer
         self.progress = progress
         self.console = console
         self.tensorboard = tensorboard
         self.tblog_dir = Path(tblog_dir)
         self.trace_graph = trace_graph
         self.tabulator_type = tabulator_type
-
-    @property
-    def record_index(self) -> RecordIndex:
-        return self.trainer.record_index
 
     @contextmanager
     def session(
@@ -66,17 +70,23 @@ class Reporter[D: ObjectiveData, O]:
         *,
         summary_writer: SummaryWriter | None = None,
         summarize_every: int = 1,
-    ) -> Iterator[ReportingSession[D, O]]:
+        start_position: int = 0,
+    ) -> Generator[ReportingSession[D, O], None, None]:
         """
         Provide live resources for one training session.
 
         Supplied writers are borrowed and flushed on exit whereas created
         writers are closed. Providing an explicit writer enables TensorBoard
         even when automatic creation is disabled with ``tensorboard=False``.
+        ``start_position`` skips records already present in the caller's index
+        before this session begins; the index itself is supplied at reporting
+        calls and remains owned by the caller.
         """
 
         if summarize_every < 1:
             raise ValueError("summarize_every must be positive")
+        if start_position < 0:
+            raise ValueError("start_position must be nonnegative")
 
         with ExitStack() as resources:
             writer = summary_writer
@@ -106,7 +116,9 @@ class Reporter[D: ObjectiveData, O]:
                     )
                 )
 
-            yield ReportingSession(self, name, writer, bar, summarize_every)
+            yield ReportingSession(
+                self, name, writer, bar, summarize_every, start_position
+            )
 
     def write_records(
         self,
@@ -139,6 +151,9 @@ class ReportingSession[D: ObjectiveData, O]:
 
     Handles key reporting objects like TensorBoard writers, progress bars in
     the console, summary outputs, etc.
+
+    Record indices are supplied explicitly for summaries. The session retains
+    only its position in the caller's append-only index.
     """
 
     def __init__(
@@ -148,13 +163,14 @@ class ReportingSession[D: ObjectiveData, O]:
         writer: SummaryWriter | None,
         bar: tqdm | None,
         summarize_every: int,
+        start_position: int = 0,
     ) -> None:
         self.reporter = reporter
         self.name = name
         self.writer = writer
         self.bar = bar
         self.summarize_every = summarize_every
-        self._position = len(reporter.record_index)
+        self._position = start_position
         self._graph_written = False
 
     def start_phase(
@@ -176,26 +192,26 @@ class ReportingSession[D: ObjectiveData, O]:
             self.bar.set_postfix(loss=f"{loss:.4g}", refresh=False)
             self.bar.update(1)
 
-    def trace(self, batch: D) -> None:
+    def trace(self, estimator: Estimator[D], batch: D) -> None:
         if self.writer is None:
             return
 
         if self.reporter.trace_graph and not self._graph_written:
-            self.writer.add_graph(
-                ModelWrapper(self.reporter.trainer.estimator), (batch,)
-            )
+            self.writer.add_graph(ModelWrapper(estimator), (batch,))
             self._graph_written = True
 
-    def epoch_completed(self, epoch: int) -> None:
+    def epoch_completed(self, epoch: int, records: RecordIndex) -> None:
         if epoch % self.summarize_every == 0:
-            self.summarize(epoch)
+            self.summarize(epoch, records)
 
-    def summarize(self, epoch: int) -> None:
-        end = len(self.reporter.record_index)
+    def summarize(self, epoch: int, records: RecordIndex) -> None:
+        end = len(records)
+        if end < self._position:
+            raise ValueError("Reporting requires an append-only record index")
         if end == self._position:
             return
 
-        pending = self.reporter.record_index[self._position : end]
+        pending = records[self._position : end]
         self.reporter.write_records(
             pending,
             session=self.name,

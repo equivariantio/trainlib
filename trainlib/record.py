@@ -18,6 +18,24 @@ def _identity[V](value: V) -> V:
 
 
 @dataclass(frozen=True, eq=False)
+class Record[V]:
+    """
+    Channel-specific record of event metadata.
+
+    This is generic in a value type ``V`` to allow flexibility around
+    stored ``Measure`` outputs when recording outputs from training sessions
+    (see ``Trainer`` for specifics).
+    """
+
+    session: str
+    group: str
+    epoch: int
+    batch: int | None
+    channel: str
+    value: V
+
+
+@dataclass(frozen=True, eq=False)
 class RecordChannel[V, A]:
     """
     Processing equipment for a category of training events.
@@ -38,24 +56,6 @@ class RecordChannel[V, A]:
 
         if self.report is not None and self.reduce is None:
             raise ValueError("A reportable channel requires a reducer")
-
-
-@dataclass(frozen=True, eq=False)
-class Record[V]:
-    """
-    Channel-specific record of event metadata.
-
-    This is generic in a value type ``V`` to allow flexibility around
-    stored ``Measure`` outputs when recording outputs from training sessions
-    (see ``Trainer`` for specifics).
-    """
-
-    session: str
-    group: str
-    epoch: int
-    batch: int | None
-    channel: str
-    value: V
 
 
 class RecordIndex:

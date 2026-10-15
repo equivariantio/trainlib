@@ -6,9 +6,9 @@ from argparse import _SubParsersAction
 
 import torch
 
+from trainlib.run import RunSpec
 from trainlib.trainer import Trainer
 from trainlib.reporter import Reporter
-from trainlib.runstore import RunSpec
 from trainlib.estimator import Estimator
 from trainlib.construction import ConfigRunBuilder
 from trainlib.utils.session import seed_all_backends

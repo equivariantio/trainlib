@@ -67,8 +67,8 @@ class Trainer[I, D: ObjectiveData, O]:
         measure: Measure[D, O] | None = None,
         reporter: Reporter[D, O] | None = None,
         device: str | None = None,
-        chkpt_dir: str = "chkpt/",
-        tblog_dir: str = "tblog/",
+        chkpt_dir: str | Path = "chkpt/",
+        tblog_dir: str | Path = "tblog/",
         trace_graph: bool = False,
     ) -> None:
         """
@@ -79,12 +79,12 @@ class Trainer[I, D: ObjectiveData, O]:
             val_loss: optional separate objective for model selection
             measure: optional estimator performance measurements to record
                 during train
-            reporter: live reporting policy bound to the Trainer. Defaults to
-                console, progress, and TensorBoard reporting
+            reporter: live reporting policy. Defaults to console, progress,
+                and TensorBoard reporting
             device: device on which to carry out training
             chkpt_dir: directory to write model checkpoints
-            tblog_dir: directory to write TensorBoard logs
-            trace_graph: whether to enable TensorBoard tracing for model output
+            tblog_dir: TensorBoard directory for the default Reporter
+            trace_graph: whether the default Reporter traces model output
         """
 
         self.device: str
@@ -133,30 +133,29 @@ class Trainer[I, D: ObjectiveData, O]:
 
         self.optimizer = optimizer.bind(self.estimator, loss=self.loss)
 
-        self.measure = measure
-        if self.measure is not None:
-            self.measure.bind(self.estimator)
-            if isinstance(self.measure, TorchMeasure):
-                self.measure.to(self.device)
-
         self.trace_graph = trace_graph
         self.record_index = RecordIndex(channels=TRAINING_CHANNELS)
+
+        self.measure = measure
         if self.measure is not None:
+            # connect up the trainer's estimator
+            self.measure.bind(self.estimator)
+
+            # register the measure's channel so its records can be tracked
             self.record_index.register(self.measure.channel)
+
+            if isinstance(self.measure, TorchMeasure):
+                self.measure.to(self.device)
 
         self.chkpt_dir = Path(chkpt_dir).resolve()
         self.tblog_dir = Path(tblog_dir).resolve()
 
-        # self.reporter: Reporter[D, O]
         if reporter is None:
             self.reporter = Reporter(
-                self, tblog_dir=self.tblog_dir, trace_graph=self.trace_graph
+                tblog_dir=self.tblog_dir, trace_graph=self.trace_graph
             )
         else:
             self.reporter = reporter
-
-        # if reporter.trainer is not self:
-        #     raise ValueError("Reporter must be attached to this Trainer")
 
         self.reset()
 
@@ -216,7 +215,7 @@ class Trainer[I, D: ObjectiveData, O]:
             raise ValueError("Loss must yield finite scalar tensors")
 
         total, weight = objective.reporting_statistics(
-            value, term_idx, **batch_kwargs
+            value, term_idx, batch_kwargs
         )
         if (
             not math.isfinite(total)
@@ -249,7 +248,7 @@ class Trainer[I, D: ObjectiveData, O]:
 
         for batch_kwargs in loader:
             batch_kwargs = ensure_same_device(batch_kwargs, self.device)
-            loss_terms = self.loss(**batch_kwargs)
+            loss_terms = self.loss(batch_kwargs)
 
             for term_idx, (loss_term, optimizer_comp) in enumerate(
                 zip(loss_terms, self.optimizer.components, strict=True)
@@ -336,7 +335,7 @@ class Trainer[I, D: ObjectiveData, O]:
             loss_terms = objective(batch_kwargs)
 
             if reporting is not None and batch_idx == 0:
-                reporting.trace(batch_kwargs)
+                reporting.trace(self.estimator, batch_kwargs)
 
             loss_items = []
             for term_idx, loss_term in enumerate(loss_terms):
@@ -460,7 +459,7 @@ class Trainer[I, D: ObjectiveData, O]:
         session_name: str | None = None,
         summary_writer: SummaryWriter | None = None,
         restore_best: bool = True,
-    ) -> Estimator:
+    ) -> Estimator[D]:
         """
         Run the training pipeline.
 
@@ -547,6 +546,7 @@ class Trainer[I, D: ObjectiveData, O]:
             self._session_name,
             summary_writer=summary_writer,
             summarize_every=summarize_every,
+            start_position=len(self.record_index),
         ) as reporting:
             # evaluate model on dataloaders once before training starts
             train_loss, val_loss, *_ = self._eval_loaders(
@@ -575,11 +575,11 @@ class Trainer[I, D: ObjectiveData, O]:
                 self._conv_loss = sum(conv_loss) / len(conv_loss)
                 converged = self._converged(stop_after_epochs)
 
-                reporting.epoch_completed(self._epoch)
+                reporting.epoch_completed(self._epoch, self.record_index)
                 if self._epoch % chkpt_every == 0:
                     self.save_state()
 
-            reporting.summarize(self._epoch)
+            reporting.summarize(self._epoch, self.record_index)
 
             if restore_best:
                 if self._best_state is None:

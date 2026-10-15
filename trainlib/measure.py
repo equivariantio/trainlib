@@ -8,6 +8,7 @@ from trainlib.record import RecordChannel
 from trainlib.estimator import Estimator
 from trainlib.objective import ObjectiveData
 
+# Q: is Measure a RecordChannel? __call__ is sort of a reduce/report
 
 class Measure[D: ObjectiveData, R](ABC):
     """

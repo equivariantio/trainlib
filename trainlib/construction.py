@@ -6,8 +6,7 @@ from typing import Any
 from dataclasses import fields
 from collections.abc import Mapping
 
-from trainlib.run import Run
-from trainlib.runstore import RunSpec
+from trainlib.run import Run, RunSpec
 from trainlib.losses import loss_map
 from trainlib.datasets import dataset_map
 from trainlib.estimators import estimator_map

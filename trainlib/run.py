@@ -1,5 +1,5 @@
 """
-Constructs for managing experiment sessions and runs
+Constructs for managing experiment sessions and training runs
 """
 
 import json
@@ -12,7 +12,16 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from collections.abc import Mapping, Iterable, Generator
 
+from torch.utils.tensorboard import SummaryWriter
+
+from trainlib.loss import Loss
 from trainlib.record import RecordIndex, RecordChannel
+from trainlib.measure import Measure
+from trainlib.reporter import Reporter
+from trainlib.estimator import Estimator
+from trainlib.objective import ObjectiveData
+from trainlib.optimizer import Optimizer
+from trainlib.dataloader import DataLoader
 from trainlib.utils.artifacts import (
     read_json,
     write_json,
@@ -22,6 +31,48 @@ from trainlib.utils.artifacts import (
 )
 
 type Scores = Mapping[str, Mapping[str, float]]
+
+@dataclass(kw_only=True)
+class Run[D: ObjectiveData, O]:
+    """
+    Builder output for constructing a Trainer and calling its train method.
+
+    Components and loaders are retained by reference. The runner owns Trainer
+    construction, execution and reporting. Optional evaluation loaders specify
+    named datasets for the experiment's final evaluation; otherwise it uses
+    the training, validation and auxiliary loaders.
+    """
+
+    # required args of Trainer(...)
+    estimator: Estimator[D]
+    optimizer: Optimizer[D]
+    loss: Loss[D]
+
+    # required args of Trainer.train(...)
+    train_loader: DataLoader[Any, D]
+
+    # optional args of the Trainer(...)
+    val_loss: Loss[D] | None = None
+    measure: Measure[D, O] | None = None
+    reporter: Reporter[D, O] | None = None
+    device: str | None = None
+    chkpt_dir: str | Path = "chkpt/"
+    tblog_dir: str | Path = "tblog/"
+    trace_graph: bool = False
+
+    # optional args of Trainer.train(...)
+    val_loader: DataLoader[Any, D] | None = None
+    aux_loaders: list[DataLoader[Any, D]] | None = None
+    max_epochs: int = 10
+    stop_after_epochs: int = 5
+    summarize_every: int = 1
+    chkpt_every: int = 1
+    session_name: str | None = None
+    summary_writer: SummaryWriter | None = None
+    restore_best: bool = True
+
+    evaluation_loaders: Mapping[str, DataLoader[Any, D]] | None = None
+
 
 @dataclass
 class RunSpec:
