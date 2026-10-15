@@ -1,5 +1,5 @@
 """
-Artifact utilities and explicit JSON codecs for recorded observations.
+Artifact utilities and explicit JSON codecs for recorded observations
 """
 
 import os
@@ -8,7 +8,7 @@ import tempfile
 from typing import Any
 from pathlib import Path
 from contextlib import contextmanager
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Generator
 
 from trainlib.record import RecordIndex, RecordChannel
 
@@ -43,8 +43,10 @@ def read_json(path: str | Path) -> Any:
 
 
 @contextmanager
-def exclusive_directory(path: Path) -> Iterator[None]:
-    """Directory writer lock."""
+def exclusive_directory(path: Path) -> Generator[None]:
+    """
+    Directory-level write lock.
+    """
 
     path.mkdir(parents=True, exist_ok=True)
     lock = path / ".experiment.lock"
@@ -89,24 +91,31 @@ def write_records(
 
 
 def read_records(
-    path: Path,
+    record_path: Path,
     channels: Iterable[RecordChannel[Any, Any]],
 ) -> RecordIndex:
     """
-    Restore JSON-encoded records from disk.
+    Restore JSON-encoded records from disk using the provided channels.
     """
 
-    payload = read_json(path)
+    payload = read_json(record_path)
     if payload.get("schema") != 2:
         raise ValueError("Unknown record schema")
 
+    # construct a lightweight RecordIndex to use as label lookup
     definitions = RecordIndex(channels=channels)
-    records = RecordIndex(
-        channels=(definitions.channel(name) for name in payload["channels"])
-    )
-    for raw in payload["records"]:
-        row = dict(raw)
-        channel = records.channel(row.pop("channel"))
-        records.add(channel, channel.decode(row.pop("value")), **row)
+
+    # construct a RecordIndex to use with channels found in the payload records
+    payload_channels = (definitions.channel(c) for c in payload["channels"])
+    records = RecordIndex(channels=payload_channels)
+
+    # populate final RecordIndex with channel-decoded payload records
+    for raw_record in payload["records"]:
+        record = dict(raw_record)
+
+        # get the proper channel for the record's label
+        channel = records.channel(record.pop("channel"))
+        value = channel.decode(record.pop("value"))
+        records.add(channel, value, **record)
 
     return records

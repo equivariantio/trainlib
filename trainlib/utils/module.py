@@ -6,19 +6,21 @@ from torch import nn, Tensor
 
 class ModelWrapper(nn.Module):
     """
-    Forward a positional batch dictionary to an estimator's keyword interface.
+    Trace positional objective data.
 
     This is mostly needed for TensorBoard translation during tracing; it calls
-    ``forward`` with positional example inputs, but ``Estimators`` receive
-    unpacked objective kwargs.
+    ``forward`` with an example batch dictionary, matching the estimator's
+    objective-data interface.
+
+    TensorBoard receives the batch dictionary as a single positional argument.
     """
 
     def __init__(self, model: nn.Module) -> None:
         super().__init__()
         self.model = model
 
-    def forward(self, batch: dict[str, Any]) -> tuple[Tensor, ...]:
-        return self.model(**batch)
+    def forward(self, batch: Any) -> tuple[Tensor, ...]:
+        return self.model(batch)
 
 
 def get_grad_norm(model: nn.Module, p: int = 2) -> float:

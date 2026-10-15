@@ -1,6 +1,5 @@
 """Single-component loss flows specialized by objective input structure."""
 
-from typing import Unpack
 from collections.abc import Generator
 
 from torch import Tensor

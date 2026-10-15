@@ -66,7 +66,7 @@ class Estimator[D: ObjectiveData](nn.Module, metaclass=ABCMeta):
     Estimator base class.
 
     The base class is generic to a type ``D``, bound by the barebones
-    `ObjectiveData`, that reflects the keyword argument structure for model
+    `ObjectiveData`, that reflects the batch dictionary structure for model
     inputs. For instance, in a sequence prediction model with labels and
     masking, you might have something like:
 
@@ -82,7 +82,7 @@ class Estimator[D: ObjectiveData](nn.Module, metaclass=ABCMeta):
         class SequencePredictor[Kw: SequencePredictionKwargs](Estimator[Kw]):
             def forward(
                 self,
-                **kwargs: Unpack[PredictorKwargs],
+                data: Kw,
             ) -> tuple[Tensor, ...]: ...
 
 
@@ -97,7 +97,7 @@ class Estimator[D: ObjectiveData](nn.Module, metaclass=ABCMeta):
     new attributes that don't strictly need ``NotRequired`` shrouding around
     their types. This encourages workflows to be built in a way that decouples
     models from even the *structure* of the data they operate on, allowing us
-    to remain generic in kwargs types for any ``Estimator`` type upper bound we
+    to remain generic in batch types for any ``Estimator`` type upper bound we
     may want to impose. The ``Trainer`` is the primary example of such a
     generic pipe; we need to be able to type the data going into the core
     estimator and how it gets passed around internal methods, but we don't care

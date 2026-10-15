@@ -94,18 +94,18 @@ class LSTM[D: SupervisedObjectiveData[Tensor, Tensor]](SupervisedEstimator[D]):
         return z[:, -1, :], hidden
 
     def loss(self, data: D) -> Generator[Tensor]:
-        predictions = self(**kwargs)[0]
-        labels = kwargs["labels"]
+        predictions = self(data)[0]
+        labels = data["labels"]
 
         # yield F.mse_loss(predictions, labels)
         yield F.l1_loss(predictions, labels)
 
-    def metrics(self, **kwargs: Unpack[Kw]) -> dict[str, float]:
+    def metrics(self, data: D) -> dict[str, float]:
         with torch.no_grad():
-            loss = next(self.loss(**kwargs)).item()
+            loss = next(self.loss(data)).item()
 
-            predictions = self(**kwargs)[0]
-            labels = kwargs["labels"]
+            predictions = self(data)[0]
+            labels = data["labels"]
 
             mse = F.mse_loss(predictions, labels).item()
             mae = F.l1_loss(predictions, labels).item()
@@ -224,16 +224,16 @@ class MultiheadLSTM[D: SupervisedObjectiveData[Tensor, Tensor]](
         return z[:, -1, :], zs[:, -1, :]
 
     def loss(self, data: D) -> Generator[Tensor]:
-        pred, pred_aux = self(**kwargs)
-        labels = kwargs["labels"]
-        aux_labels = kwargs.get("auxiliary")
+        pred, pred_aux = self(data)
+        labels = data["labels"]
+        aux_labels = data.get("auxiliary")
 
         if aux_labels is None:
             yield F.mse_loss(pred, labels)
         else:
             yield F.mse_loss(pred, labels) + F.mse_loss(pred_aux, aux_labels)
 
-    def metrics(self, **kwargs: Unpack[Kw]) -> dict[str, float]:
+    def metrics(self, data: D) -> dict[str, float]:
         return {"grad_norm": get_grad_norm(self)}
 
     def epoch_step(self) -> None:
@@ -386,8 +386,8 @@ class ConvGRU[D: SupervisedObjectiveData[Tensor, Tensor]](
         return (z,)
 
     def loss(self, data: D) -> Generator[Tensor]:
-        predictions = self(**kwargs)[0]
-        labels = kwargs["labels"]
+        predictions = self(data)[0]
+        labels = data["labels"]
 
         # squeeze last dim; we've mapped T -> 1
         predictions = predictions.squeeze(-1)
@@ -395,12 +395,12 @@ class ConvGRU[D: SupervisedObjectiveData[Tensor, Tensor]](
         # yield F.mse_loss(predictions, labels, reduction="mean")
         yield F.l1_loss(predictions, labels)
 
-    def metrics(self, **kwargs: Unpack[Kw]) -> dict[str, float]:
+    def metrics(self, data: D) -> dict[str, float]:
         with torch.no_grad():
-            loss = next(self.loss(**kwargs)).item()
+            loss = next(self.loss(data)).item()
 
-            predictions = self(**kwargs)[0].squeeze(-1)
-            labels = kwargs["labels"]
+            predictions = self(data)[0].squeeze(-1)
+            labels = data["labels"]
 
             mse = F.mse_loss(predictions, labels).item()
             mae = F.l1_loss(predictions, labels).item()

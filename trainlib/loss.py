@@ -151,7 +151,7 @@ class Loss[D: ObjectiveData](TorchMeasure[D, Generator[Tensor, None, None]]):
 
         .. code-block: python
 
-            class SupervisedLoss[Kw: SupervisedLossKwargs](Loss[Kw]):
+            class SupervisedLoss[D: SupervisedObjectiveData](Loss[D]):
                 def __init__(
                     self,
                     criterion: LossComp
@@ -159,10 +159,9 @@ class Loss[D: ObjectiveData](TorchMeasure[D, Generator[Tensor, None, None]]):
                     super().__init__()
                     self.criterion = criterion
 
-                def __call__(self, **kwargs: Unpack[Kw]):
-                    output = self.estimator(**kwargs)[0]
-                    labels = kwargs["labels"]
-                    yield self.criterion(output, labels)
+                def __call__(self, data: D):
+                    output = self.estimator(data)[0]
+                    yield self.criterion(output, data["labels"])
 
         Note that the method itself implements a generator, yielding possibly
         many loss values in sequence (allowing later terms to be computed using
