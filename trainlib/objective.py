@@ -26,10 +26,8 @@ from typing import TypedDict
 
 class ObjectiveData(TypedDict):
     """
-    Base nominal type for objective attributes.
+    Base structural type for objective attributes.
     """
-
-    ...
 
 
 class UnsupervisedObjectiveData[I](ObjectiveData):
@@ -37,10 +35,8 @@ class UnsupervisedObjectiveData[I](ObjectiveData):
 
 
 class SupervisedObjectiveData[I, L](UnsupervisedObjectiveData[I]):
-    inputs: I
     labels: L
 
+
 class AuxiliaryObjectiveData[I, L, A](SupervisedObjectiveData[I, L]):
-    inputs: I
-    labels: L
     auxiliary: A
