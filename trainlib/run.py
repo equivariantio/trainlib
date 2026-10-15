@@ -32,6 +32,17 @@ from trainlib.utils.artifacts import (
 
 type Scores = Mapping[str, Mapping[str, float]]
 
+@dataclass
+class RunSpec:
+    """
+    Specification for a run to be recorded on disk.
+    """
+
+    method: str
+    seed: int
+    config: dict[str, Any] | None = None
+    train_kwargs: dict[str, Any] | None = None
+
 @dataclass(kw_only=True)
 class Run[D: ObjectiveData, O]:
     """
@@ -72,14 +83,6 @@ class Run[D: ObjectiveData, O]:
     restore_best: bool = True
 
     evaluation_loaders: Mapping[str, DataLoader[Any, D]] | None = None
-
-
-@dataclass
-class RunSpec:
-    method: str
-    seed: int
-    config: dict[str, Any] | None = None
-    train_kwargs: dict[str, Any] | None = None
 
 
 class RunStore:

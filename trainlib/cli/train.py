@@ -18,8 +18,10 @@ def prepare_run() -> None:
     # prepare cuda memory
     memory_allocated = torch.cuda.memory_allocated() / 1024**3  # GB
     print(f"CUDA allocated: {memory_allocated}GB")
+
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
+
     gc.collect()
 
 
@@ -44,17 +46,20 @@ def run(
     seed: int | None = None,
     reporter_kwargs: dict[str, Any] | None = None,
 ) -> Trainer | Estimator:
-    """Construct one supervised/unsupervised run from registered objects.
+    """
+    Construct one supervised/unsupervised run from registered objects.
 
     Component names are resolved recursively inside loss/optimizer arguments.
     A seed applies before model/data creation and splitting. Evaluation loaders
     retain all examples and do not shuffle. Paths are relative to the working
     directory. load_only constructs the Trainer without performing training.
     """
+
     if seed is not None:
         if type(seed) is not int or not 0 <= seed < 2**32:
             raise ValueError("seed must be an integer in [0, 2**32)")
         seed_all_backends(seed)
+
     component_config = {
         "estimator_name": estimator_name,
         "optimizer_name": optimizer_name,
@@ -73,18 +78,23 @@ def run(
         "trainer_kwargs": trainer_kwargs,
         "train_kwargs": train_kwargs,
     }
+    
     builder = ConfigRunBuilder(component_config)
     components = builder(RunSpec(estimator_name, seed or 0))
     reporter = components.reporter
+
     if reporter is not None and reporter_kwargs is not None:
         raise ValueError("Provide reporter or reporter_kwargs, not both")
+
     reporting_options = {
         "tblog_dir": components.tblog_dir,
         "trace_graph": components.trace_graph,
         **(reporter_kwargs or {}),
     }
+
     if reporter is None:
         reporter = Reporter(**reporting_options)
+
     trainer = Trainer(
         estimator=components.estimator,
         optimizer=components.optimizer,
@@ -144,6 +154,7 @@ def run_from_json(
 
     if not isinstance(parameters, dict):
         raise ValueError("Training parameters must be a JSON object")
+
     return run(**parameters)
 
 

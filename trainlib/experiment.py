@@ -1,225 +1,163 @@
 """
-Sequential, restartable experiments built around independent Trainer runs.
-
-A run is one method/configuration and seed. Data preparation, evaluation
-semantics and interpretation of Measure observations are workflow hooks, not
-assumptions about tensor shapes or losses. This module does not depend on
-exp.xfm.
+Lightweight orchestration of independent Trainer runs
 """
 
 import json
-import math
-import time
-import hashlib
-from abc import ABC, abstractmethod
-from uuid import uuid4
-from typing import Any
+from copy import deepcopy
+from typing import Any, Unpack
 from pathlib import Path
-from weakref import WeakSet
-from dataclasses import field, asdict, dataclass
-from collections.abc import Mapping, Iterable, Sequence
+from dataclasses import asdict, replace
+from collections.abc import Mapping, Callable, Iterable, Sequence
 
-from trainlib.record import Record, RecordIndex, ScalarRecord
+from tqdm import tqdm
+
+from trainlib.run import Run, Scores, RunSpec, RunStore
+from trainlib.record import RecordIndex, RecordChannel
 from trainlib.trainer import Trainer
-from trainlib.reporter import Reporter
-from trainlib.objective import ObjectiveKwargs
-from trainlib.dataloader import DataLoader
-from trainlib.utils.plot import plot_run_summary
-from trainlib.utils.tables import write_summary, write_publication_table
+from trainlib.analysis import AnalysisKwargs, ExperimentAnalysis
+from trainlib.channels import TRAINING_CHANNELS
+from trainlib.reporter import Reporter, ReporterKwargs
+from trainlib.objective import ObjectiveData
+from trainlib.tabulator import Tabulator
 from trainlib.utils.session import seed_all_backends
-from trainlib.utils.artifacts import (
-    read_json,
-    write_json,
-    read_records,
-    write_records,
-    exclusive_directory,
-)
-from trainlib.utils.statistics import summarize
+from trainlib.utils.artifacts import write_json
 
 
-@dataclass(frozen=True)
-class RunSpec:
+class Experiment[D: ObjectiveData, O]:
     """
-    Immutable logical identity; config must contain resolved JSON values.
+    Execution manager for model training experiments.
 
-    Use distinct method names for different hyperparameter configurations.
-    Include dataset fingerprints and implementation versions in config/metadata
-    when they affect comparability; Python callback code cannot be
-    fingerprinted reliably by the experiment runner.
-    """
+    Experiments are generic in the structure of objective data (``D``) and a
+    measurement type (``O``), and executed training runs share these type
+    variables, having type ``Run[D, O]``. Each such run corresponds to a
+    particular estimator config, objective components, data loaders and
+    training parameters. Experiment constructs a Trainer and Reporter for each
+    attempt using those components and its managed execution settings.
 
-    method: str
-    seed: int
-    config: Mapping[str, Any] = field(default_factory=dict)
+    A supplied ``build`` function constructs each of the ``Run`` instances for
+    the grid of model configs and seeds that should be recorded in the
+    experiment's scope. In effect, an ``Experiment`` fixes the objective and
+    shape of measurements to record, then iterates over the provided
+    model/seed/etc settings, indexing those measurements for each model/eval
+    setup. Builders may be functions or callable objects, such as
+    ``ConfigRunBuilder`` for registered objects constructed from config.
 
-    def __post_init__(self) -> None:
-        if (
-            not isinstance(self.method, str)
-            or not self.method
-            or type(self.seed) is not int
-            or not 0 <= self.seed < 2**32
-        ):
-            raise ValueError(
-                "Require a nonempty method and a seed in [0, 2**32)"
-            )
-        # Validate JSON now; Experiment takes its own detached snapshot.
-        json.dumps(dict(self.config), allow_nan=False)
+    Experiment-level training overrides are persisted in RunSpec and must be
+    JSON-compatible. Live components, loaders and writers are supplied by the
+    builder's Run instead.
 
-    @property
-    def key(self) -> str:
-        digest = hashlib.sha256(self.method.encode()).hexdigest()[:16]
-        return f"{digest}-seed-{self.seed}"
+    Other involved constructs:
 
-    def payload(self) -> dict[str, Any]:
-        return {
-            "method": self.method,
-            "seed": self.seed,
-            "config": dict(self.config),
-        }
+    - ``RunStore`` objects facilitate consistent access and storage (reads and
+      writes to disk) of experiment metadata, run checkpoints, etc.
+    - ``ExperimentAnalysis`` prepares record-based outputs.
 
+    The ``evaluate`` method can be overridden to modify the final evaluation
+    protocol.
 
-@dataclass(frozen=True)
-class RunContext:
-    spec: RunSpec
-    directory: Path
-    previous_attempt: Path | None = None
+    Experiment directory structure:
 
+    .. code-block:: text
 
-@dataclass(frozen=True)
-class TrainOptions:
-    max_epochs: int = 10
-    stop_after_epochs: int = 5
-    summarize_every: int = 1
-    chkpt_every: int = 1
-    restore_best: bool = True
+        <experiment>/
+            analysis/
+            runs/
+            ├── <run-key>/
+            │   ├── status.json
+            │   ├── attempt-<uuid4>/
+            │   │   ├── checkpoints/
+            │   │   ├── tensorboard/
+            │   │   ├── config.json
+            │   │   ├── result.json
+            │   │   ├── records.json
+            │   │   ├── training.json
+            │   │   │
+            │   │   ├── state.pt
+            │   │   │
+            │   │   └── history.csv
+            │   │   ...
+            │   └── attempt-<uuid4>/
+            │   ...
+            └── <run-key>/
 
-
-@dataclass
-class TrainingRun[Kw: ObjectiveKwargs, O]:
-    """Fresh objective objects and deferred loaders for one run.
-
-    Additional test/bank/simulator data can live in a workflow-derived subclass
-    or be obtained from the context. They need not become optimization batches.
-    """
-
-    trainer: Trainer[Any, Kw, O]
-    train_loader: DataLoader[Any, Kw]
-    val_loader: DataLoader[Any, Kw] | None = None
-    aux_loaders: list[DataLoader[Any, Kw]] | None = None
-    options: TrainOptions = field(default_factory=TrainOptions)
-    reporter: Reporter[Kw, O] | None = None
-
-
-@dataclass(frozen=True)
-class Score:
-    """One final scalar per scope/metric/run, not a batch observation."""
-
-    scope: str
-    metric: str
-    value: float
-
-    def __post_init__(self) -> None:
-        if not self.scope or not self.metric or not math.isfinite(self.value):
-            raise ValueError("Scores require names and a finite value")
-
-
-class Experiment[Kw: ObjectiveKwargs, O](ABC):
-    """Build, train, evaluate and analyze a method-by-seed collection.
-
-    Resume skips complete runs. Unfinished runs restart in new attempt folders;
-    previous checkpoints remain available through RunContext.previous_attempt.
-    Automatic mid-epoch replay is deliberately not claimed. Runs are sequential
-    because objective construction and RNG state are process-local.
     """
 
     def __init__(
         self,
         output: str | Path,
-        runs: Sequence[RunSpec],
+        model_configs: Mapping[str, Mapping[str, Any]],
+        seeds: Sequence[int],
+        build: Callable[[RunSpec], Run[D, O]],
         *,
+        train_kwargs: Mapping[str, Any] | None = None,
+        analysis: ExperimentAnalysis[O] | None = None,
         metadata: Mapping[str, Any] | None = None,
+        device: str | None = None,
+        reporter_type: type[Reporter[D, O]] = Reporter,
+        reporter_kwargs: ReporterKwargs | None = None,
+        channels: Iterable[RecordChannel[Any, Any]] = (),
     ) -> None:
-        self.output = Path(output).resolve()
-        self._specs = json.loads(
-            json.dumps(
-                [r.payload() for r in runs],
-                allow_nan=False,
-            )
+        # dump and (re-)parse model configs
+        self.model_configs = json.loads(
+            json.dumps(dict(model_configs), allow_nan=False)
         )
-        keys = [r.key for r in self.runs]
-        if not keys or len(set(keys)) != len(keys):
-            raise ValueError("Provide unique method/seed runs")
-        self.metadata = json.loads(
-            json.dumps(dict(metadata or {}), allow_nan=False)
-        )
-        self._trainers: WeakSet[Trainer[Any, Kw, O]] = WeakSet()
+
+        self.seeds = tuple(seeds)
+        seeds_valid = self.seeds and len(set(self.seeds)) == len(self.seeds)
+        if not self.model_configs or not seeds_valid:
+            raise ValueError("Provide model configs and unique seeds")
+
+        for name, config in self.model_configs.items():
+            if not isinstance(config, dict):
+                raise ValueError(
+                    f"Model configuration must be a mapping: {name}"
+                )
+
+            # perform a static validity check on each run setup
+            # (does nothing if okay, throws ValueError if improper)
+            for seed in self.seeds:
+                RunStore.run_key(RunSpec(method=name, seed=seed))
+
+        self.build = build
+        self.train_kwargs = dict(train_kwargs or {})
+        try:
+            json.dumps(self.train_kwargs, allow_nan=False)
+        except (TypeError, ValueError) as error:
+            raise ValueError(
+                "Experiment training overrides must be JSON-compatible; "
+                "supply live loaders and writers through the builder's Run"
+            ) from error
+
+        self.analysis: ExperimentAnalysis[O] = analysis or ExperimentAnalysis()
+        self.device = device
+        self.reporter_type = reporter_type
+        self.reporter_kwargs: ReporterKwargs = dict(reporter_kwargs or {})
+
+        self.runstore = RunStore(output, metadata=metadata)
+        definitions = RecordIndex(channels=TRAINING_CHANNELS)
+        definitions.register(*channels)
+
+        if self.analysis.channel is not None:
+            definitions.register(self.analysis.channel)
+
+        self.channels = definitions.channels
 
     @property
-    def runs(self) -> tuple[RunSpec, ...]:
-        # No caller can mutate the stored config through a returned RunSpec.
-        return tuple(RunSpec(**p) for p in json.loads(json.dumps(self._specs)))
-
-    @abstractmethod
-    def build(self, context: RunContext) -> TrainingRun[Kw, O]:
-        """Create fresh models, objectives and loaders after seeding."""
-        ...
-
-    @abstractmethod
-    def evaluate(
-        self, context: RunContext, run: TrainingRun[Kw, O]
-    ) -> Iterable[Score]:
-        """Evaluate the returned model (best restored by default).
-
-        Explicitly choose held-out data and aggregation. Training records may
-        describe earlier weights and must not silently stand in for final test
-        evaluation. No grad/mode assumptions are imposed on arbitrary workflows.
+    def specs(self) -> list[RunSpec]:
         """
-        ...
-
-    def artifacts(self, context: RunContext, run: TrainingRun[Kw, O]) -> None:
-        """Optional per-run figures/tables via Plotter or Tabulator."""
-
-    def encode_observation(self, observation: O) -> Any:
-        """Override for tensors/dataclasses; default observations must be JSON.
-
-        Encoding must retain enough information for decode_observation. Scalar
-        records use their own lossless metadata/value representation.
+        Method/seed run configurations.
         """
 
-        return observation
-
-    def decode_observation(self, payload: Any) -> O:
-        """Inverse of encode_observation for offline analysis."""
-
-        return payload
-
-    def _manifest(self, resume: bool) -> None:
-        path = self.output / "experiment.json"
-        expected = {
-            "schema": 1,
-            "metadata": self.metadata,
-            "runs": {r.key: r.payload() for r in self.runs},
-        }
-
-        if path.exists():
-            if not resume:
-                raise FileExistsError("Experiment exists; use resume=True")
-
-            saved = read_json(path)
-            if saved.get("schema") != 1 or saved["metadata"] != self.metadata:
-                raise ValueError("Experiment metadata differs")
-
-            for key, spec in saved["runs"].items():
-                if expected["runs"].get(key) != spec:
-                    raise ValueError(
-                        "Resume must retain all existing runs unchanged"
-                    )
-        elif any(p.name != ".experiment.lock" for p in self.output.iterdir()):
-            raise FileExistsError(
-                "A new experiment requires an empty directory"
+        return [
+            RunSpec(
+                method=method,
+                seed=seed,
+                config=deepcopy(config),
+                train_kwargs=dict(self.train_kwargs),
             )
-
-        write_json(path, expected)
+            for method, config in self.model_configs.items()
+            for seed in self.seeds
+        ]
 
     def run(
         self,
@@ -227,261 +165,234 @@ class Experiment[Kw: ObjectiveKwargs, O](ABC):
         resume: bool = False,
         continue_on_error: bool = False,
         analyze: bool = True,
+        progress: bool = True,
+        console: bool = True,
     ) -> dict[str, Any]:
-        """Execute runs; optionally export strict complete-run summaries.
+        """
+        Iterate over the run config grid and perform training/evaluation.
 
-        Extending the run list is allowed on resume, but changing an existing
-        run is not. Failed runs do not enter summary statistics. With
-        continue_on_error=True the returned status lists failures and automatic
-        analysis explicitly allows a partial experiment.
+        A ``RunStore.session`` facilitates safe, consistent interaction with
+        experiment directories (e.g., with write locks, erroring if the
+        directory exists but ``resume=False``, etc).
+
+        Note that runs can fail, but directories holding any partial status
+        will be retained. By default, a failed run will kill the session, but
+        ``continue_on_error=True`` will attempt to continue to the next run
+        upon failure. Reports will also handle partial results, aggregating
+        details only using successfully completed runs.
+
+        Note: when resuming, all config combinations are iterated over as if
+        starting from scratch, with completed runs being skipped. This means we
+        don't pick up at some paused "cursor" location where a previous run
+        left off and only continue forward, but ``resume=True`` will retry
+        previously failed configurations.
         """
 
-        with exclusive_directory(self.output):
-            self._manifest(resume)
-            failures = {}
-            completed = []
+        specs = self.specs
+        completed, failures = [], {}
 
-            for spec in self.runs:
-                folder = self.output / "runs" / spec.key
-                status_path = folder / "status.json"
-                status = read_json(status_path) if status_path.exists() else {}
-                if status.get("state") == "complete":
-                    self._result(
-                        spec
-                    )  # verify required artifacts before skipping
-                    completed.append(spec.key)
+        with (
+            self.runstore.session(specs, resume=resume),
+            tqdm(
+                total=len(specs),
+                desc="Experiment",
+                unit="run",
+                disable=not progress,
+            ) as bar,
+        ):
+            for spec in specs:
+                run_key = self.runstore.run_key(spec)
+                bar.set_postfix(method=spec.method, seed=spec.seed)
+
+                # skip the run config if it's already been completed
+                if self.runstore.result(spec) is not None:
+                    completed.append(run_key)
+                    bar.update(1)
                     continue
 
-                previous = folder / status["attempt"] if status else None
-                attempt = f"attempt-{time.time_ns()}-{uuid4().hex[:8]}"
-                context = RunContext(spec, folder / attempt, previous)
-                context.directory.mkdir(parents=True)
-                write_json(context.directory / "config.json", spec.payload())
-                write_json(status_path, dict(state="running", attempt=attempt))
-
                 try:
-                    seed_all_backends(spec.seed)
-                    self._execute(context)
-                except (Exception, KeyboardInterrupt) as error:
-                    write_json(
-                        status_path,
-                        {
-                            "state": "interrupted"
-                            if isinstance(error, KeyboardInterrupt)
-                            else "failed",
-                            "attempt": attempt,
-                            "error": f"{type(error).__name__}: {error}",
-                        },
-                    )
-                    failures[spec.key] = str(error)
-                    if (
-                        isinstance(error, KeyboardInterrupt)
-                        or not continue_on_error
-                    ):
+                    with self.runstore.attempt(spec) as directory:
+                        self._execute(
+                            spec,
+                            directory,
+                            progress=progress,
+                            console=console,
+                        )
+                except Exception as error:
+                    failures[run_key] = str(error)
+
+                    if console:
+                        err_str = f"{spec.method} [{spec.seed}]: {error}"
+                        tqdm.write(err_str)
+
+                    if not continue_on_error:
                         raise
                 else:
-                    write_json(
-                        status_path, dict(state="complete", attempt=attempt)
-                    )
-                    completed.append(spec.key)
+                    completed.append(run_key)
 
-            result = {"completed": completed, "failures": failures}
-            if analyze and completed:
-                result["summary"] = self.analyze(allow_partial=bool(failures))
+                bar.update(1)
 
-            return result
-
-    def _execute(self, context: RunContext) -> None:
-        run = self.build(context)
-        trainer = run.trainer
-
-        if trainer in self._trainers:
-            raise ValueError(
-                "Each independent run must construct a fresh Trainer"
+        result = {"completed": completed, "failures": failures}
+        if analyze and completed:
+            result["summary"] = self.analyze(
+                allow_partial=bool(failures),
+                regenerate_runs=False,
             )
 
-        self._trainers.add(trainer)
+        return result
+
+    def _execute(
+        self,
+        spec: RunSpec,
+        directory: Path,
+        *,
+        progress: bool,
+        console: bool,
+    ) -> None:
+        """
+        Build components, assemble the managed context and execute the run.
+
+        Experiment training options override the builder's Run attributes.
+        Reporting settings come from Experiment; attempt paths, labels and
+        resolved metadata are supplied during construction. No user-created
+        Trainer or Reporter is reconfigured.
+        """
+
+        # seed before building components to control any initialization
+        seed_all_backends(spec.seed)
+
+        run = replace(self.build(deepcopy(spec)), **(spec.train_kwargs or {}))
+
+        # JSON records contain session settings, not live loaders or writers.
+        options = {
+            "max_epochs": run.max_epochs,
+            "stop_after_epochs": run.stop_after_epochs,
+            "summarize_every": run.summarize_every,
+            "chkpt_every": run.chkpt_every,
+            "session_name": "train",
+            "restore_best": run.restore_best,
+        }
+
+        reporting: ReporterKwargs = {
+            "trace_graph": run.trace_graph,
+            **self.reporter_kwargs,
+            "tblog_dir": directory / "tensorboard",
+            "run_label": f"{spec.method} / seed {spec.seed}",
+            "progress_position": 1,
+            "progress": (
+                progress and self.reporter_kwargs.get("progress", True)
+            ),
+            "console": console and self.reporter_kwargs.get("console", True),
+            "metadata": {
+                **(self.reporter_kwargs.get("metadata") or {}),
+                **asdict(spec),
+                "train_kwargs": options,
+            },
+        }
+
+        reporter = self.reporter_type(**reporting)
+        trainer = Trainer(
+            estimator=run.estimator,
+            optimizer=run.optimizer,
+            loss=run.loss,
+            val_loss=run.val_loss,
+            measure=run.measure,
+            reporter=reporter,
+            device=run.device if run.device is not None else self.device,
+            chkpt_dir=directory / "checkpoints",
+            tblog_dir=directory / "tensorboard",
+            trace_graph=reporting.get("trace_graph", False),
+        )
+
+        # store training config snapshot
         write_json(
-            context.directory / "training.json",
+            directory / "training.json",
             {
-                "options": asdict(run.options),
+                "options": options,
                 "device": trainer.device,
-                "estimator": f"{type(trainer.estimator).__module__}.{type(trainer.estimator).__qualname__}",
-                "loss": f"{type(trainer.loss).__module__}.{type(trainer.loss).__qualname__}",
-                "optimizer": f"{type(trainer.optimizer).__module__}.{type(trainer.optimizer).__qualname__}",
+                "estimator": type(trainer.estimator).__name__,
+                "loss": type(trainer.loss).__name__,
+                "optimizer": type(trainer.optimizer).__name__,
+                "summary_writer": (
+                    type(run.summary_writer).__name__
+                    if run.summary_writer is not None
+                    else None
+                ),
             },
         )
 
-        trainer.chkpt_dir = context.directory / "checkpoints"
-        trainer.tblog_dir = context.directory / "tensorboard"
-        if run.reporter is not None:
-            if run.reporter.trainer is not trainer:
-                raise ValueError("Run reporter belongs to a different Trainer")
-            run.reporter.tblog_dir = trainer.tblog_dir
-
+        # run core train loop
         trainer.train(
             run.train_loader,
             run.val_loader,
             run.aux_loaders,
-            session_name="train",
-            reporter=run.reporter,
-            **asdict(run.options),
+            summary_writer=run.summary_writer,
+            **options,
         )
 
-        # save the returned objective state before workflow eval can alter it
-        trainer.save_state(context.directory / "state.pt")
-        scores = list(self.evaluate(context, run))
-        keys = [(s.scope, s.metric) for s in scores]
-        if not scores or len(set(keys)) != len(keys):
-            raise ValueError(
-                "Evaluation requires unique, nonempty scope/metric scores"
+        # checkpoint trainer state
+        trainer.save_state(directory / "state.pt")
+
+        scores = self.evaluate(trainer, run)
+
+        # save records and scores for the run attempt
+        self.runstore.save(directory, trainer.record_index, scores)
+
+        self.analysis.write_run(trainer.record_index, directory)
+
+        if console and len(trainer.record_index.select(session="final")):
+            text = Tabulator(trainer.record_index).text("final")
+            if text:
+                tqdm.write(f"{reporter.run_label} — returned model\n{text}")
+
+    def evaluate(self, trainer: Trainer[Any, D, O], run: Run[D, O]) -> Scores:
+        """
+        Record final losses and measurements for the returned model.
+        """
+
+        loaders = run.evaluation_loaders
+        if loaders is None:
+            loaders = {"train": run.train_loader}
+            if run.val_loader is not None:
+                loaders["val"] = run.val_loader
+            loaders.update(
+                (f"aux{index}", loader)
+                for index, loader in enumerate(run.aux_loaders or [])
             )
 
-        write_records(
-            context.directory / "records.json",
-            trainer.record_index,
-            self.encode_observation,
-        )
-        self.artifacts(context, run)
-        write_json(
-            context.directory / "result.json",
-            {
-                "schema": 1,
-                "spec": context.spec.payload(),
-                "scores": [asdict(s) for s in scores],
-            },
-        )
+        session, epoch = trainer._session_name, trainer._epoch
+        trainer._session_name, trainer._epoch = "final", 0
+        try:
+            for name, loader in loaders.items():
+                trainer._eval_epoch(loader, name)
+        finally:
+            trainer._session_name, trainer._epoch = session, epoch
 
-    def _result(self, spec: RunSpec) -> tuple[Path, dict[str, Any]] | None:
-        folder = self.output / "runs" / spec.key
-        status_path = folder / "status.json"
-        if not status_path.exists():
-            return None
+        records = trainer.record_index.select(session="final")
+        return self.analysis.scores(records)
 
-        status = read_json(status_path)
-        if status["state"] != "complete":
-            return None
-
-        directory = folder / status["attempt"]
-        for name in ("result.json", "records.json", "state.pt"):
-            if not (directory / name).is_file():
-                raise FileNotFoundError(
-                    f"Incomplete committed run: {directory / name}"
-                )
-
-        result = read_json(directory / "result.json")
-        if result.get("schema") != 1 or result["spec"] != spec.payload():
-            raise ValueError(f"Run configuration differs: {spec.key}")
-
-        return directory, result
-
-    def records(self, spec: RunSpec) -> RecordIndex[Record[O] | ScalarRecord]:
-        result = self._result(spec)
-
-        if result is None:
-            raise ValueError("Run is not complete")
-
-        return read_records(
-            result[0] / "records.json", self.decode_observation
+    def records(self, method: str, seed: int) -> RecordIndex:
+        return self.runstore.records(
+            self.runstore.spec(method, seed),
+            channels=self.channels,
         )
 
     def analyze(
         self,
         *,
-        allow_partial: bool = False,
         methods: Sequence[str] | None = None,
-        confidence: float = 0.95,
-        resamples: int = 2000,
-        random_seed: int = 0,
-        publication: Mapping[str, Any] | None = None,
-        plots: bool = True,
+        **kwargs: Unpack[AnalysisKwargs],
     ) -> dict[str, Any]:
         """
-        Rebuild JSON/CSV/TeX and optional figures without training/loading
-        weights.
-
-        All requested runs and consistent score coverage are required by
-        default. Partial summaries name missing runs and retain each cell's
-        actual seeds. Publication kwargs go to
-        utils.tables.write_publication_table.
+        Regenerate selected outputs from saved results, without inference.
         """
 
-        manifest = read_json(self.output / "experiment.json")
-        if (
-            manifest.get("schema") != 1
-            or manifest["metadata"] != self.metadata
-        ):
-            raise ValueError("Experiment metadata differs")
+        self.runstore.verify(self.specs)
 
-        for spec in self.runs:
-            if manifest["runs"].get(spec.key) != spec.payload():
-                raise ValueError(
-                    f"Run is not registered with this config: {spec.key}"
-                )
-
-        available = {r.method for r in self.runs}
-        selected = available if methods is None else set(methods)
-
-        if not selected or selected - available:
-            raise ValueError("Select known, nonempty methods")
-
-        observations, missing = [], []
-        coverage = {}
-        for spec in self.runs:
-            if spec.method not in selected:
-                continue
-
-            result = self._result(spec)
-            if result is None:
-                missing.append(spec.key)
-                continue
-
-            scores = [Score(**s) for s in result[1]["scores"]]
-            keys = {(s.scope, s.metric) for s in scores}
-
-            if len(keys) != len(scores) or not keys:
-                raise ValueError(f"Invalid scores: {spec.key}")
-
-            if spec.method in coverage and keys != coverage[spec.method]:
-                raise ValueError(
-                    f"Inconsistent score coverage for {spec.method}"
-                )
-
-            coverage[spec.method] = keys
-            observations.extend(
-                dict(variant=spec.method, seed=spec.seed, **asdict(score))
-                for score in scores
-            )
-
-        if missing and not allow_partial:
-            raise ValueError(
-                f"Incomplete runs: {missing}; resume or allow_partial=True"
-            )
-        if not observations:
-            raise ValueError("No completed observations")
-
-        summary = summarize(
-            observations,
-            confidence=confidence,
-            resamples=resamples,
-            random_seed=random_seed,
+        return self.analysis.analyze(
+            self.runstore,
+            methods=list(self.model_configs) if methods is None else methods,
+            seeds=self.seeds,
+            channels=self.channels,
+            **kwargs,
         )
-        summary.update(metadata=self.metadata, missing_runs=missing)
-        output = self.output / "analysis"
-        write_summary(summary, output)
-
-        if publication is not None:
-            write_publication_table(summary, output, **dict(publication))
-
-        if plots:
-            self.plot_summary(summary, output)
-        return summary
-
-    def plot_summary(self, summary: Mapping[str, Any], output: Path) -> None:
-        """
-        Plot summary override for domain-specific figures.
-
-        The default behavior compares means and confidence intervals.
-        """
-
-        plot_run_summary(summary, output / "performance.pdf")

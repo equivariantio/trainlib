@@ -734,6 +734,7 @@ class Trainer[I, D: ObjectiveData, O]:
         chkpt_buffer = BytesIO()
         torch.save(checkpoint, chkpt_buffer)
         write_bytes(chkpt_path, chkpt_buffer.getvalue())
+
         return chkpt_path
 
     def load_state(
