@@ -6,22 +6,12 @@ import json
 import hashlib
 from math import isfinite
 from uuid import uuid4
-from typing import Any
+from typing import Any, TypedDict, NotRequired
 from pathlib import Path
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
 from collections.abc import Mapping, Iterable, Generator
 
-from torch.utils.tensorboard import SummaryWriter
-
-from trainlib.loss import Loss
 from trainlib.record import RecordIndex, RecordChannel
-from trainlib.measure import Measure
-from trainlib.reporter import Reporter
-from trainlib.estimator import Estimator
-from trainlib.objective import ObjectiveData
-from trainlib.optimizer import Optimizer
-from trainlib.dataloader import DataLoader
 from trainlib.utils.artifacts import (
     read_json,
     write_json,
@@ -32,57 +22,50 @@ from trainlib.utils.artifacts import (
 
 type Scores = Mapping[str, Mapping[str, float]]
 
-@dataclass
-class RunSpec:
+
+class Component(TypedDict):
     """
-    Specification for a run to be recorded on disk.
+    Registered constructor name and its JSON-compatible keyword arguments.
     """
 
+    name: str
+    kwargs: NotRequired[dict[str, Any]]
+
+
+class Run(TypedDict, total=False):
+    """
+    Configuration for constructing a Trainer and calling its train method.
+
+    Component descriptions and settings can be supplied partially. Common
+    fields are merged before construction; the completed configuration is
+    also the standalone CLI input. Dataset splits provide training,
+    validation and additional named evaluation loaders.
+    """
+
+    name: str
     method: str
     seed: int
-    config: dict[str, Any] | None = None
-    train_kwargs: dict[str, Any] | None = None
-
-@dataclass(kw_only=True)
-class Run[D: ObjectiveData, O]:
-    """
-    Builder output for constructing a Trainer and calling its train method.
-
-    Components and loaders are retained by reference. The runner owns Trainer
-    construction, execution and reporting. Optional evaluation loaders specify
-    named datasets for the experiment's final evaluation; otherwise it uses
-    the training, validation and auxiliary loaders.
-    """
-
-    # required args of Trainer(...)
-    estimator: Estimator[D]
-    optimizer: Optimizer[D]
-    loss: Loss[D]
-
-    # required args of Trainer.train(...)
-    train_loader: DataLoader[Any, D]
-
-    # optional args of the Trainer(...)
-    val_loss: Loss[D] | None = None
-    measure: Measure[D, O] | None = None
-    reporter: Reporter[D, O] | None = None
-    device: str | None = None
-    chkpt_dir: str | Path = "chkpt/"
-    tblog_dir: str | Path = "tblog/"
-    trace_graph: bool = False
-
-    # optional args of Trainer.train(...)
-    val_loader: DataLoader[Any, D] | None = None
-    aux_loaders: list[DataLoader[Any, D]] | None = None
-    max_epochs: int = 10
-    stop_after_epochs: int = 5
-    summarize_every: int = 1
-    chkpt_every: int = 1
-    session_name: str | None = None
-    summary_writer: SummaryWriter | None = None
-    restore_best: bool = True
-
-    evaluation_loaders: Mapping[str, DataLoader[Any, D]] | None = None
+    estimator: Component
+    optimizer: Component
+    loss: Component
+    val_loss: Component | None
+    measure: Component | None
+    reporter: Component
+    dataset: Component
+    dataloader: Component
+    dataset_split_fracs: dict[str, float]
+    dataset_split_kwargs: dict[str, Any]
+    auxiliary_splits: list[str]
+    device: str | None
+    chkpt_dir: str
+    tblog_dir: str
+    trace_graph: bool
+    max_epochs: int
+    stop_after_epochs: int
+    summarize_every: int
+    chkpt_every: int
+    session_name: str
+    restore_best: bool
 
 
 class RunStore:
@@ -95,11 +78,11 @@ class RunStore:
 
     Operational details:
 
-    - Attempted runs are treated as immutable. Once a particular run
-      (method+seed) is attempted in an experiment, at least through this
-      writer API, we disallow any updates to it.
+    - Attempted runs are treated as immutable. Once a named run is attempted in
+      an experiment, at least through this writer API, we disallow any updates
+      to it.
     - Existing experiments can be extended, however: resumed experiments can
-      add new methods or seeds when appropriate ``resume`` flags are set.
+      add named runs when appropriate ``resume`` flags are set.
 
     Across this class, methods are broadly scoped to either a "session" or a
     "run attempt." Sessions refer to a collection of related runs (commonly
@@ -132,20 +115,20 @@ class RunStore:
         Get experiment manifest.
 
         Manifests principally include metadata (provided directly to instances
-        of this class) and a collection of run specs, which details methods and
-        seeds that've been evaluated.
+        of this class) and a collection of named run configurations that've
+        been registered.
         """
 
         saved = read_json(self.output / "experiment.json")
 
-        if saved.get("schema") != 2:
+        if saved.get("schema") != 3:
             raise ValueError("Experiment format differs")
         if saved["metadata"] != self.metadata:
             raise ValueError("Experiment metadata differs")
 
         return saved
 
-    def spec(self, method: str, seed: int) -> RunSpec:
+    def spec(self, name: str) -> Run:
         """
         Get the spec for a recorded run.
 
@@ -155,28 +138,23 @@ class RunStore:
         .. code-block:: text
 
             "runs": {
-              "14eddc17e6d6dc9d-seed-1": {
-                "method": "mlp",
+              "14eddc17e6d6dc9d": {
+                "name": "mlp-small-1",
                 "seed": 1,
-                "config": {
-                  "widths": [
-                    8
-                  ],
-                  "epochs": 40
-                }
+                "estimator": {"name": "mlp", "kwargs": {}},
+                "max_epochs": 40,
+                ...
               },
               ...
             }
 
         This method returns the single corresponding object for the provided
-        method and seed.
+        name.
         """
 
-        spec_base = RunSpec(method=method, seed=seed)
-        spec = self.manifest["runs"][self.run_key(spec_base)]
-        return RunSpec(**spec)
+        return self.manifest["runs"][self.run_key({"name": name})]
 
-    def run_directory(self, spec: RunSpec) -> Path:
+    def run_directory(self, spec: Run) -> Path:
         """
         Get the path where the provided spec will store artifacts.
 
@@ -193,7 +171,7 @@ class RunStore:
             │   ├── config.json
             │   ├── result.json
             │   ├── records.json
-            │   ├── training.json
+            │   ├── runtime.json
             │   │
             │   ├── state.pt
             │   │
@@ -212,7 +190,7 @@ class RunStore:
         run_dir = self.output / "runs" / run_key
         return run_dir
 
-    def status(self, spec: RunSpec) -> tuple[str, str] | None:
+    def status(self, spec: Run) -> tuple[str, str] | None:
         """
         Read the status data for the provided run spec.
 
@@ -246,7 +224,7 @@ class RunStore:
         status_data = read_json(status_file)
         return status_data["state"], status_data["attempt"]
 
-    def attempt_directory(self, spec: RunSpec) -> Path | None:
+    def attempt_directory(self, spec: Run) -> Path | None:
         """
         Get the path to the completed attempt for the provided run spec.
 
@@ -274,7 +252,7 @@ class RunStore:
 
         return attempt_dir
 
-    def check(self, attempt_dir: Path, spec: RunSpec) -> None:
+    def check(self, attempt_dir: Path, spec: Run) -> None:
         """
         Check consistency of artifacts in an attempt with the provided spec.
 
@@ -296,13 +274,13 @@ class RunStore:
 
         spec_data = self._spec_data(spec)
         spec_valid = result["spec"] == spec_data
-        scheme_valid = result.get("schema") == 2
+        scheme_valid = result.get("schema") == 3
         config_valid = config == spec_data
 
         if not (spec_valid and scheme_valid and config_valid):
             raise ValueError("Run configuration invalid")
 
-    def verify(self, specs: Iterable[RunSpec]) -> None:
+    def verify(self, specs: Iterable[Run]) -> None:
         """
         Check provided run specs against the stored manifest.
 
@@ -325,7 +303,7 @@ class RunStore:
     @contextmanager
     def session(
         self,
-        specs: list[RunSpec],
+        specs: list[Run],
         *,
         resume: bool = False,
     ) -> Generator[None, None, None]:
@@ -340,9 +318,9 @@ class RunStore:
 
         runs = {self.run_key(s): self._spec_data(s) for s in specs}
         if not runs or len(runs) != len(specs):
-            raise ValueError("Provide unique method/seed runs")
+            raise ValueError("Provide uniquely named runs")
 
-        expected = {"schema": 2, "metadata": self.metadata, "runs": runs}
+        expected = {"schema": 3, "metadata": self.metadata, "runs": runs}
         with exclusive_directory(self.output):
             exp_path = self.output / "experiment.json"
             output_files = self.output.iterdir()
@@ -365,7 +343,7 @@ class RunStore:
             yield
 
     @contextmanager
-    def attempt(self, spec: RunSpec) -> Generator[Path, None, None]:
+    def attempt(self, spec: Run) -> Generator[Path, None, None]:
         """
         Record attempt status and commit after required outputs exist.
         """
@@ -409,7 +387,7 @@ class RunStore:
 
     def records(
         self,
-        spec: RunSpec,
+        spec: Run,
         channels: Iterable[RecordChannel[Any, Any]],
     ) -> RecordIndex:
         """
@@ -431,7 +409,7 @@ class RunStore:
 
         return read_records(attempt_dir / "records.json", channels)
 
-    def result(self, spec: RunSpec) -> Scores | None:
+    def result(self, spec: Run) -> Scores | None:
         """
         Read and sanitize results (scores) from a completed run spec.
         """
@@ -460,7 +438,7 @@ class RunStore:
         write_json(
             attempt_dir / "result.json",
             {
-                "schema": 2,
+                "schema": 3,
                 "spec": config,
                 "scores": scores,
             },
@@ -495,23 +473,21 @@ class RunStore:
         return result
 
     @staticmethod
-    def _spec_data(spec: RunSpec) -> dict[str, Any]:
+    def _spec_data(spec: Run) -> dict[str, Any]:
         """
         Normalize a run spec to its representation as a JSON artifact.
         """
 
-        return json.loads(json.dumps(asdict(spec), allow_nan=False))
+        return json.loads(json.dumps(spec, allow_nan=False))
 
     @staticmethod
-    def run_key(spec: RunSpec) -> str:
+    def run_key(spec: Run) -> str:
         """
-        Stable directory key for a run's method and seed.
+        Stable directory key for a run's name.
         """
 
-        if not spec.method:
-            raise ValueError("Method name must be non-empty")
-        if not (0 <= spec.seed < 2**32):
-            raise ValueError("Seed must be in [0, 2**32)")
+        name = spec.get("name")
+        if not isinstance(name, str) or not name:
+            raise ValueError("Run name must be non-empty")
 
-        digest = hashlib.sha256(spec.method.encode()).hexdigest()[:16]
-        return f"{digest}-seed-{spec.seed}"
+        return hashlib.sha256(name.encode()).hexdigest()[:16]

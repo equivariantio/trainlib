@@ -1,26 +1,31 @@
 from typing import Any
-from collections.abc import Callable
+from collections.abc import Mapping, Callable
 
 import numpy as np
 import torch
 import matplotlib.pyplot as plt
 from torch import Tensor
 
-from trainlib.record import Record, RecordIndex, ScalarRecord, RecordProcessor
+from trainlib.record import (
+    RecordIndex,
+    RecordProcessor,
+)
 from trainlib.trainer import Trainer
-from trainlib.objective import ObjectiveKwargs
+from trainlib.objective import ObjectiveData
 from trainlib.dataloader import DataLoader
 from trainlib.utils.type import AxesArray, SubplotsKwargs
+from trainlib.utils.session import ensure_same_device
 
 type SubplotFn = Callable[[plt.Axes, int, Tensor, Tensor], None]
 type ContextFn = Callable[[plt.Axes, str], None]
 
 
-class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
+class Plotter[D: ObjectiveData, O](RecordProcessor):
     """
     Workflow subclasses specialize O and interpret ``records`` for plots.
     History plots can take a RecordIndex alone, including saved run records.
-    Prediction plots additionally require a Trainer, loaders, and kw_to_actual.
+    Prediction plots accept saved prediction_data or a Trainer, loaders and
+    kw_to_actual. Channels supply history metrics for both live/offline use.
 
     TODOs:
 
@@ -37,24 +42,27 @@ class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
 
     def __init__(
         self,
-        trainer: Trainer[Any, Kw, O] | None = None,
-        dataloaders: list[DataLoader[Any, Kw]] | None = None,
-        kw_to_actual: Callable[[Kw], Tensor] | None = None,
+        trainer: Trainer[Any, D, O] | None = None,
+        dataloaders: list[DataLoader[Any, D]] | None = None,
+        kw_to_actual: Callable[[D], Tensor] | None = None,
         dataloader_labels: list[str] | None = None,
         *,
-        record_index: RecordIndex[Record[O] | ScalarRecord] | None = None,
+        record_index: RecordIndex | None = None,
+        prediction_data: Mapping[str, tuple[Any, Any]] | None = None,
     ) -> None:
         if record_index is None:
             if trainer is None:
                 raise ValueError("Provide a record_index or Trainer")
             record_index = trainer.record_index
         elif trainer is not None and record_index is not trainer.record_index:
-            raise ValueError("Use a separate Plotter for a different record index")
+            raise ValueError(
+                "Use a separate Plotter for a different record index"
+            )
         super().__init__(record_index)
         self.trainer = trainer
         self.dataloaders = dataloaders or []
-        self.dataloader_labels = (
-            dataloader_labels or list(map(str, range(1, len(self.dataloaders)+1)))
+        self.dataloader_labels = dataloader_labels or list(
+            map(str, range(1, len(self.dataloaders) + 1))
         )
         if len(self.dataloader_labels) != len(self.dataloaders):
             raise ValueError("Provide one label per dataloader")
@@ -63,6 +71,33 @@ class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
         self._outputs: list[list[Tensor]] | None = None
 
         self._data_tuples = None
+        if prediction_data is not None:
+            if trainer is not None or self.dataloaders:
+                raise ValueError(
+                    "Use saved predictions or live inference, not both"
+                )
+            if not prediction_data:
+                raise ValueError("Provide nonempty saved prediction groups")
+            self._data_tuples = []
+            for label, (actual, predicted) in prediction_data.items():
+                actual = torch.as_tensor(actual).detach().cpu()
+                predicted = torch.as_tensor(predicted).detach().cpu()
+                if (
+                    actual.shape != predicted.shape
+                    or actual.ndim == 0
+                    or not len(actual)
+                ):
+                    raise ValueError(
+                        "Saved targets/predictions must have matching "
+                        "nonempty batch shapes"
+                    )
+                self._data_tuples.append(
+                    (
+                        actual.reshape(len(actual), -1),
+                        predicted.reshape(len(predicted), -1),
+                        label,
+                    )
+                )
 
     @property
     def data_tuples(self) -> list[tuple[Tensor, Tensor, str]]:
@@ -70,40 +105,47 @@ class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
         Produce data items; to be cached. Zip later with axes
         """
 
-        if self.trainer is None or self.kw_to_actual is None or not self.dataloaders:
-            raise ValueError("Prediction plots require a Trainer, loaders and kw_to_actual")
-
-        self.trainer.estimator.eval()
-
         if self._data_tuples is not None:
             return self._data_tuples
 
+        if (
+            self.trainer is None
+            or self.kw_to_actual is None
+            or not self.dataloaders
+        ):
+            raise ValueError(
+                "Prediction plots require saved predictions or a "
+                "Trainer, loaders and kw_to_actual"
+            )
+
+        estimator = self.trainer.estimator
+        modes = [(module, module.training) for module in estimator.modules()]
         data_tuples = []
-        for i, loader in enumerate(self.dataloaders):
-            label = self.dataloader_labels[i]
-
-            actual = [
-                self.kw_to_actual(batch_kwargs).detach().cpu()
-                for batch_kwargs in loader
-            ]
-            actual = torch.cat([ai.reshape(*([*ai.shape]+[1])[:2]) for ai in actual])
-
-            output = [
-                self.trainer.estimator(**batch_kwargs)[0].detach().cpu()
-                for batch_kwargs in loader
-            ]
-            output = torch.cat([oi.reshape(*([*oi.shape]+[1])[:2]) for oi in output])
-
-            data_tuples.append((actual, output, label))
-
+        try:
+            estimator.eval()
+            with torch.no_grad():
+                for loader, label in zip(
+                    self.dataloaders, self.dataloader_labels, strict=True
+                ):
+                    actual, output = [], []
+                    for batch in loader:
+                        batch = ensure_same_device(batch, self.trainer.device)
+                        target = self.kw_to_actual(batch).detach().cpu()
+                        prediction = estimator(batch)[0].detach().cpu()
+                        actual.append(target.reshape(len(target), -1))
+                        output.append(prediction.reshape(len(prediction), -1))
+                    if not actual:
+                        raise ValueError(f"Cannot plot empty loader: {label}")
+                    data_tuples.append(
+                        (torch.cat(actual), torch.cat(output), label)
+                    )
+        finally:
+            for module, training in modes:
+                module.training = training
         self._data_tuples = data_tuples
-
         return self._data_tuples
 
-    def get_transposed_handles_labels(
-        self,
-        ax: plt.Axes
-    ) -> tuple[list, list]:
+    def get_transposed_handles_labels(self, ax: plt.Axes) -> tuple[list, list]:
         # transpose legend layout for more natural view
         handles, labels = ax.get_legend_handles_labels()
         handles = handles[::2] + handles[1::2]
@@ -112,14 +154,9 @@ class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
         return handles, labels
 
     def _lstsq_dim(
-        self,
-        dim_actual: Tensor,
-        dim_output: Tensor
+        self, dim_actual: Tensor, dim_output: Tensor
     ) -> tuple[Tensor, Tensor]:
-        A = torch.stack(
-            [dim_actual, torch.ones_like(dim_actual)],
-            dim=1
-        )
+        A = torch.stack([dim_actual, torch.ones_like(dim_actual)], dim=1)
         m, b = torch.linalg.lstsq(A, dim_output).solution
 
         return m, b
@@ -132,12 +169,11 @@ class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
         col_size: int | float = 4,
         figure_kwargs: SubplotsKwargs | None = None,
     ) -> SubplotsKwargs:
-        """
-        """
+        """ """
 
         default_figure_kwargs = {
             "sharex": True,
-            "figsize": (col_size*cols, row_size*rows),
+            "figsize": (col_size * cols, row_size * rows),
         }
         figure_kwargs = {
             **default_figure_kwargs,
@@ -150,8 +186,7 @@ class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
         self,
         subplot_kwargs: dict | None = None,
     ) -> dict:
-        """
-        """
+        """ """
 
         default_subplot_kwargs = {}
         subplot_kwargs = {
@@ -165,12 +200,9 @@ class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
         self,
         gof_kwargs: dict | None = None,
     ) -> dict:
-        """
-        """
+        """ """
 
-        default_gof_kwargs = {
-            "alpha": 0.5
-        }
+        default_gof_kwargs = {"alpha": 0.5}
         gof_kwargs = {
             **default_gof_kwargs,
             **(gof_kwargs or {}),
@@ -186,8 +218,7 @@ class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
         col_size: int | float = 4,
         figure_kwargs: SubplotsKwargs | None = None,
     ) -> tuple[plt.Figure, AxesArray]:
-        """
-        """
+        """ """
 
         figure_kwargs: SubplotsKwargs = self._prepare_figure_kwargs(
             rows,
@@ -234,10 +265,10 @@ class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
             subplot_kwargs:
             gof_kwargs:
         """
-        
+
         ndims = self.data_tuples[0][0].size(-1)
         fig, axes = self._create_subplots(
-            rows=len(self.dataloaders),
+            rows=len(self.data_tuples),
             cols=1 if (norm_samples or combine_dims) else ndims,
             row_size=row_size,
             col_size=col_size,
@@ -258,7 +289,8 @@ class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
                 add_plot_context = (
                     norm_samples  # dim=0 implicit b/c we break
                     or not combine_dims  # add to every subplot across grid
-                    or combine_dims and dim == ndims-1  # wait for last dim
+                    or combine_dims
+                    and dim == ndims - 1  # wait for last dim
                 )
 
                 # always exec plot logic if not combining, o/w exec just once
@@ -269,7 +301,9 @@ class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
                     if norm_samples or not combine_dims:
                         ax.legend()
                     else:
-                        handles, labels = self.get_transposed_handles_labels(ax)
+                        handles, labels = self.get_transposed_handles_labels(
+                            ax
+                        )
                         ax.legend(handles, labels, ncols=2)
 
                 # break dimension loop if collapsed by norm
@@ -312,7 +346,8 @@ class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
             dim_output = output[:, dim]
 
             ax.scatter(
-                dim_actual, dim_output,
+                dim_actual,
+                dim_output,
                 color=dim_color,
                 label=group_name,
                 **subplot_kwargs,
@@ -321,7 +356,8 @@ class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
             # plot goodness of fit line
             m, b = self._lstsq_dim(dim_actual, dim_output)
             ax.plot(
-                dim_actual, m * dim_actual + b,
+                dim_actual,
+                m * dim_actual + b,
                 color=dim_color,
                 label=f"GoF {group_name}",
                 **gof_kwargs,
@@ -330,20 +366,20 @@ class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
         def context_fn(ax: plt.Axes, loader_label: str) -> None:
             # plot perfect prediction reference line, y=x
             ax.plot(
-                [0, 1], [0, 1],
+                [0, 1],
+                [0, 1],
                 transform=ax.transAxes,
                 c="black",
                 alpha=0.2,
             )
 
-            ax.set_title(
-                f"[{loader_label}] True labels vs Predictions"
-            )
+            ax.set_title(f"[{loader_label}] True labels vs Predictions")
             ax.set_xlabel("actual")
             ax.set_ylabel("output")
 
         return self._plot_base(
-            subplot_fn, context_fn,
+            subplot_fn,
+            context_fn,
             row_size=row_size,
             col_size=col_size,
             norm_samples=norm_samples,
@@ -383,11 +419,12 @@ class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
             X, Y = dim_actual, residuals
 
             if order_residuals:
-                X = range(1, residuals.size(0)+1)
+                X = range(1, residuals.size(0) + 1)
                 Y = residuals[residuals.argsort()]
 
             ax.scatter(
-                X, Y,
+                X,
+                Y,
                 color=dim_color,
                 label=group_name,
                 **subplot_kwargs,
@@ -397,7 +434,8 @@ class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
             if not order_residuals:
                 m, b = self._lstsq_dim(dim_actual, residuals)
                 ax.plot(
-                    dim_actual, m * dim_actual + b,
+                    dim_actual,
+                    m * dim_actual + b,
                     color=dim_color,
                     label=f"GoF {group_name}",
                     **gof_kwargs,
@@ -412,14 +450,15 @@ class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
             ax.set_ylabel("residual")
 
         return self._plot_base(
-            subplot_fn, context_fn,
+            subplot_fn,
+            context_fn,
             row_size=row_size,
             col_size=col_size,
             norm_samples=norm_samples,
             combine_dims=combine_dims,
             figure_kwargs=figure_kwargs,
         )
- 
+
     def plot_actual_output_residual_dist(
         self,
         row_size: int | float = 2,
@@ -457,7 +496,7 @@ class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
                 alpha=0.3,
                 color=dim_color,
                 label=group_name,
-                **subplot_kwargs
+                **subplot_kwargs,
             )
 
             mu = residuals.abs().mean().item()
@@ -469,7 +508,8 @@ class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
             ax.set_ylabel("residual (density)")
 
         return self._plot_base(
-            subplot_fn, context_fn,
+            subplot_fn,
+            context_fn,
             row_size=row_size,
             col_size=col_size,
             norm_samples=norm_samples,
@@ -487,10 +527,14 @@ class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
         transpose_layout: bool = False,
         figure_kwargs: SubplotsKwargs | None = None,
     ) -> tuple[plt.Figure, AxesArray]:
-        groups = self.scalar_groups(session_name)
+        groups = self.metric_groups(session_name)
         if not groups:
-            raise ValueError("No scalar records to plot")
-        metric_names = list(dict.fromkeys(name for metrics in groups.values() for name in metrics))
+            raise ValueError("No reportable channel metrics to plot")
+        metric_names = list(
+            dict.fromkeys(
+                name for metrics in groups.values() for name in metrics
+            )
+        )
         num_metrics = len(metric_names)
         # colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
 
@@ -518,9 +562,9 @@ class Plotter[Kw: ObjectiveKwargs, O](RecordProcessor[O]):
                 ax = axes_row[0 if combine_metrics else j]
 
                 metric_dict = group_metrics[metric_name]
-                metric_data = np.array([
-                    (k, v) for k, v in metric_dict.items()
-                ])
+                metric_data = np.array(
+                    [(k, v) for k, v in metric_dict.items()]
+                )
 
                 if combine_groups and combine_metrics:
                     label = f"{group_name}-{metric_name}"
