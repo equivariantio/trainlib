@@ -16,13 +16,12 @@ from torch import cuda, Tensor
 from torch.utils.tensorboard import SummaryWriter
 
 from trainlib.loss import Loss
-from trainlib.record import RecordIndex, RecordChannel
+from trainlib.record import RecordIndex
+from trainlib.channel import Channel
 from trainlib.measure import Measure, TorchMeasure
 from trainlib.channels import (
-    LOSS,
-    EPOCH_DURATION,
-    MeanStatistics,
-    TRAINING_CHANNELS,
+    LossChannel,
+    DurationChannel,
 )
 from trainlib.reporter import Reporter, ReportingSession
 from trainlib.estimator import Estimator
@@ -70,6 +69,8 @@ class Trainer[I, D: ObjectiveData, O]:
         chkpt_dir: str | Path = "chkpt/",
         tblog_dir: str | Path = "tblog/",
         trace_graph: bool = False,
+        *,
+        measure_channel: type[Channel[O, Any]] | None = None,
     ) -> None:
         """
         Parameters:
@@ -79,6 +80,8 @@ class Trainer[I, D: ObjectiveData, O]:
             val_loss: optional separate objective for model selection
             measure: optional estimator performance measurements to record
                 during train
+            measure_channel: channel for Measure observations; provide both
+                measure and measure_channel, or neither
             reporter: live reporting policy. Defaults to console, progress,
                 and TensorBoard reporting
             device: device on which to carry out training
@@ -86,6 +89,16 @@ class Trainer[I, D: ObjectiveData, O]:
             tblog_dir: TensorBoard directory for the default Reporter
             trace_graph: whether the default Reporter traces model output
         """
+
+        if (measure is None) != (measure_channel is None):
+            raise ValueError("Provide measure and measure_channel together")
+
+        self.measure_channel = measure_channel
+        self.record_index = RecordIndex(
+            channels=(LossChannel, DurationChannel)
+        )
+        if measure_channel is not None:
+            self.record_index.register(measure_channel)
 
         self.device: str
         if device is None:
@@ -134,15 +147,10 @@ class Trainer[I, D: ObjectiveData, O]:
         self.optimizer = optimizer.bind(self.estimator, loss=self.loss)
 
         self.trace_graph = trace_graph
-        self.record_index = RecordIndex(channels=TRAINING_CHANNELS)
-
         self.measure = measure
         if self.measure is not None:
             # connect up the trainer's estimator
             self.measure.bind(self.estimator)
-
-            # register the measure's channel so its records can be tracked
-            self.record_index.register(self.measure.channel)
 
             if isinstance(self.measure, TorchMeasure):
                 self.measure.to(self.device)
@@ -226,6 +234,7 @@ class Trainer[I, D: ObjectiveData, O]:
                 "Loss reporting needs a finite numerator"
                 " and positive finite denominator."
             )
+            
         return total, weight
 
     def _train_epoch(
@@ -348,7 +357,7 @@ class Trainer[I, D: ObjectiveData, O]:
                 )
                 loss_sums[term_idx] += total
                 loss_weights[term_idx] += weight
-                loss_items.append(MeanStatistics(total, weight))
+                loss_items.append((total, weight))
 
             if not loss_sums:
                 raise ValueError("Loss must yield at least one scalar")
@@ -371,7 +380,7 @@ class Trainer[I, D: ObjectiveData, O]:
 
             stage_count = len(loss_items)
             self.log_record(
-                LOSS,
+                LossChannel,
                 {
                     f"loss_{term_idx}": statistics
                     for term_idx, statistics in enumerate(loss_items)
@@ -382,9 +391,10 @@ class Trainer[I, D: ObjectiveData, O]:
 
             # log records for batch
             if self.measure is not None:
+                assert self.measure_channel is not None
                 observation = self.measure(batch_kwargs)
                 self.log_record(
-                    self.measure.channel,
+                    self.measure_channel,
                     observation,
                     group=label,
                     batch=batch_idx,
@@ -564,7 +574,9 @@ class Trainer[I, D: ObjectiveData, O]:
                 epoch_start_time = time.time()
                 self._train_epoch(train_loader, reporting=reporting)
                 epoch_end_time = time.time() - epoch_start_time
-                self.log_record(EPOCH_DURATION, epoch_end_time, group="train")
+                self.log_record(
+                    DurationChannel, epoch_end_time, group="train"
+                )
 
                 train_loss, val_loss, *_ = self._eval_loaders(
                     train_loader, val_loader, aux_loaders, reporting
@@ -621,9 +633,9 @@ class Trainer[I, D: ObjectiveData, O]:
             change.
         """
 
+        converged = False
         if not math.isfinite(self._conv_loss):
             raise ValueError("Convergence loss must be finite")
-        converged = False
 
         if self._conv_loss < self._best_conv_loss:
             self._stagnant_epochs = 0
@@ -639,9 +651,9 @@ class Trainer[I, D: ObjectiveData, O]:
 
         return converged
 
-    def log_record[V, A](
+    def log_record[V](
         self,
-        channel: RecordChannel[V, A],
+        channel: type[Channel[V, Any]],
         value: V,
         *,
         group: str,

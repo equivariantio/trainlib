@@ -1,16 +1,14 @@
 from abc import ABC, abstractmethod
-from typing import Any, Self
+from typing import Self
 from collections.abc import Mapping
 
 from torch import nn
 
-from trainlib.record import RecordChannel
 from trainlib.estimator import Estimator
 from trainlib.objective import ObjectiveData
 
-# Q: is Measure a RecordChannel? __call__ is sort of a reduce/report
 
-class Measure[D: ObjectiveData, R](ABC):
+class Measure[D: ObjectiveData, V](ABC):
     """
     Measure base built around an Estimator structure.
 
@@ -30,20 +28,12 @@ class Measure[D: ObjectiveData, R](ABC):
     reserved explicitly for ``Loss``. They nevertheless remain useful as the
     shell of all auxiliary measurement that takes place in the ``Trainer``.
 
-    The channel defines how recorded return values are reduced, reported and
-    serialized. Pass a shared RecordChannel handle for those behaviors; the
-    default channel retains raw values without prescribing an aggregation.
+    The return type ``V`` describes observations. Recording workflows supply
+    a compatible Channel separately; the Measure does not own that policy.
     """
 
-    def __init__(
-        self, *, channel: RecordChannel[R, Any] | None = None
-    ) -> None:
+    def __init__(self) -> None:
         self._estimator: Estimator[D] | None = None
-        self.channel = (
-            channel
-            if channel is not None
-            else RecordChannel[R, Any]("measure")
-        )
 
     @property
     def estimator(self) -> Estimator[D]:
@@ -68,14 +58,14 @@ class Measure[D: ObjectiveData, R](ABC):
         return self
 
     @abstractmethod
-    def __call__(self, data: D) -> R:
+    def __call__(self, data: D) -> V:
         """
         Compute the measure flow.
         """
         ...
 
 
-class TorchMeasure[D: ObjectiveData, R](Measure[D, R]):
+class TorchMeasure[D: ObjectiveData, V](Measure[D, V]):
     """
     Measure with state managed as an ``nn.Module``.
 
@@ -90,10 +80,8 @@ class TorchMeasure[D: ObjectiveData, R](Measure[D, R]):
     def __init__(
         self,
         module_map: Mapping[str, nn.Module],
-        *,
-        channel: RecordChannel[R, Any] | None = None,
     ) -> None:
-        super().__init__(channel=channel)
+        super().__init__()
         self.modules = nn.ModuleDict(module_map)
 
     @property

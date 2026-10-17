@@ -10,10 +10,11 @@ from collections.abc import Mapping, Callable, Iterable, Sequence
 from tqdm import tqdm
 
 from trainlib.run import Run, Scores, RunStore
-from trainlib.record import RecordIndex, RecordChannel
+from trainlib.record import RecordIndex
+from trainlib.channel import Channel
 from trainlib.trainer import Trainer
 from trainlib.analysis import AnalysisKwargs, ExperimentAnalysis
-from trainlib.channels import TRAINING_CHANNELS
+from trainlib.channels import channel_map, LossChannel, DurationChannel
 from trainlib.objective import ObjectiveData
 from trainlib.tabulator import Tabulator
 from trainlib.construction import prepare_run, construct_run
@@ -87,7 +88,7 @@ class Experiment[D: ObjectiveData, O]:
         build: Callable[[Run], Run] | None = None,
         analysis: ExperimentAnalysis[O] | None = None,
         metadata: Mapping[str, Any] | None = None,
-        channels: Iterable[RecordChannel[Any, Any]] = (),
+        channels: Iterable[type[Channel[Any, Any]]] = (),
     ) -> None:
         if not runs:
             raise ValueError("Provide named runs")
@@ -110,8 +111,11 @@ class Experiment[D: ObjectiveData, O]:
         self.analysis: ExperimentAnalysis[O] = analysis or ExperimentAnalysis()
 
         self.runstore = RunStore(output, metadata=metadata)
-        definitions = RecordIndex(channels=TRAINING_CHANNELS)
+        definitions = RecordIndex(channels=(LossChannel, DurationChannel))
         definitions.register(*channels)
+        for run in self.runs.values():
+            if run["measure_channel"] is not None:
+                definitions.register(channel_map[run["measure_channel"]])
 
         if self.analysis.channel is not None:
             definitions.register(self.analysis.channel)

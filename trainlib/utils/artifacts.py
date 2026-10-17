@@ -10,7 +10,8 @@ from pathlib import Path
 from contextlib import contextmanager
 from collections.abc import Iterable, Generator
 
-from trainlib.record import RecordIndex, RecordChannel
+from trainlib.record import RecordIndex
+from trainlib.channel import Channel
 
 
 def write_bytes(path: str | Path, content: bytes) -> None:
@@ -92,7 +93,7 @@ def write_records(
 
 def read_records(
     record_path: Path,
-    channels: Iterable[RecordChannel[Any, Any]],
+    channels: Iterable[type[Channel[Any, Any]]],
 ) -> RecordIndex:
     """
     Restore JSON-encoded records from disk using the provided channels.

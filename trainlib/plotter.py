@@ -58,16 +58,18 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
             raise ValueError(
                 "Use a separate Plotter for a different record index"
             )
+
         super().__init__(record_index)
         self.trainer = trainer
         self.dataloaders = dataloaders or []
         self.dataloader_labels = dataloader_labels or list(
             map(str, range(1, len(self.dataloaders) + 1))
         )
+
         if len(self.dataloader_labels) != len(self.dataloaders):
             raise ValueError("Provide one label per dataloader")
-        self.kw_to_actual = kw_to_actual
 
+        self.kw_to_actual = kw_to_actual
         self._outputs: list[list[Tensor]] | None = None
 
         self._data_tuples = None
@@ -78,10 +80,12 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
                 )
             if not prediction_data:
                 raise ValueError("Provide nonempty saved prediction groups")
+
             self._data_tuples = []
             for label, (actual, predicted) in prediction_data.items():
                 actual = torch.as_tensor(actual).detach().cpu()
                 predicted = torch.as_tensor(predicted).detach().cpu()
+
                 if (
                     actual.shape != predicted.shape
                     or actual.ndim == 0
@@ -91,6 +95,7 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
                         "Saved targets/predictions must have matching "
                         "nonempty batch shapes"
                     )
+
                 self._data_tuples.append(
                     (
                         actual.reshape(len(actual), -1),
@@ -121,6 +126,7 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
         estimator = self.trainer.estimator
         modes = [(module, module.training) for module in estimator.modules()]
         data_tuples = []
+
         try:
             estimator.eval()
             with torch.no_grad():
@@ -134,14 +140,17 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
                         prediction = estimator(batch)[0].detach().cpu()
                         actual.append(target.reshape(len(target), -1))
                         output.append(prediction.reshape(len(prediction), -1))
+
                     if not actual:
                         raise ValueError(f"Cannot plot empty loader: {label}")
+
                     data_tuples.append(
                         (torch.cat(actual), torch.cat(output), label)
                     )
         finally:
             for module, training in modes:
                 module.training = training
+
         self._data_tuples = data_tuples
         return self._data_tuples
 

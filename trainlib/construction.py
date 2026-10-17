@@ -9,6 +9,7 @@ from collections.abc import Mapping
 
 from trainlib.run import Run, Component
 from trainlib.losses import loss_map
+from trainlib.channels import channel_map
 from trainlib.datasets import dataset_map
 from trainlib.measures import measure_map
 from trainlib.reporters import reporter_map
@@ -84,6 +85,7 @@ def prepare_run(run: Run) -> Run:
         "seed": 0,
         "val_loss": None,
         "measure": None,
+        "measure_channel": None,
         "reporter": {"name": "reporter", "kwargs": {}},
         "dataset_split_fracs": {"train": 1.0},
         "dataset_split_kwargs": {},
@@ -118,6 +120,16 @@ def prepare_run(run: Run) -> Run:
     seed = values["seed"]
     if type(seed) is not int or not 0 <= seed < 2**32:
         raise ValueError("Seed must be an integer in [0, 2**32)")
+
+    measure_channel = values["measure_channel"]
+    if (values["measure"] is None) != (measure_channel is None):
+        raise ValueError("Provide measure and measure_channel together")
+    if measure_channel is not None:
+        if not isinstance(measure_channel, str):
+            raise ValueError(
+                "measure_channel must name a registered Channel class"
+            )
+        get_cls_from_map(channel_map, measure_channel, "measure channel")
 
     registries = {
         "estimator": estimator_map,
@@ -286,6 +298,13 @@ def construct_run(
         if run["measure"] is not None
         else None
     )
+    measure_channel = (
+        get_cls_from_map(
+            channel_map, run["measure_channel"], "measure channel"
+        )
+        if run["measure_channel"] is not None
+        else None
+    )
     reporter = _construct(
         run["reporter"],
         reporter_map,
@@ -300,6 +319,7 @@ def construct_run(
         "loss": loss,
         "val_loss": val_loss,
         "measure": measure,
+        "measure_channel": measure_channel,
         "reporter": reporter,
         "device": run["device"],
         "chkpt_dir": run["chkpt_dir"],

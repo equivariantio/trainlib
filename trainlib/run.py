@@ -11,7 +11,8 @@ from pathlib import Path
 from contextlib import contextmanager
 from collections.abc import Mapping, Iterable, Generator
 
-from trainlib.record import RecordIndex, RecordChannel
+from trainlib.record import RecordIndex
+from trainlib.channel import Channel
 from trainlib.utils.artifacts import (
     read_json,
     write_json,
@@ -50,6 +51,7 @@ class Run(TypedDict, total=False):
     loss: Component
     val_loss: Component | None
     measure: Component | None
+    measure_channel: str | None
     reporter: Component
     dataset: Component
     dataloader: Component
@@ -388,7 +390,7 @@ class RunStore:
     def records(
         self,
         spec: Run,
-        channels: Iterable[RecordChannel[Any, Any]],
+        channels: Iterable[type[Channel[Any, Any]]],
     ) -> RecordIndex:
         """
         Read and interpret written records using the provided channels.

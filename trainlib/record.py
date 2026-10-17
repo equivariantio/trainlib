@@ -9,12 +9,11 @@ from __future__ import annotations
 
 from math import isfinite
 from typing import Any, overload
+from inspect import isabstract
 from dataclasses import dataclass
-from collections.abc import Mapping, Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 
-
-def _identity[V](value: V) -> V:
-    return value
+from trainlib.channel import Channel, ReportableChannel
 
 
 @dataclass(frozen=True, eq=False)
@@ -35,29 +34,6 @@ class Record[V]:
     value: V
 
 
-@dataclass(frozen=True, eq=False)
-class RecordChannel[V, A]:
-    """
-    Processing equipment for a category of training events.
-
-    Channels organize what gets recorded to a ``RecordIndex`` and how that
-    class of record should be processed/reduced/printed/etc.
-    """
-
-    name: str
-    reduce: Callable[[Iterable[V]], A] | None = None
-    report: Callable[[A], Mapping[str, float]] | None = None
-    encode: Callable[[V], Any] = _identity
-    decode: Callable[[Any], V] = _identity
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.name, str) or not self.name:
-            raise ValueError("Channels require a nonempty name")
-
-        if self.report is not None and self.reduce is None:
-            raise ValueError("A reportable channel requires a reducer")
-
-
 class RecordIndex:
     """
     Record collection with access operations.
@@ -73,9 +49,9 @@ class RecordIndex:
     def __init__(
         self,
         records: Iterable[Record[Any]] = (),
-        channels: Iterable[RecordChannel[Any, Any]] = (),
+        channels: Iterable[type[Channel[Any, Any]]] = (),
     ) -> None:
-        self._channels: dict[str, RecordChannel[Any, Any]] = {}
+        self._channels: dict[str, type[Channel[Any, Any]]] = {}
         self.register(*channels)
         self._records = list(records)
 
@@ -102,11 +78,22 @@ class RecordIndex:
         return self._records[key]
 
     @property
-    def channels(self) -> tuple[RecordChannel[Any, Any], ...]:
+    def channels(self) -> tuple[type[Channel[Any, Any]], ...]:
         return tuple(self._channels.values())
 
-    def register(self, *channels: RecordChannel[Any, Any]) -> None:
+    def register(self, *channels: type[Channel[Any, Any]]) -> None:
         for channel in channels:
+            if not isinstance(channel, type) or not issubclass(
+                channel, Channel
+            ):
+                raise TypeError("Register Channel classes, not instances")
+            if isabstract(channel):
+                raise TypeError("Register concrete channel classes")
+            if (
+                not isinstance(getattr(channel, "name", None), str)
+                or not channel.name
+            ):
+                raise ValueError("Channels require a nonempty name")
             existing = self._channels.get(channel.name)
 
             if existing is not None and existing is not channel:
@@ -114,9 +101,9 @@ class RecordIndex:
                     f"Conflicting channel definition: {channel.name}"
                 )
 
-            self._channels[channel.name] = channel
+            self._channels.setdefault(channel.name, channel)
 
-    def channel(self, name: str) -> RecordChannel[Any, Any]:
+    def channel(self, name: str) -> type[Channel[Any, Any]]:
         """
         Get a registered record channel by its name.
         """
@@ -126,9 +113,9 @@ class RecordIndex:
         except KeyError as error:
             raise KeyError(f"Unregistered channel: {name}") from error
 
-    def add[V, A](
+    def add[V](
         self,
-        channel: RecordChannel[V, A],
+        channel: type[Channel[V, Any]],
         value: V,
         *,
         session: str,
@@ -151,7 +138,7 @@ class RecordIndex:
 
         Keyword arguments to this method can be any key-value pair expected of
         ``Records``. The ``channel`` attribute can be either its registered
-        name or a genuine ``RecordChannel`` instance; in either case, the
+        name or a genuine ``Channel`` class; in either case, the
         channel string name will retrieved.
 
         Note: ``batch=None`` selects epoch events.
@@ -162,9 +149,15 @@ class RecordIndex:
         if unknown:
             raise ValueError(f"Unknown record fields: {sorted(unknown)}")
 
-        # resolve a channel instance to its string name
+        # resolve a channel class to its string name
         channel = fields.get("channel")
-        if isinstance(channel, RecordChannel):
+        if channel is not None and not isinstance(channel, str):
+            if not isinstance(channel, type) or not issubclass(
+                channel, Channel
+            ):
+                raise TypeError(
+                    "Select a Channel class or its registered name"
+                )
             if self.channel(channel.name) is not channel:
                 raise ValueError(
                     f"Conflicting channel definition: {channel.name}"
@@ -186,16 +179,18 @@ class RecordIndex:
             raise ValueError(
                 "Provide one or more valid record metadata fields"
             )
+
         groups: dict[tuple[Any, ...], RecordIndex] = {}
         for record in self:
             key = tuple(getattr(record, field) for field in fields)
             if key not in groups:
                 groups[key] = RecordIndex(channels=self.channels)
             groups[key]._records.append(record)
+
         return groups
 
-    def values[V, A](
-        self, channel: RecordChannel[V, A], **fields: Any
+    def values[V](
+        self, channel: type[Channel[V, Any]], **fields: Any
     ) -> tuple[V, ...]:
         """
         Get values from a provided channel, optionally filtered by metadata.
@@ -213,12 +208,16 @@ class RecordIndex:
 
         return tuple(r.value for r in selected)
 
-    def reduce[V, A](self, channel: RecordChannel[V, A], **fields: Any) -> A:
+    def reduce[V, R](
+        self, channel: type[ReportableChannel[V, Any, R]], **fields: Any
+    ) -> R:
         """
         Apply reduction operation to records in a filtered channel.
         """
 
-        if channel.reduce is None:
+        if not isinstance(channel, type) or not issubclass(channel, Channel):
+            raise TypeError("Reduce a registered ReportableChannel class")
+        if not issubclass(channel, ReportableChannel):
             raise ValueError(f"Raw channel has no reducer: {channel.name}")
 
         values = self.values(channel, **fields)
@@ -243,7 +242,7 @@ class RecordIndex:
             reduced = {}
             for (name,), events in group.group_by("channel").items():
                 channel = self.channel(name)
-                if channel.reduce is not None:
+                if issubclass(channel, ReportableChannel):
                     reduced[name] = events.reduce(channel)
             if reduced:
                 result[key] = reduced
@@ -270,9 +269,8 @@ class RecordProcessor:
         """
         Report columns per group/epoch using each channel's reducer.
 
-        The most recent session is used by default, and only those channels
-        that define a ``report`` function will contribute columns in the
-        output.
+        The most recent session is used by default, and only
+        ``ReportableChannel`` classes contribute columns in the output.
 
         Parameters:
             session: name of the training session to process
@@ -289,7 +287,9 @@ class RecordProcessor:
 
         # select only those records whose channel has a defined report
         reportable = selected.where(
-            lambda r: selected.channel(r.channel).report is not None
+            lambda r: issubclass(
+                selected.channel(r.channel), ReportableChannel
+            )
         )
 
         result = {}
@@ -297,12 +297,10 @@ class RecordProcessor:
         for (group, epoch), summaries in group_summaries.items():
             for name, summary in summaries.items():
                 channel = selected.channel(name)
-                report = channel.report
 
-                # sanity check channels is reportable
-                assert report is not None
-
-                for metric, value in report(summary).items():
+                # sanity check channel is reportable
+                assert issubclass(channel, ReportableChannel)
+                for metric, value in channel.report(summary).items():
                     value = float(value)
                     metric_valid = (
                         isinstance(metric, str) and metric and isfinite(value)

@@ -7,8 +7,7 @@ from argparse import _SubParsersAction
 
 from trainlib.run import Run
 from trainlib.analysis import AnalysisKwargs, ExperimentAnalysis
-from trainlib.channels import TRAINING_CHANNELS
-from trainlib.measures import channel_map
+from trainlib.channels import channel_map
 from trainlib.experiment import Experiment
 from trainlib.cli.config import read_parameters, add_parameters
 
@@ -83,7 +82,7 @@ def run(
         if unknown:
             raise ValueError(f"Unknown {label} fields: {sorted(unknown)}")
 
-    channels = {c.name: c for c in (*TRAINING_CHANNELS, *channel_map.values())}
+    channels = channel_map
     channel = analysis_config.pop("channel", None)
 
     if channel is not None and (
