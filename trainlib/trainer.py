@@ -10,6 +10,7 @@ from io import BytesIO
 from copy import deepcopy
 from typing import Any
 from pathlib import Path
+from collections.abc import Mapping
 
 import torch
 from torch import cuda, Tensor
@@ -65,7 +66,7 @@ class Trainer[I, D: ObjectiveData, O]:
         val_loss: Loss[D] | None = None,
         measure: Measure[D, O] | None = None,
         reporter: Reporter[D, O] | None = None,
-        device: str | None = None,
+        device: str = "cpu",
         chkpt_dir: str | Path = "chkpt/",
         tblog_dir: str | Path = "tblog/",
         trace_graph: bool = False,
@@ -84,7 +85,7 @@ class Trainer[I, D: ObjectiveData, O]:
                 measure and measure_channel, or neither
             reporter: live reporting policy. Defaults to console, progress,
                 and TensorBoard reporting
-            device: device on which to carry out training
+            device: device on which to carry out training (defaults to CPU)
             chkpt_dir: directory to write model checkpoints
             tblog_dir: TensorBoard directory for the default Reporter
             trace_graph: whether the default Reporter traces model output
@@ -92,6 +93,8 @@ class Trainer[I, D: ObjectiveData, O]:
 
         if (measure is None) != (measure_channel is None):
             raise ValueError("Provide measure and measure_channel together")
+        if not isinstance(device, str) or not device:
+            raise ValueError("Device must be a non-empty string")
 
         self.measure_channel = measure_channel
         self.record_index = RecordIndex(
@@ -100,11 +103,7 @@ class Trainer[I, D: ObjectiveData, O]:
         if measure_channel is not None:
             self.record_index.register(measure_channel)
 
-        self.device: str
-        if device is None:
-            self.device = "cuda" if cuda.is_available() else "cpu"
-        else:
-            self.device = device
+        self.device = device
 
         logger.info(f"> Trainer device: {self.device}")
         if self.device.startswith("cuda"):
@@ -128,7 +127,7 @@ class Trainer[I, D: ObjectiveData, O]:
             else:
                 logger.warning("| > CUDA device specified but not available")
         else:
-            logger.info("| > Using CPU device - no additional device info")
+            logger.info(f"| > Using {self.device} device - no additional device info")
 
         # before moving estimator/loss, check that the provided optimizer
         # wasn't already used with these objects on another device
@@ -310,6 +309,9 @@ class Trainer[I, D: ObjectiveData, O]:
         loader: DataLoader[Any, D],
         label: str,
         reporting: ReportingSession[D, O] | None = None,
+        *,
+        session: str | None = None,
+        epoch: int | None = None,
     ) -> list[float]:
         """
         Evaluate the estimator over a single epoch.
@@ -330,6 +332,7 @@ class Trainer[I, D: ObjectiveData, O]:
 
         stage_count = None
         objective = self.loss if label == "train" else self.val_loss
+        epoch = self._epoch if epoch is None else epoch
 
         self.estimator.eval()
         objective.eval()
@@ -337,7 +340,7 @@ class Trainer[I, D: ObjectiveData, O]:
             self.measure.eval()
 
         if reporting is not None:
-            reporting.start_phase("eval", label, self._epoch)
+            reporting.start_phase("eval", label, epoch)
 
         for batch_idx, batch_kwargs in enumerate(loader):
             batch_kwargs = ensure_same_device(batch_kwargs, self.device)
@@ -387,6 +390,8 @@ class Trainer[I, D: ObjectiveData, O]:
                 },
                 group=label,
                 batch=batch_idx,
+                session=session,
+                epoch=epoch,
             )
 
             # log records for batch
@@ -398,6 +403,8 @@ class Trainer[I, D: ObjectiveData, O]:
                     observation,
                     group=label,
                     batch=batch_idx,
+                    session=session,
+                    epoch=epoch,
                 )
 
         if not loss_sums:
@@ -413,7 +420,7 @@ class Trainer[I, D: ObjectiveData, O]:
         self,
         train_loader: DataLoader[Any, D],
         val_loader: DataLoader[Any, D] | None = None,
-        aux_loaders: list[DataLoader[Any, D]] | None = None,
+        aux_loaders: Mapping[str, DataLoader[Any, D]] | None = None,
         reporting: ReportingSession[D, O] | None = None,
     ) -> tuple[list[float], list[float] | None, *list[float]]:
         """
@@ -448,10 +455,10 @@ class Trainer[I, D: ObjectiveData, O]:
         if val_loader is not None:
             val_loss = self._eval_epoch(val_loader, "val", reporting)
 
-        aux_loaders = aux_loaders or []
+        aux_loaders = aux_loaders or {}
         aux_losses = [
-            self._eval_epoch(aux_loader, f"aux{i}", reporting)
-            for i, aux_loader in enumerate(aux_loaders)
+            self._eval_epoch(aux_loader, name, reporting)
+            for name, aux_loader in aux_loaders.items()
         ]
 
         return train_loss, val_loss, *aux_losses
@@ -460,8 +467,9 @@ class Trainer[I, D: ObjectiveData, O]:
         self,
         train_loader: DataLoader[Any, D],
         val_loader: DataLoader[Any, D] | None = None,
-        aux_loaders: list[DataLoader[Any, D]] | None = None,
+        aux_loaders: Mapping[str, DataLoader[Any, D]] | None = None,
         *,
+        final_loaders: Mapping[str, DataLoader[Any, D]] | None = None,
         max_epochs: int = 10,
         stop_after_epochs: int = 5,
         summarize_every: int = 1,
@@ -513,7 +521,12 @@ class Trainer[I, D: ObjectiveData, O]:
         Parameters:
             train_loader: training data mapped to objective kwargs
             val_loader: optional validation data for convergence selection
-            aux_loaders: additional evaluation data
+            aux_loaders: named additional data evaluated each epoch; names
+                must differ from train and val
+            final_loaders: named data freshly evaluated after model selection,
+                recorded under session final at the selected epoch. Overlap
+                with monitored datasets intentionally requests reevaluation.
+                The train label uses loss; all other labels use val_loss.
             summarize_every: completed epochs between reporting summaries
             max_epochs: maximum number of training epochs
             stop_after_epochs: number of epochs with stagnant validation losses
@@ -540,6 +553,23 @@ class Trainer[I, D: ObjectiveData, O]:
             raise ValueError(
                 "Require nonnegative max_epochs and positive"
                 "patience/reporting intervals"
+            )
+
+        for name, loaders in (
+            ("aux_loaders", aux_loaders), ("final_loaders", final_loaders)
+        ):
+            if loaders is not None and (
+                not isinstance(loaders, Mapping)
+                or any(
+                    not isinstance(label, str) or not label for label in loaders
+                )
+            ):
+                raise ValueError(f"{name} must map non-empty names to loaders")
+        if aux_loaders and {"train", "val"}.intersection(aux_loaders):
+            raise ValueError("Auxiliary loader names cannot be train or val")
+        if final_loaders and session_name == "final":
+            raise ValueError(
+                "Training session name final is reserved for final evaluation"
             )
 
         logger.info("> Begin train loop:")
@@ -598,7 +628,23 @@ class Trainer[I, D: ObjectiveData, O]:
                     raise RuntimeError("No finite best state was recorded")
                 self._restore_torch_state(self._best_state)
 
-            return self.estimator
+        if final_loaders:
+            selected_epoch = (
+                self._best_conv_epoch if restore_best else self._epoch
+            )
+            with self.reporter.session(
+                "final",
+                summary_writer=summary_writer,
+                start_position=len(self.record_index),
+            ) as reporting:
+                for name, loader in final_loaders.items():
+                    self._eval_epoch(
+                        loader, name, reporting,
+                        session="final", epoch=selected_epoch,
+                    )
+                reporting.summarize(selected_epoch, self.record_index)
+
+        return self.estimator
 
     def _converged(
         self, stop_after_epochs: int, *, count_stagnancy: bool = True
@@ -658,17 +704,19 @@ class Trainer[I, D: ObjectiveData, O]:
         *,
         group: str,
         batch: int | None = None,
+        session: str | None = None,
+        epoch: int | None = None,
     ) -> None:
         """
-        Record a channel value at the current session/epoch.
+        Record a channel value at the current or explicitly supplied session/epoch.
         """
 
         self.record_index.add(
             channel,
             value,
-            session=self._session_name,
+            session=self._session_name if session is None else session,
             group=group,
-            epoch=self._epoch,
+            epoch=self._epoch if epoch is None else epoch,
             batch=batch,
         )
 

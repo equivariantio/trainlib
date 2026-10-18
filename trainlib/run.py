@@ -58,7 +58,8 @@ class Run(TypedDict, total=False):
     dataset_split_fracs: dict[str, float]
     dataset_split_kwargs: dict[str, Any]
     auxiliary_splits: list[str]
-    device: str | None
+    final_splits: list[str]
+    device: str
     chkpt_dir: str
     tblog_dir: str
     trace_graph: bool

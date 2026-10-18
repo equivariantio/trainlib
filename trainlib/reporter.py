@@ -136,13 +136,15 @@ class Reporter[D: ObjectiveData, O]:
         if self.console:
             text = report.text(session, epoch=epoch)
             if text:
-                tqdm.write(f"==== Epoch [{epoch}] summary ====\n{text}")
+                title = "Final evaluation" if session == "final" else "Epoch"
+                tqdm.write(f"==== {title} [{epoch}] summary ====\n{text}")
 
         if writer is not None:
             for group, table in report.tables(session).items():
                 for step, row in table.iterrows():
                     for name, value in row.dropna().items():
-                        writer.add_scalar(f"{group}-{name}", value, int(step))
+                        prefix = "final/" if session == "final" else ""
+                        writer.add_scalar(f"{prefix}{group}-{name}", value, int(step))
 
 
 class ReportingSession[D: ObjectiveData, O]:

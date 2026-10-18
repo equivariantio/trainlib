@@ -27,7 +27,7 @@ def get_cls_from_map(
     object_str: str,
 ) -> type[Any]:
     """
-    Look up a registered class, reporting the available names on failure.
+    Look up a registered class and report issues on key failures.
     """
 
     try:
@@ -47,8 +47,12 @@ def resolve_components(
     """
     Replace recognized config strings recursively with component classes.
 
-    Other strings and values are preserved. Component names may occur under
-    arbitrary constructor argument names or inside nested collections.
+    This method vastly simplifies construction when we need to refer to many
+    object names in a nested config, at the risk of possibly clashing arguments
+    with component names. The provided component map should therefore be chosen
+    selectively so as to only yield object references that are expected of
+    possible ``value`` contents. Strings and values that don't match registry
+    items are left as they are.
     """
 
     if isinstance(value, str) and value in component_map:
@@ -69,11 +73,11 @@ def resolve_components(
 
 def prepare_run(run: Run) -> Run:
     """
-    Fill execution defaults and check a completed, serializable run recipe.
+    Fill and check a complete run config object.
 
-    Apply common fields and any custom build function before calling this.
-    Component arguments remain explicit; their constructor defaults are owned
-    by the registered implementation, not inferred from live instances.
+    The provided ``Run`` instance should include all desired components for the
+    run instance in question. This function then extends that object with
+    default settings and performs consistency checks on key attributes.
     """
 
     unknown = run.keys() - Run.__annotations__.keys()
@@ -90,7 +94,7 @@ def prepare_run(run: Run) -> Run:
         "dataset_split_fracs": {"train": 1.0},
         "dataset_split_kwargs": {},
         "auxiliary_splits": [],
-        "device": None,
+        "device": "cpu",
         "chkpt_dir": "chkpt/",
         "tblog_dir": "tblog/",
         "trace_graph": False,
@@ -120,6 +124,9 @@ def prepare_run(run: Run) -> Run:
     seed = values["seed"]
     if type(seed) is not int or not 0 <= seed < 2**32:
         raise ValueError("Seed must be an integer in [0, 2**32)")
+
+    if not isinstance(values["device"], str) or not values["device"]:
+        raise ValueError("Device must be a non-empty string")
 
     measure_channel = values["measure_channel"]
     if (values["measure"] is None) != (measure_channel is None):
@@ -196,38 +203,44 @@ def prepare_run(run: Run) -> Run:
     if not isinstance(values["dataset_split_kwargs"], dict):
         raise ValueError("Dataset split kwargs must be a mapping")
 
-    auxiliary = values["auxiliary_splits"]
-    if (
-        not isinstance(auxiliary, list)
-        or any(
-            not isinstance(name, str)
-            or name in {"train", "val"}
-            or name not in fractions
-            or fractions[name] <= 0
-            for name in auxiliary
-        )
-        or len(auxiliary) != len(set(auxiliary))
-    ):
-        raise ValueError(
-            "Auxiliary splits must name distinct additional splits"
-        )
+    values.setdefault("final_splits", [
+        name for name, fraction in values["dataset_split_fracs"].items()
+        if fraction > 0
+    ])
+    for field in ("auxiliary_splits", "final_splits"):
+        names = values[field]
+        if (
+            not isinstance(names, list)
+            or any(
+                not isinstance(name, str)
+                or name not in fractions
+                or fractions[name] <= 0
+                or (field == "auxiliary_splits" and name in {"train", "val"})
+                for name in names
+            )
+            or len(names) != len(set(names))
+        ):
+            raise ValueError(
+                f"{field} must name distinct positive splits; "
+                "auxiliary_splits excludes train and val"
+            )
 
     return values
 
 
 def _construct(
-    description: Component,
+    component: Component,
     registry: Mapping[str, type[Any]],
     kind: str,
     component_map: Mapping[str, type[Any]] | None = None,
     **extra: Any,
 ) -> Any:
     """
-    Instantiate a registered description with optional supplied dependencies.
+    Instantiate a registered component with optional dependencies.
     """
 
-    cls = get_cls_from_map(registry, description["name"], kind)
-    kwargs = description.get("kwargs", {})
+    cls = get_cls_from_map(registry, component["name"], kind)
+    kwargs = component.get("kwargs", {})
     if component_map is not None:
         kwargs = resolve_components(kwargs, component_map, kind)
 
@@ -247,7 +260,10 @@ def construct_run(
     training samplers.
     """
 
+    # apply seed prior to any initialization
     seed_all_backends(run["seed"])
+
+    # configure dataset splits and train/val/aux sets
     dataset = _construct(run["dataset"], dataset_map, "dataset")
     fractions = run["dataset_split_fracs"]
     splits = dataset.split(
@@ -257,9 +273,13 @@ def construct_run(
     datasets = dict(zip(fractions, splits, strict=True))
     if not len(datasets["train"]):
         raise ValueError("Training split must contain samples")
-    if any(not len(datasets[name]) for name in run["auxiliary_splits"]):
-        raise ValueError("Requested auxiliary splits must contain samples")
+    if any(
+        not len(datasets[name])
+        for name in {*run["auxiliary_splits"], *run["final_splits"]}
+    ):
+        raise ValueError("Requested evaluation splits must contain samples")
 
+    # wrap datasets with dataloaders
     loader = run["dataloader"]
     train_loader = _construct(
         loader, dataloader_map, "dataloader", dataset=datasets["train"]
@@ -282,6 +302,7 @@ def construct_run(
         if len(data)
     }
 
+    # build core train flow objects (model and optimizer/loss strategies)
     estimator = _construct(run["estimator"], estimator_map, "estimator")
     optimizer = _construct(
         run["optimizer"], optimizer_map, "optimizer", optimizer_comp_map
@@ -293,6 +314,7 @@ def construct_run(
         else None
     )
 
+    # construct additional model measurement and reporting equipment
     measure = (
         _construct(run["measure"], measure_map, "measure")
         if run["measure"] is not None
@@ -329,7 +351,8 @@ def construct_run(
     train_args = {
         "train_loader": train_loader,
         "val_loader": evaluation.get("val"),
-        "aux_loaders": [evaluation[name] for name in run["auxiliary_splits"]],
+        "aux_loaders": {name: evaluation[name] for name in run["auxiliary_splits"]},
+        "final_loaders": {name: evaluation[name] for name in run["final_splits"]},
         **{
             key: run[key]
             for key in (
