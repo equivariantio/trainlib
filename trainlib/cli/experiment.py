@@ -6,28 +6,21 @@ from pathlib import Path
 from argparse import _SubParsersAction
 
 from trainlib.run import Run
-from trainlib.analysis import AnalysisKwargs, ExperimentAnalysis
 from trainlib.channels import channel_map
-from trainlib.experiment import Experiment
-from trainlib.cli.config import read_parameters, add_parameters
-
-
-class AnalysisConfig(TypedDict, total=False):
-    """JSON-compatible selections for the default ExperimentAnalysis."""
-
-    channel: str | None
-    scopes: list[str]
-    comparisons: dict[str, str]
+from trainlib.cli.config import add_parameters, read_parameters
+from trainlib.experiment import Experiment, AnalysisKwargs
 
 
 class ExperimentConfig(TypedDict, total=False):
-    """Named Run configurations with shared settings and analysis options."""
+    """
+    Named Run configurations with shared settings and analysis options.
+    """
 
     runs: Required[dict[str, Run]]
     output: str
     common: Run
     metadata: dict[str, Any]
-    analysis: AnalysisConfig
+    comparisons: dict[str, str]
     summary: AnalysisKwargs
 
 
@@ -44,8 +37,8 @@ def run(
     Execute named runs, or regenerate analysis without constructing models.
 
     Common fields and each run are merged by Experiment; no JSON-specific
-    build step is needed. Analysis selects registered channels and score
-    groups. Summary options configure the existing analyze method.
+    build step is needed. All reportable final scores are persisted; summary
+    options filter saved results and configure aggregate outputs.
     """
 
     unknown = config.keys() - ExperimentConfig.__annotations__.keys()
@@ -62,7 +55,7 @@ def run(
             "Experiment requires a nonempty mapping of named Runs"
         )
 
-    for field in ("common", "metadata", "analysis", "summary"):
+    for field in ("common", "metadata", "comparisons", "summary"):
         if not isinstance(config.get(field, {}), dict):
             raise ValueError(f"Experiment {field} must be a JSON object")
 
@@ -72,35 +65,18 @@ def run(
             "Provide output in the configuration or with --output"
         )
 
-    analysis_config = dict(config.get("analysis", {}))
     summary = dict(config.get("summary", {}))
-    for values, fields, label in (
-        (analysis_config, AnalysisConfig.__annotations__, "analysis"),
-        (summary, AnalysisKwargs.__annotations__, "summary"),
-    ):
-        unknown = values.keys() - fields.keys()
-        if unknown:
-            raise ValueError(f"Unknown {label} fields: {sorted(unknown)}")
+    unknown = summary.keys() - AnalysisKwargs.__annotations__.keys()
+    if unknown:
+        raise ValueError(f"Unknown summary fields: {sorted(unknown)}")
 
-    channels = channel_map
-    channel = analysis_config.pop("channel", None)
-
-    if channel is not None and (
-        not isinstance(channel, str) or channel not in channels
-    ):
-        raise ValueError(f"Analysis channel must be one of {list(channels)}")
-
-    analysis = ExperimentAnalysis(
-        channel=channels[channel] if channel is not None else None,
-        **analysis_config,
-    )
     experiment = Experiment(
         directory,
         runs,
         common=config.get("common"),
         metadata=config.get("metadata"),
-        analysis=analysis,
-        channels=channels.values(),
+        comparisons=config.get("comparisons"),
+        channels=channel_map.values(),
     )
 
     if analyze_only:
@@ -114,7 +90,9 @@ def run(
         console=not quiet,
     )
 
-    if result["completed"]:
+    if result["completed"] and any(
+        run["final_splits"] for run in experiment.runs.values()
+    ):
         result["summary"] = experiment.analyze(
             **{
                 "regenerate_runs": False,

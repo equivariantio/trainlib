@@ -2,7 +2,7 @@
 
 from typing import Any
 from dataclasses import asdict, dataclass
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping, Iterable
 
 import numpy as np
 

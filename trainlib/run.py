@@ -9,7 +9,7 @@ from uuid import uuid4
 from typing import Any, TypedDict, NotRequired
 from pathlib import Path
 from contextlib import contextmanager
-from collections.abc import Mapping, Iterable, Generator
+from collections.abc import Mapping, Iterable, Sequence, Generator
 
 from trainlib.record import RecordIndex
 from trainlib.channel import Channel
@@ -41,10 +41,13 @@ class Run(TypedDict, total=False):
     fields are merged before construction; the completed configuration is
     also the standalone CLI input. Dataset splits provide training,
     validation and additional named evaluation loaders.
+
+    name uniquely identifies a run; group labels comparable repetitions and
+    defaults to name during analysis. It does not select an estimator.
     """
 
     name: str
-    method: str
+    group: str
     seed: int
     estimator: Component
     optimizer: Component
@@ -388,6 +391,38 @@ class RunStore:
             status["state"] = "complete"
             write_json(run_dir / "status.json", status)
 
+    def select(
+        self,
+        *,
+        groups: Sequence[str] | None = None,
+        seeds: Sequence[int] | None = None,
+    ) -> list[Run]:
+        """
+        Select registered runs by group and seed.
+
+        This just grabs all run specs found in the manifest and filters by the
+        provided groups and/or seeds.
+        """
+
+        specs = list(self.manifest["runs"].values())
+        available = {spec.get("group", spec["name"]) for spec in specs}
+        selected = available if groups is None else set(groups)
+
+        if not selected or selected - available:
+            raise ValueError("Select known, nonempty run groups")
+
+        result = [
+            spec
+            for spec in specs
+            if spec.get("group", spec["name"]) in selected
+            and (seeds is None or spec["seed"] in seeds)
+        ]
+
+        if not result:
+            raise ValueError("Select seeds don't overlap with any runs")
+
+        return result
+
     def records(
         self,
         spec: Run,
@@ -457,7 +492,19 @@ class RunStore:
         otherwise serves as a simple conversion/sanitation function, and will
         throw errors if there are unreconcilable issues with the provided
         scores mapping.
+
+        Note that Scores are shaped like
+
+        {
+            "group": {
+                "metric-1": 1.0,
+                ...,
+                "metric-N": 1.0,
+            },
+            ...
+        }
         """
+
         result = {}
         for group, metrics in scores.items():
             if not isinstance(group, str) or not group or not metrics:

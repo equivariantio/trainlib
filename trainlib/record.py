@@ -7,13 +7,12 @@ detached or other mutable state copied as needed before recording.
 
 from __future__ import annotations
 
-from math import isfinite
 from typing import Any, overload
 from inspect import isabstract
 from dataclasses import dataclass
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 
-from trainlib.channel import Channel, ReportableChannel
+from trainlib.channel import Channel, ReducableChannel, ReportableChannel
 
 
 @dataclass(frozen=True, eq=False)
@@ -175,6 +174,7 @@ class RecordIndex:
 
     def group_by(self, *fields: str) -> dict[tuple[Any, ...], RecordIndex]:
         """Group metadata, preserving first-seen group and event order."""
+
         if not fields or set(fields) - self._fields:
             raise ValueError(
                 "Provide one or more valid record metadata fields"
@@ -209,15 +209,15 @@ class RecordIndex:
         return tuple(r.value for r in selected)
 
     def reduce[V, R](
-        self, channel: type[ReportableChannel[V, Any, R]], **fields: Any
+        self, channel: type[ReducableChannel[V, Any, R]], **fields: Any
     ) -> R:
         """
         Apply reduction operation to records in a filtered channel.
         """
 
         if not isinstance(channel, type) or not issubclass(channel, Channel):
-            raise TypeError("Reduce a registered ReportableChannel class")
-        if not issubclass(channel, ReportableChannel):
+            raise TypeError("Reduce a registered ReducableChannel class")
+        if not issubclass(channel, ReducableChannel):
             raise ValueError(f"Raw channel has no reducer: {channel.name}")
 
         values = self.values(channel, **fields)
@@ -232,9 +232,64 @@ class RecordIndex:
 
         This method performs a group-by on the provided fields, then factors
         out the channel from each. The channel-wise reduction operation is then
-        performed on those channel factored group to yield a collection of
+        performed on those channel factored groups to yield a collection of
         summaries (indexed first by the group-by attributes, then by the
         channel name).
+
+        For example, ``RecordProcess.metric_groups`` calls
+        ``.summaries("group", "epoch")``; breaking this down:
+
+        - The group by will collect up to 3 records for each group-epoch index:
+
+            ("train", 0): [<duration>, <loss>, <measure>]
+            ("train", 1): [<duration>, <loss>, <measure>]
+            ...
+        - DurationChannel and LossChannel are Reportable, which means they're
+          Reducable. The measure channel may or may not be.
+        - So each ``group`` has at least 2 records, which we'll just take as
+          DurationChannel and LossChannel. This record collection is further
+          grouped by channel, and these two are clearly different types, so
+          ``events`` in the inner loop is just a RecordIndex with a single
+          record for each iteration. ``events.reduce`` therefore should
+          *effectively* do nothing except possibly translate the value type
+          ``V`` to ``R``.
+
+        In total, ``result`` will be something like
+
+        .. code-block:: python
+
+            {
+                ("train", 0): {"epoch_duration": a, "loss", b}
+                ("train", 1): {"epoch_duration": c, "loss", d}
+                ...
+            }
+
+        which is ultimately a very trivial transformation since we have such
+        unique indexes out-of-the-box in this example. Note that a/b/c/d here
+        are still the reduced values, the ``R``-typed outputs from the
+        respective ``Channel.reduce()`` calls. As fully expanded values, you
+        could therefore have the following, if you loss/optimization strategy
+        emitted two loss terms:
+
+        .. code-block:: python
+
+            {
+                ("train", 0): {
+                    "epoch_duration": 1.1,
+                    "loss", {
+                        "loss_1": 2.5,
+                        "loss_2": 7.2
+                    }
+                },
+                ("train", 1): {
+                    "epoch_duration": 1.2,
+                    "loss", {
+                        "loss_1": 2.4,
+                        "loss_2": 7.1
+                    }
+                },
+                ...
+            }
         """
 
         result = {}
@@ -242,7 +297,7 @@ class RecordIndex:
             reduced = {}
             for (name,), events in group.group_by("channel").items():
                 channel = self.channel(name)
-                if issubclass(channel, ReportableChannel):
+                if issubclass(channel, ReducableChannel):
                     reduced[name] = events.reduce(channel)
             if reduced:
                 result[key] = reduced
@@ -252,7 +307,9 @@ class RecordIndex:
 
 class RecordProcessor:
     """
-    Shared processing for tables/figures, using channel report adapters.
+    Generic record processing for tables and figures.
+
+    This class is built around a provided ``RecordIndex``
     """
 
     def __init__(self, record_index: RecordIndex) -> None:
@@ -262,60 +319,190 @@ class RecordProcessor:
     def records(self) -> tuple[Record[Any], ...]:
         return tuple(self.record_index)
 
+    def scores(
+        self,
+        session: str | None = None,
+        *,
+        groups: Sequence[str] | None = None,
+    ) -> dict[str, dict[str, float]]:
+        """
+        Reduce a single recorded snapshot to group/metric scores.
+
+        Note: this method should only be called after filtering down records by
+        channel or epoch. Involved records should only be those taken from a
+        *single epoch*. So you might have records from the same epoch across
+        groups like the following, in our (group, epoch) groupby-style
+        representation:
+
+        .. code-block:: python
+
+            ("train", 0): {
+                "epoch_duration": ta,
+                "loss", {
+                    "loss_1": tb1,
+                    "loss_2": tb2
+                }
+            }
+
+            ("val", 0): {
+                "epoch_duration": va,
+                "loss", {
+                    "loss_1": vb1,
+                    "loss_2": vb2
+                }
+            },
+
+        The ``metric_groups`` call turns these to
+
+        .. code-block:: python
+
+            {
+                "train": {
+                    "epoch_duration.seconds": {
+                        0: ta,
+                    },
+                    "loss.loss_1": {
+                        0: tb1,
+                    },
+                    "loss.loss_2": {
+                        0: tb2,
+                    },
+                },
+                "val": {
+                    "epoch_duration.seconds": {
+                        0: va,
+                    },
+                    "loss.loss_1": {
+                        0: vb1,
+                    },
+                    "loss.loss_2": {
+                        0: vb2,
+                    },
+                },
+            }
+
+        If we had specified ``groups=["train"]``, then the final output filters
+        down to that key and strips the epoch indexing, giving us:
+
+        .. code-block:: python
+
+            {
+                "train": {
+                    "epoch_duration.seconds": ta,
+                    "loss.loss_1": tb1,
+                    "loss.loss_2": tb2,
+                },
+            }
+        """
+
+        metrics = self.metric_groups(session)
+
+        # use groups to filter keys, otherwise take all keys from `metrics`
+        selected = tuple(metrics) if groups is None else tuple(groups)
+        if not selected or set(selected) - metrics.keys():
+            raise ValueError("Select known, non-empty score groups")
+
+        epochs = {
+            epoch
+            for group in selected
+            for values in metrics[group].values()
+            for epoch in values
+        }
+
+        # check our records only include observations from a single epoch
+        if len(epochs) != 1:
+            raise ValueError("Scores must describe one model snapshot")
+
+        return {
+            group: {
+                name: next(iter(values.values()))
+                for name, values in metrics[group].items()
+            }
+            for group in selected
+        }
+
     def metric_groups(
         self,
         session: str | None = None,
     ) -> dict[str, dict[str, dict[int, float]]]:
         """
-        Report columns per group/epoch using each channel's reducer.
+        Report channel-qualified columns per group/epoch using each reducer.
 
         The most recent session is used by default, and only
         ``ReportableChannel`` classes contribute columns in the output.
+
+        Carrying with the example provided in ``RecordIndex.summaries()``, the
+        output of this method effectively just reindexes the recording
+        groupings (but doesn't ultimately leverage any epoch-wise reductions
+        b/c there's just one recorded value per epoch). The ``result`` here
+        will look like:
+
+        .. code-block:: python
+
+            {
+                "train": {
+                    "epoch_duration.seconds": {
+                        0: a,
+                        1: c,
+                    },
+                    "loss.loss_1": {
+                        0: b1,
+                        1: d1,
+                        ...
+                    },
+                    "loss.loss_2": {
+                        0: b2,
+                        1: d2,
+                        ...
+                    },
+                    ...
+                },
+                ...
+            }
 
         Parameters:
             session: name of the training session to process
         """
 
+        # if session not provided, attempt to infer based on most recent record
         if session is None:
             if not len(self.record_index):
                 return {}
             session = self.record_index[-1].session
 
-        selected = self.record_index.select(session=session)
-        if not len(selected):
+        # select all session records
+        session_records = self.record_index.select(session=session)
+        if not len(session_records):
             raise KeyError(session)
 
-        # select only those records whose channel has a defined report
-        reportable = selected.where(
+        # select only those records whose channel has a defined report;
+        # ReportableChannels give labeled numerical reductions via .report()
+        reportable = session_records.where(
             lambda r: issubclass(
-                selected.channel(r.channel), ReportableChannel
+                session_records.channel(r.channel), ReportableChannel
             )
         )
 
-        result = {}
+        # recall that summaries here will be dicts providing labeled reductions
         group_summaries = reportable.summaries("group", "epoch")
+
+        result = {}
         for (group, epoch), summaries in group_summaries.items():
+            # summaries could be, e.g., {"epoch_duration": a, "loss", b}
             for name, summary in summaries.items():
-                channel = selected.channel(name)
+                channel = session_records.channel(name)
 
                 # sanity check channel is reportable
                 assert issubclass(channel, ReportableChannel)
-                for metric, value in channel.report(summary).items():
-                    value = float(value)
-                    metric_valid = (
-                        isinstance(metric, str) and metric and isfinite(value)
-                    )
-                    if not metric_valid:
-                        raise ValueError(
-                            "Reports require named, finite numeric columns"
-                        )
 
+                # e.g., channel.report(b) -> {"mse": b}
+                for metric, value in channel.report(summary).items():
                     epochs = result.setdefault(group, {}).setdefault(
-                        metric, {}
+                        f"{name}.{metric}", {}
                     )
                     if epoch in epochs:
                         raise ValueError(
-                            f"Conflicting report column: {metric}"
+                            f"Conflicting report column: {name}.{metric}"
                         )
 
                     epochs[epoch] = value

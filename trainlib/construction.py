@@ -116,10 +116,10 @@ def prepare_run(run: Run) -> Run:
 
     if not isinstance(values["name"], str) or not values["name"]:
         raise ValueError("Run name must be non-empty")
-    if "method" in values and (
-        not isinstance(values["method"], str) or not values["method"]
+    if "group" in values and (
+        not isinstance(values["group"], str) or not values["group"]
     ):
-        raise ValueError("Method grouping label must be non-empty")
+        raise ValueError("Run group label must be non-empty")
 
     seed = values["seed"]
     if type(seed) is not int or not 0 <= seed < 2**32:
@@ -203,10 +203,14 @@ def prepare_run(run: Run) -> Run:
     if not isinstance(values["dataset_split_kwargs"], dict):
         raise ValueError("Dataset split kwargs must be a mapping")
 
-    values.setdefault("final_splits", [
-        name for name, fraction in values["dataset_split_fracs"].items()
-        if fraction > 0
-    ])
+    values.setdefault(
+        "final_splits",
+        [
+            name
+            for name, fraction in values["dataset_split_fracs"].items()
+            if fraction > 0
+        ],
+    )
     for field in ("auxiliary_splits", "final_splits"):
         names = values[field]
         if (
@@ -351,8 +355,12 @@ def construct_run(
     train_args = {
         "train_loader": train_loader,
         "val_loader": evaluation.get("val"),
-        "aux_loaders": {name: evaluation[name] for name in run["auxiliary_splits"]},
-        "final_loaders": {name: evaluation[name] for name in run["final_splits"]},
+        "aux_loaders": {
+            name: evaluation[name] for name in run["auxiliary_splits"]
+        },
+        "final_loaders": {
+            name: evaluation[name] for name in run["final_splits"]
+        },
         **{
             key: run[key]
             for key in (

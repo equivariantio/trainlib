@@ -9,6 +9,17 @@ import matplotlib.pyplot as plt
 FILE = Path(__file__).parent.absolute()
 
 
+def save_figure(figure: plt.Figure, path: str | Path) -> None:
+    """Save a figure and close it, including when writing fails."""
+
+    try:
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        figure.savefig(path, bbox_inches="tight")
+    finally:
+        plt.close(figure)
+
+
 class use_style:
     def __init__(
         self,
@@ -42,11 +53,11 @@ def set_style(
 
 
 def plot_run_summary(summary: Mapping[str, Any], path: str | Path) -> None:
-    """One panel per scope/metric, showing run means and bootstrap CIs.
+    """
+    Produce and save a run summary plot.
 
-    No normalization or cross-metric ranking is implied. Missing intervals
-    (e.g. one run) are shown as points. Intervals are drawn by their endpoints,
-    since a bootstrap percentile interval need not contain the observed mean.
+    This plot attempts to layout one panel per scope/metric, with support for
+    run means and bootstrap CIs.
     """
 
     rows = summary["rows"]
@@ -72,7 +83,7 @@ def plot_run_summary(summary: Mapping[str, Any], path: str | Path) -> None:
         )
 
         try:
-            for ax, (scope, metric) in zip(axes.flat, panels, strict=True):
+            for ax, (scope, metric) in zip(axes.flat, panels, strict=False):
                 shown = [
                     r
                     for r in rows

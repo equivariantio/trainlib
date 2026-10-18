@@ -127,7 +127,9 @@ class Trainer[I, D: ObjectiveData, O]:
             else:
                 logger.warning("| > CUDA device specified but not available")
         else:
-            logger.info(f"| > Using {self.device} device - no additional device info")
+            logger.info(
+                f"| > Using {self.device} device - no additional device info"
+            )
 
         # before moving estimator/loss, check that the provided optimizer
         # wasn't already used with these objects on another device
@@ -233,7 +235,7 @@ class Trainer[I, D: ObjectiveData, O]:
                 "Loss reporting needs a finite numerator"
                 " and positive finite denominator."
             )
-            
+
         return total, weight
 
     def _train_epoch(
@@ -384,10 +386,7 @@ class Trainer[I, D: ObjectiveData, O]:
             stage_count = len(loss_items)
             self.log_record(
                 LossChannel,
-                {
-                    f"loss_{term_idx}": statistics
-                    for term_idx, statistics in enumerate(loss_items)
-                },
+                tuple(loss_items),
                 group=label,
                 batch=batch_idx,
                 session=session,
@@ -556,15 +555,18 @@ class Trainer[I, D: ObjectiveData, O]:
             )
 
         for name, loaders in (
-            ("aux_loaders", aux_loaders), ("final_loaders", final_loaders)
+            ("aux_loaders", aux_loaders),
+            ("final_loaders", final_loaders),
         ):
             if loaders is not None and (
                 not isinstance(loaders, Mapping)
                 or any(
-                    not isinstance(label, str) or not label for label in loaders
+                    not isinstance(label, str) or not label
+                    for label in loaders
                 )
             ):
                 raise ValueError(f"{name} must map non-empty names to loaders")
+
         if aux_loaders and {"train", "val"}.intersection(aux_loaders):
             raise ValueError("Auxiliary loader names cannot be train or val")
         if final_loaders and session_name == "final":
@@ -604,10 +606,10 @@ class Trainer[I, D: ObjectiveData, O]:
                 epoch_start_time = time.time()
                 self._train_epoch(train_loader, reporting=reporting)
                 epoch_end_time = time.time() - epoch_start_time
-                self.log_record(
-                    DurationChannel, epoch_end_time, group="train"
-                )
+                self.log_record(DurationChannel, epoch_end_time, group="train")
 
+                # while not all outputs of _eval_loaders may be used, the call
+                # adds corresponding observations from the loaders to the index
                 train_loss, val_loss, *_ = self._eval_loaders(
                     train_loader, val_loader, aux_loaders, reporting
                 )
@@ -629,9 +631,10 @@ class Trainer[I, D: ObjectiveData, O]:
                 self._restore_torch_state(self._best_state)
 
         if final_loaders:
-            selected_epoch = (
-                self._best_conv_epoch if restore_best else self._epoch
-            )
+            selected_epoch = self._epoch
+            if restore_best:
+                selected_epoch = self._best_conv_epoch
+
             with self.reporter.session(
                 "final",
                 summary_writer=summary_writer,
@@ -639,8 +642,11 @@ class Trainer[I, D: ObjectiveData, O]:
             ) as reporting:
                 for name, loader in final_loaders.items():
                     self._eval_epoch(
-                        loader, name, reporting,
-                        session="final", epoch=selected_epoch,
+                        loader,
+                        name,
+                        reporting,
+                        session="final",
+                        epoch=selected_epoch,
                     )
                 reporting.summarize(selected_epoch, self.record_index)
 
@@ -708,7 +714,7 @@ class Trainer[I, D: ObjectiveData, O]:
         epoch: int | None = None,
     ) -> None:
         """
-        Record a channel value at the current or explicitly supplied session/epoch.
+        Record a channel value at the current or supplied session/epoch.
         """
 
         self.record_index.add(

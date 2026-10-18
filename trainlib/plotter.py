@@ -1,4 +1,5 @@
 from typing import Any
+from pathlib import Path
 from collections.abc import Mapping, Callable
 
 import numpy as np
@@ -13,8 +14,11 @@ from trainlib.record import (
 from trainlib.trainer import Trainer
 from trainlib.objective import ObjectiveData
 from trainlib.dataloader import DataLoader
+from trainlib.utils.plot import use_style, save_figure
 from trainlib.utils.type import AxesArray, SubplotsKwargs
 from trainlib.utils.session import ensure_same_device
+
+type RecordFigure = Callable[[RecordIndex], plt.Figure]
 
 type SubplotFn = Callable[[plt.Axes, int, Tensor, Tensor], None]
 type ContextFn = Callable[[plt.Axes, str], None]
@@ -103,6 +107,21 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
                         label,
                     )
                 )
+
+    def write_diagnostics(
+        self, output: str | Path, *, session: str = "train"
+    ) -> None:
+        """
+        Write session epoch-wise metric traces from reportable record channels.
+        """
+
+        output = Path(output)
+        with use_style():
+            if len(
+                self.record_index.select(session=session)
+            ) and self.metric_groups(session):
+                figure, _ = self.estimator_diagnostic(session_name=session)
+                save_figure(figure, output / "learning-curves.pdf")
 
     @property
     def data_tuples(self) -> list[tuple[Tensor, Tensor, str]]:

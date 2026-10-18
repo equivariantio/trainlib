@@ -1,9 +1,59 @@
 """Statistics helpers for training runs."""
 
 from typing import Any
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Iterable, Sequence
 
 import numpy as np
+
+
+def score_observations(
+    results: Iterable[tuple[str, int, Mapping[str, Mapping[str, float]]]],
+    *,
+    groups: Sequence[str] | None = None,
+    metrics: Sequence[str] | None = None,
+) -> list[dict[str, Any]]:
+    """
+    Convert (run group, seed, scores) results into statistical observations.
+
+    Full score coverage must agree within each run group before filtering. The
+    statistics/table schema calls run groups variants and data groups scopes.
+    """
+
+    rows, coverage = [], {}
+    for run_group, seed, scores in results:
+        keys = {
+            (group, metric)
+            for group, values in scores.items()
+            for metric in values
+        }
+
+        if keys != coverage.setdefault(run_group, keys):
+            raise ValueError(f"Inconsistent score coverage for {run_group}")
+
+        rows.extend(
+            {
+                "variant": run_group,
+                "seed": seed,
+                "scope": group,
+                "metric": metric,
+                "value": value,
+            }
+            for group, values in scores.items()
+            for metric, value in values.items()
+        )
+
+    for field, selection in (("scope", groups), ("metric", metrics)):
+        if selection is not None and (
+            not selection or set(selection) - {row[field] for row in rows}
+        ):
+            raise ValueError(f"Select known, nonempty {field} values")
+
+    return [
+        row
+        for row in rows
+        if (groups is None or row["scope"] in groups)
+        and (metrics is None or row["metric"] in metrics)
+    ]
 
 
 def summarize(
@@ -13,7 +63,8 @@ def summarize(
     resamples: int = 2000,
     random_seed: int = 0,
 ) -> dict[str, Any]:
-    """Equal-weight run means, sample SD and whole-run percentile CIs.
+    """
+    Equal-weight run means, sample SD and whole-run percentile CIs.
 
     Each observation has variant/scope/metric/seed/value. Exactly one finite
     scalar per key and seed is required. Single-run SDs/CIs are unavailable.
@@ -91,7 +142,8 @@ def paired_differences(
     summary: Mapping[str, Any],
     references: Mapping[str, str],
 ) -> dict[str, Any]:
-    """Summarize method-minus-reference changes, paired by explicit seed.
+    """
+    Summarize method-minus-reference changes, paired by explicit seed.
 
     References are caller-defined (ablations, baselines, etc.). Require
     matching coverage instead of silently comparing different run sets.
