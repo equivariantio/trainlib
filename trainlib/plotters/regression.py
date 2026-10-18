@@ -1,0 +1,49 @@
+"""Prediction figures from regression observations."""
+
+from typing import Any
+from pathlib import Path
+
+from trainlib.record import RecordIndex
+from trainlib.plotter import Plotter
+from trainlib.utils.plot import use_style, save_figure
+from trainlib.channels.regression import (
+    RegressionChannel,
+    RegressionObservation,
+)
+
+
+class RegressionPlotter(Plotter[Any, RegressionObservation]):
+    """
+    Interpret final RegressionChannel observations.
+    """
+
+    def __init__(self, record_index: RecordIndex) -> None:
+        final = record_index.select(
+            session="final", channel=RegressionChannel.name
+        )
+        pairs = {
+            group: RegressionChannel.prediction_pair(
+                events.values(RegressionChannel)
+            )
+            for (group,), events in final.group_by("group").items()
+        }
+        super().__init__(
+            record_index=record_index, prediction_data=pairs or None
+        )
+
+    def write_predictions(self, output: str | Path) -> None:
+        """Write prediction/residual plots when final observations exist."""
+
+        if self._data_tuples is None:
+            return
+        output = Path(output)
+        with use_style():
+            for name, plot in (
+                ("actual-predicted", self.plot_actual_output),
+                ("residuals", self.plot_actual_output_residual),
+                (
+                    "residual-distribution",
+                    self.plot_actual_output_residual_dist,
+                ),
+            ):
+                save_figure(plot()[0], output / f"{name}.pdf")
