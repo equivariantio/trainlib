@@ -6,7 +6,6 @@ from pathlib import Path
 from argparse import _SubParsersAction
 
 from trainlib.run import Run
-from trainlib.channels import channel_map
 from trainlib.cli.config import add_parameters, read_parameters
 from trainlib.experiment import Experiment, AnalysisKwargs
 
@@ -76,7 +75,6 @@ def run(
         common=config.get("common"),
         metadata=config.get("metadata"),
         comparisons=config.get("comparisons"),
-        channels=channel_map.values(),
     )
 
     if analyze_only:

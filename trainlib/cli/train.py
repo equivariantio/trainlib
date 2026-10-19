@@ -33,7 +33,7 @@ def run(
         execution["tblog_dir"] = str(directory / "tensorboard")
         write_json(directory / "config.json", recipe)
 
-    trainer_args, train_args, _ = construct_run(execution)
+    trainer_args, train_args = construct_run(execution)
     trainer = Trainer(**trainer_args)
     if load_only:
         return trainer

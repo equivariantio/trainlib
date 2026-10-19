@@ -257,7 +257,7 @@ class Experiment[D: ObjectiveData, O]:
         # record the runtime configuration (can be re-run later independently)
         write_json(directory / "runtime.json", execution)
 
-        trainer_args, train_args, _ = construct_run(execution)
+        trainer_args, train_args = construct_run(execution)
         trainer = Trainer(**trainer_args)
 
         # run training session

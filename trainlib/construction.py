@@ -253,15 +253,16 @@ def _construct(
 
 def construct_run(
     run: Run,
-) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+) -> tuple[dict[str, Any], dict[str, Any]]:
     """
-    Construct fresh Trainer/train arguments and named evaluation loaders.
+    Construct Trainer/train arguments, including named evaluation loaders.
 
-    The input is a completed recipe from prepare_run. Seeding precedes all
-    construction. Data and splits are created before the estimator so model
-    architecture choices do not change the data drawn for a shared seed.
-    Evaluation loaders retain all examples, do not shuffle, and omit custom
-    training samplers.
+    The expected input is a complete run output from a call to ``prepare_run``,
+    which produces a self-consistent, ready-to-go Run config (which is
+    serializable). This function *builds* the actual component objects using
+    using that prepared spec, and readies them in the form expected by
+    ``Trainer`` construction (the ``trainer_args``) and by the loop
+    ``Trainer.train(...)`` (the ``train_args``).
     """
 
     # apply seed prior to any initialization
@@ -288,6 +289,7 @@ def construct_run(
     train_loader = _construct(
         loader, dataloader_map, "dataloader", dataset=datasets["train"]
     )
+    # eval dataloaders explicit avoid shuffling or dropping any samples
     eval_kwargs = {
         key: value
         for key, value in loader["kwargs"].items()
@@ -374,4 +376,4 @@ def construct_run(
         },
     }
 
-    return trainer_args, train_args, evaluation
+    return trainer_args, train_args

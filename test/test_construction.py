@@ -56,8 +56,8 @@ def test_construction_seeds_fresh_objects_and_keeps_eval_tail(
     recipe: Run,
 ) -> None:
     prepared = prepare_run(recipe)
-    first, training, evaluation = construct_run(prepared)
-    second, _, repeated_evaluation = construct_run(prepared)
+    first, training = construct_run(prepared)
+    second, repeated_training = construct_run(prepared)
 
     assert first["estimator"] is not second["estimator"]
     for left, right in zip(
@@ -71,10 +71,10 @@ def test_construction_seeds_fresh_objects_and_keeps_eval_tail(
     assert first["optimizer"].optimizer_comp is torch.optim.SGD
     assert isinstance(first["loss"].modules["criterion"], torch.nn.MSELoss)
 
-    batches = list(evaluation["val"])
+    batches = list(training["val_loader"])
     assert [len(batch["inputs"]) for batch in batches] == [4, 1]
     assert sum(len(batch["inputs"]) for batch in training["train_loader"]) == 4
-    for left, right in zip(batches, repeated_evaluation["val"], strict=True):
+    for left, right in zip(batches, repeated_training["val_loader"], strict=True):
         torch.testing.assert_close(left["inputs"], right["inputs"])
         torch.testing.assert_close(left["labels"], right["labels"])
 
@@ -93,9 +93,9 @@ def test_construction_preserves_named_auxiliary_and_final_splits(
     recipe["auxiliary_splits"] = ["test"]
     recipe["final_splits"] = ["val", "test"]
 
-    _, training, evaluation = construct_run(prepare_run(recipe))
+    _, training = construct_run(prepare_run(recipe))
 
-    assert training["aux_loaders"] == {"test": evaluation["test"]}
-    assert training["final_loaders"] == {
-        "val": evaluation["val"], "test": evaluation["test"],
-    }
+    assert set(training["aux_loaders"]) == {"test"}
+    assert set(training["final_loaders"]) == {"val", "test"}
+    assert training["final_loaders"]["val"] is training["val_loader"]
+    assert training["final_loaders"]["test"] is training["aux_loaders"]["test"]

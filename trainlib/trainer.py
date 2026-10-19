@@ -314,7 +314,7 @@ class Trainer[I, D: ObjectiveData, O]:
         *,
         session: str | None = None,
         epoch: int | None = None,
-    ) -> list[float]:
+    ) -> tuple[float, ...]:
         """
         Evaluate the estimator over a single epoch.
 
@@ -409,11 +409,9 @@ class Trainer[I, D: ObjectiveData, O]:
         if not loss_sums:
             raise ValueError(f"Evaluation loader {label!r} is empty")
 
-        avg_losses = [
+        return tuple(
             ls / lw for ls, lw in zip(loss_sums, loss_weights, strict=True)
-        ]
-
-        return avg_losses
+        )
 
     def _eval_loaders(
         self,
@@ -421,7 +419,11 @@ class Trainer[I, D: ObjectiveData, O]:
         val_loader: DataLoader[Any, D] | None = None,
         aux_loaders: Mapping[str, DataLoader[Any, D]] | None = None,
         reporting: ReportingSession[D, O] | None = None,
-    ) -> tuple[list[float], list[float] | None, *list[float]]:
+    ) -> tuple[
+        tuple[float, ...],
+        tuple[float, ...] | None,
+        Mapping[str, tuple[float, ...]] | None,
+    ]:
         """
         Evaluate estimator over each provided dataloader.
 
@@ -454,13 +456,14 @@ class Trainer[I, D: ObjectiveData, O]:
         if val_loader is not None:
             val_loss = self._eval_epoch(val_loader, "val", reporting)
 
-        aux_loaders = aux_loaders or {}
-        aux_losses = [
-            self._eval_epoch(aux_loader, name, reporting)
-            for name, aux_loader in aux_loaders.items()
-        ]
+        aux_losses = None
+        if aux_loaders is not None:
+            aux_losses = {
+                name: self._eval_epoch(aux_loader, name, reporting)
+                for name, aux_loader in aux_loaders.items()
+            }
 
-        return train_loss, val_loss, *aux_losses
+        return train_loss, val_loss, aux_losses
 
     def train(
         self,

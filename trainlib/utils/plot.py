@@ -1,9 +1,9 @@
 import math
 from typing import Any
 from pathlib import Path
-from collections.abc import Mapping
+from contextlib import contextmanager
+from collections.abc import Mapping, Iterator
 
-import matplotlib as mpl
 import matplotlib.pyplot as plt
 
 FILE = Path(__file__).parent.absolute()
@@ -20,26 +20,18 @@ def save_figure(figure: plt.Figure, path: str | Path) -> None:
         plt.close(figure)
 
 
-class use_style:
-    def __init__(
-        self,
-        style: list[str] | None = None,
-        **kwargs: str,
-    ) -> None:
-        super().__init__()
+@contextmanager
+def use_style(
+    style: list[str] | None = None,
+    **kwargs: Any,
+) -> Iterator[None]:
+    """Temporarily apply ordered styles, with keyword overrides applied last."""
 
-        if style is None:
-            style = [str(Path(FILE, "custom.mplstyle"))]
-        self.style = style + [kwargs]
-        self.previous_style = {}
+    if style is None:
+        style = [str(FILE / "custom.mplstyle")]
 
-    def __enter__(self) -> None:
-        self.previous_style = mpl.rcParams.copy()
-        if self.style is not None:
-            plt.style.use(self.style)
-
-    def __exit__(self, *args: str, **kwargs: str) -> None:
-        mpl.rcParams.update(self.previous_style)
+    with plt.style.context([*style, kwargs]):
+        yield
 
 
 def set_style(

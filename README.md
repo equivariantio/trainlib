@@ -113,7 +113,7 @@ Python version bumps and type system changes:
   on session-specific structured batch data. For instance, you can imagine an
   `Estimator`'s `forward` method accepting a typed batch like
 
-  ```
+  ```py
   def forward(self, batch: BatchKwargs): ...
 
   # or
@@ -125,7 +125,7 @@ Python version bumps and type system changes:
   want an inherited class to specifically operate on an inherited type of
   `BatchKwargs`
 
-  ```
+  ```py
   class BatchKwargs(TypedDict):
       inputs: Tensor
 
@@ -154,7 +154,7 @@ Python version bumps and type system changes:
   That is, you can formally require subclasses handle new batch attributes
   without breaking LSP. This could look like:
 
-  ```
+  ```py
   class A[Kw: BatchKwargs](Estimator):
       def forward(self, batch: Kw): ...
 
@@ -168,7 +168,7 @@ Python version bumps and type system changes:
   doesn't work is further *unpacking* `Kw` in this pattern into kwargs. That
   is,
 
-  ```
+  ```py
   class A[Kw: BatchKwargs](Estimator):
       def forward(self, **kwargs: Unpack[Kw]): ...
 
@@ -186,11 +186,12 @@ Python version bumps and type system changes:
 - At the time of writing, `trainlib` attempts to remain compatible with Python
   3.12. This means the convenient lazy evaluation of type annotations can't be
   fully embraced across the package, but we use `__future__` where possible to
-  make the transition easy when eventually bumping to 3.14+. For instance,
-  class definitions that need to reference the class type itself shouldn't use
-  string annotations but instead direct type references:
+  make the transition easy when eventually bumping to 3.14+ (since the imports
+  can just be removed at that time). For instance, class definitions that need
+  to reference the class type itself shouldn't use string annotations but
+  instead direct type references:
 
-  ```
+  ```py
   # not
   class RecordIndex:
       @overload
