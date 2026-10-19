@@ -36,7 +36,11 @@ def recipe() -> Run:
             },
             "dataloader": {
                 "name": "supervised_data_loader",
-                "kwargs": {"batch_size": 4, "shuffle": True, "drop_last": True},
+                "kwargs": {
+                    "batch_size": 4,
+                    "shuffle": True,
+                    "drop_last": True,
+                },
             },
             "split": {"fracs": {"train": 0.5, "val": 0.5}},
         },
@@ -50,6 +54,7 @@ def test_prepare_run_does_not_mutate_recipe(recipe: Run) -> None:
 
     assert prepared["measure"] == {"name": "regression_measure", "kwargs": {}}
     assert prepared["restore_best"] is True
+    assert prepared["data"]["split"]["kwargs"] == {}
     prepared["estimator"]["kwargs"]["input_dim"] = 99
     assert recipe == original
 
@@ -76,7 +81,9 @@ def test_construction_seeds_fresh_objects_and_keeps_eval_tail(
     batches = list(training["val_loader"])
     assert [len(batch["inputs"]) for batch in batches] == [4, 1]
     assert sum(len(batch["inputs"]) for batch in training["train_loader"]) == 4
-    for left, right in zip(batches, repeated_training["val_loader"], strict=True):
+    for left, right in zip(
+        batches, repeated_training["val_loader"], strict=True
+    ):
         torch.testing.assert_close(left["inputs"], right["inputs"])
         torch.testing.assert_close(left["labels"], right["labels"])
 
@@ -104,29 +111,47 @@ def test_construction_preserves_named_auxiliary_and_final_splits(
 
 
 @pytest.mark.parametrize("named", [False, True])
-def test_as_is_datasets_never_split(recipe, monkeypatch, named):
+def test_as_is_datasets_never_split(
+    recipe: Run,
+    monkeypatch: pytest.MonkeyPatch,
+    named: bool,
+) -> None:
     from trainlib.datasets.memory import RandomXYDataset
 
-    def unexpected_split(*args, **kwargs):
+    def unexpected_split(*args: object, **kwargs: object) -> None:
         raise AssertionError("As-is dataset must not be split")
 
     monkeypatch.setattr(RandomXYDataset, "split", unexpected_split)
     data = recipe["data"]
     del data["split"]
+    data["dataloader"]["kwargs"].update(shuffle=False, drop_last=False)
     if named:
         source = data.pop("dataset")
         heldout = deepcopy(source)
         heldout["kwargs"]["num_samples"] = 3
         data["datasets"] = {"test": heldout, "train": source}
     _, training = construct_run(prepare_run(recipe))
-    assert len(training["train_loader"].dataset) == 10
-    assert training["final_loaders"]["train"].dataset is training["train_loader"].dataset
+    train_batches = list(training["train_loader"])
+    final_batches = list(training["final_loaders"]["train"])
+    assert sum(len(batch["inputs"]) for batch in train_batches) == 10
+    for train, final in zip(train_batches, final_batches, strict=True):
+        torch.testing.assert_close(train["inputs"], final["inputs"])
+        torch.testing.assert_close(train["labels"], final["labels"])
     assert training["val_loader"] is None
     if named:
-        assert len(training["final_loaders"]["test"].dataset) == 3
+        assert (
+            sum(
+                len(batch["inputs"])
+                for batch in training["final_loaders"]["test"]
+            )
+            == 3
+        )
 
 
-@pytest.mark.parametrize("problem", ["both", "neither", "named_split", "unknown_final", "override_fracs"])
+@pytest.mark.parametrize(
+    "problem",
+    ["both", "neither", "named_split", "unknown_final", "override_fracs"],
+)
 def test_invalid_data_modes_are_rejected(recipe, problem):
     data = recipe["data"]
     if problem == "both":

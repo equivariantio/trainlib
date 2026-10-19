@@ -7,8 +7,8 @@ import pytest
 from trainlib.record import RecordIndex, RecordProcessor
 from trainlib.channel import Channel, ReducableChannel, ReportableChannel
 from trainlib.channels import LossChannel, RegressionChannel
-from trainlib.channels.regression import RegressionObservation
 from trainlib.utils.artifacts import read_records, write_records
+from trainlib.channels.regression import RegressionObservation
 
 
 class CountChannel(ReportableChannel[int, int, int]):
@@ -58,8 +58,12 @@ def test_loss_records_keep_reports_after_json_round_trip(
 ) -> None:
     records = RecordIndex()
     records.add(
-        LossChannel, ((6.0, 3.0), (8.0, 2.0)),
-        session="final", group="test", epoch=2, batch=0,
+        LossChannel,
+        ((6.0, 3.0), (8.0, 2.0)),
+        session="final",
+        group="test",
+        epoch=2,
+        batch=0,
     )
     path = tmp_path / "records.json"
 
@@ -99,8 +103,11 @@ def test_scores_require_one_snapshot_across_metrics_and_groups(
     records = RecordIndex()
     for group, epoch in [("val", 2), ("test", second_epoch)]:
         records.add(
-            LossChannel, ((6.0, 3.0), (8.0, 2.0)),
-            session="final", group=group, epoch=epoch,
+            LossChannel,
+            ((6.0, 3.0), (8.0, 2.0)),
+            session="final",
+            group=group,
+            epoch=epoch,
         )
     processor = RecordProcessor(records)
 
@@ -151,6 +158,7 @@ def test_regression_codec_and_reduction_preserve_dataset_metrics() -> None:
     ]
 
     assert restored == observations
+
     # Dataset-wide R² uses all three targets, not an average of batch scores.
     assert RegressionChannel.reduce(restored) == pytest.approx(
         {"mse": 5 / 3, "mae": 1.0, "r2": 3 / 8},

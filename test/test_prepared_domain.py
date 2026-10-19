@@ -35,15 +35,23 @@ def test_cache_hit_and_metadata_only_inventory(tmp_path, monkeypatch):
         assert len(opened) == 2
         assert list(opened) == [0, 1]
     assert opened[0] == b"one"
-    assert BytesExample(tmp_path, {"version": 2, "value": "one"}).key != first.key
+    assert (
+        BytesExample(tmp_path, {"version": 2, "value": "one"}).key != first.key
+    )
 
 
 def test_resource_and_manifest_digests(tmp_path):
     domain = BytesExample(tmp_path, {"value": "one"})
     with pytest.raises(ValueError, match="Artifact digest mismatch"):
         ArtifactDomain(domain.path, expected_digest="0" * 64)
-    assert domain.digest == hashlib.sha256((domain.path / "manifest.json").read_bytes()).hexdigest()
+    assert (
+        domain.digest
+        == hashlib.sha256(
+            (domain.path / "manifest.json").read_bytes()
+        ).hexdigest()
+    )
     (domain.path / "00000000.bin").write_bytes(b"two")
+
     # The inventory remains readable; content integrity is checked when read.
     reopened = ArtifactDomain(domain.path)
     assert len(reopened) == 2

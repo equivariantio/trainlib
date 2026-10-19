@@ -179,6 +179,7 @@ def _prepare_data(data: DataConfig | None) -> list[str]:
     ):
         raise ValueError("Split fractions must sum to one, with train > 0")
 
+    split.setdefault("kwargs", {})
     if {"fracs", "dataset"}.intersection(split["kwargs"]):
         raise ValueError("Split kwargs cannot override fracs or dataset")
 
