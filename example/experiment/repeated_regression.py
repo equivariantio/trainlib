@@ -123,7 +123,6 @@ if __name__ == "__main__":
         args.output,
         runs,
         common={
-            "dataset": {"name": "example_regression"},
             "device": "cpu",
             "optimizer": {
                 "name": "simple_optimizer",
@@ -144,16 +143,17 @@ if __name__ == "__main__":
                 "name": "regression_measure",
                 "kwargs": {"capture_inputs": True},
             },
-            "dataloader": {
-                "name": "supervised_data_loader",
-                "kwargs": {"batch_size": 32, "shuffle": True},
+            "data": {
+                "dataset": {"name": "example_regression"},
+                "dataloader": {
+                    "name": "supervised_data_loader",
+                    "kwargs": {"batch_size": 32, "shuffle": True},
+                },
+                "split": {
+                    "fracs": {"train": 256 / 448, "val": 64 / 448, "test": 128 / 448},
+                    "kwargs": {"shuffle_strata": False},
+                },
             },
-            "dataset_split_fracs": {
-                "train": 256 / 448,
-                "val": 64 / 448,
-                "test": 128 / 448,
-            },
-            "dataset_split_kwargs": {"shuffle_strata": False},
             "reporter": {
                 "name": "reporter",
                 "kwargs": {
