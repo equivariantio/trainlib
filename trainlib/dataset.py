@@ -239,7 +239,7 @@ class BatchedDataset[U, R, I](Dataset):
             index_in_batch: int
         """
 
-        raise NotImplementedError
+        ...
 
     @abstractmethod
     def _process_batch_data(
@@ -757,6 +757,7 @@ class CompositeBatchedDataset[U, R, I](BatchedDataset[U, R, I]):
     Dataset class for wrapping individual datasets.
 
     .. note::
+
         Because this remains a valid ``BatchedDataset``, we re-thread the
         generic type variables through the set of composed datasets. That is,
         they must have a common domain type ``Domain[U, R]``.
@@ -902,7 +903,7 @@ class BatchedSubset[U, R, I](BatchedDataset[U, R, I]):
         return len(self.indices)
 
 
-class HomogenousDataset[U, R, I](BatchedDataset[U, R, I]):
+class HomogeneousDataset[U, R, I](BatchedDataset[U, R, I]):
     """
     Batched dataset where batches are equally sized.
 
@@ -942,7 +943,7 @@ class HomogenousDataset[U, R, I](BatchedDataset[U, R, I]):
         return item_index // self._batch_size, item_index % self._batch_size
 
 
-class HeterogenousDataset[U, R, I](BatchedDataset[U, R, I]):
+class HeterogeneousDataset[U, R, I](BatchedDataset[U, R, I]):
     """
     Batched dataset where batches may have arbitrary size.
 
@@ -972,7 +973,29 @@ class HeterogenousDataset[U, R, I](BatchedDataset[U, R, I]):
         return prefix_sum
 
     def _get_dataset_len(self) -> int:
-        # type error below: no idea why this is flagged
+        """
+        Note: computing lengths of heterogeneous datasets in general requires
+        actually iterating over all batches and measuring their sizes. The
+        approach below simply offloads that to ``load_all()``, with the idea
+        being: if we're going to read and iterate over all batches, we may as
+        well cache them so we don't have to do that work again later when we
+        presumably want to use the data. But that is not a particularly
+        flexible default, provided this will throw an error if the dataset
+        doesn't explicitly allow unbounded caching. For huge datasets,
+        unbounded caching never really makes sense, but you of course *could*
+        still measure its size by iterating over batches without storing them
+        all in a cache.
+
+        So as a perfectly legitimate future update to this method, we should
+        allow iterating over all batches in a way that simply respects the set
+        max cache size to produce lengths.
+
+        Note that there are also downstream cases where loading all batches is
+        genuinely not needed when metadata on batch sizes are present. This
+        method should be overwritten in such cases to provide a vastly more
+        efficient size measurement operation.
+        """
+
         batches = self.load_all()
         batch_sizes = [len(batch) for batch in batches]
 
@@ -988,7 +1011,7 @@ class HeterogenousDataset[U, R, I](BatchedDataset[U, R, I]):
         return batch_index, index_in_batch
 
 
-class SequenceDataset[I](HomogenousDataset[int, I, I]):
+class SequenceDataset[I](HomogeneousDataset[int, I, I]):
     """
     Trivial dataset skeleton for sequence domains.
 

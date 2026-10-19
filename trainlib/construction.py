@@ -7,7 +7,7 @@ from math import isclose, isfinite
 from typing import Any
 from collections.abc import Mapping
 
-from trainlib.run import Run, Component
+from trainlib.run import Run, Component, DataConfig
 from trainlib.losses import loss_map
 from trainlib.channels import channel_map
 from trainlib.datasets import dataset_map
@@ -71,6 +71,130 @@ def resolve_components(
     return value
 
 
+def _prepare_component(
+    description: Any,
+    registry: Mapping[str, type[Any]],
+    kind: str,
+) -> None:
+    """
+    Validate and prepare a component config and fill its optional kwargs.
+    """
+
+    if not isinstance(description, dict) or not isinstance(
+        description.get("name"), str
+    ):
+        raise ValueError(f"Run requires a named {kind} description")
+    if description.keys() - {"name", "kwargs"}:
+        raise ValueError(f"Unknown {kind} description fields")
+
+    description.setdefault("kwargs", {})
+    if not isinstance(description["kwargs"], dict):
+        raise ValueError(f"{kind} kwargs must be a mapping")
+
+    get_cls_from_map(registry, description["name"], kind)
+
+
+def _prepare_data(data: DataConfig | None) -> list[str]:
+    """
+    Validate and prepare data-specific config.
+
+    This is factored out due to the marginally more involved composite data
+    piece of the config. All other items are mostly plainly specified directly
+    with their expected constructor args, but we also want to handle actions
+    *outside* the constructor scope for datasets/dataloaders (like splitting).
+    """
+
+    if (
+        not isinstance(data, dict)
+        or data.keys() - DataConfig.__annotations__.keys()
+    ):
+        raise ValueError(
+            "data must contain dataset or datasets, splits, and dataloader"
+        )
+
+    if ("dataset" in data) == ("datasets" in data):
+        raise ValueError(
+            "Provide exactly one of data.dataset or data.datasets"
+        )
+
+    _prepare_component(data.get("dataloader"), dataloader_map, "dataloader")
+
+    if "datasets" in data:
+        if "split" in data:
+            raise ValueError("data.split cannot accompany named datasets")
+
+        named = data["datasets"]
+        if (
+            not isinstance(named, dict)
+            or "train" not in named
+            or any(not isinstance(name, str) or not name for name in named)
+        ):
+            raise ValueError(
+                "data.datasets must map nonempty names and include train"
+            )
+
+        # stable order keeps seeded construction independent of JSON key order
+        order = [
+            name
+            for name in (
+                "train",
+                "val",
+                *sorted(named.keys() - {"train", "val"}),
+            )
+            if name in named
+        ]
+
+        data["datasets"] = {name: named[name] for name in order}
+        for name, component in data["datasets"].items():
+            _prepare_component(component, dataset_map, f"dataset {name}")
+
+        return order
+
+    _prepare_component(data["dataset"], dataset_map, "dataset")
+    if "split" not in data:
+        return ["train"]
+
+    split = data["split"]
+    if not isinstance(split, dict) or split.keys() - {"fracs", "kwargs"}:
+        raise ValueError("data.split must contain fracs and optional kwargs")
+
+    fractions = split.get("fracs")
+    if not isinstance(fractions, dict) or "train" not in fractions:
+        raise ValueError("Split fractions must include train")
+
+    if (
+        any(
+            not isinstance(name, str)
+            or not name
+            or type(fraction) not in {int, float}
+            or not isfinite(fraction)
+            or fraction < 0
+            for name, fraction in fractions.items()
+        )
+        or fractions["train"] <= 0
+        or not (
+            isclose(sum(fractions.values()), 1.0)
+            and sum(fractions.values()) <= 1.0
+        )
+    ):
+        raise ValueError("Split fractions must sum to one, with train > 0")
+
+    if {"fracs", "dataset"}.intersection(split["kwargs"]):
+        raise ValueError("Split kwargs cannot override fracs or dataset")
+
+    split["fracs"] = {
+        name: fractions[name]
+        for name in (
+            "train",
+            "val",
+            *sorted(fractions.keys() - {"train", "val"}),
+        )
+        if name in fractions
+    }
+
+    return [name for name, fraction in split["fracs"].items() if fraction > 0]
+
+
 def prepare_run(run: Run) -> Run:
     """
     Fill and check a complete run config object.
@@ -91,8 +215,6 @@ def prepare_run(run: Run) -> Run:
         "measure": None,
         "measure_channel": None,
         "reporter": {"name": "reporter", "kwargs": {}},
-        "dataset_split_fracs": {"train": 1.0},
-        "dataset_split_kwargs": {},
         "auxiliary_splits": [],
         "device": "cpu",
         "chkpt_dir": "chkpt/",
@@ -145,87 +267,30 @@ def prepare_run(run: Run) -> Run:
         "val_loss": loss_map,
         "measure": measure_map,
         "reporter": reporter_map,
-        "dataset": dataset_map,
-        "dataloader": dataloader_map,
     }
     for field, registry in registries.items():
         description = values.get(field)
         if description is None and field in {"val_loss", "measure"}:
             continue
 
-        if not isinstance(description, dict) or not isinstance(
-            description.get("name"), str
-        ):
-            raise ValueError(f"Run requires a named {field} description")
+        _prepare_component(description, registry, field)
 
-        if description.keys() - {"name", "kwargs"}:
-            raise ValueError(f"Unknown {field} description fields")
-
-        description.setdefault("kwargs", {})
-        if not isinstance(description["kwargs"], dict):
-            raise ValueError(f"{field} kwargs must be a mapping")
-
-        get_cls_from_map(registry, description["name"], field)
-
-    fractions = values["dataset_split_fracs"]
-    if not isinstance(fractions, dict) or "train" not in fractions:
-        raise ValueError("Dataset splits must include train")
-
-    if (
-        any(
-            not isinstance(name, str)
-            or not name
-            or type(fraction) not in {int, float}
-            or not isfinite(fraction)
-            or fraction < 0
-            for name, fraction in fractions.items()
-        )
-        or fractions["train"] <= 0
-        or not (
-            isclose(sum(fractions.values()), 1.0)
-            and sum(fractions.values()) <= 1.0
-        )
-    ):
-        raise ValueError(
-            "Named split fractions must sum to one, with train > 0"
-        )
-
-    # JSON object key order must not affect which examples enter each split.
-    values["dataset_split_fracs"] = {
-        name: fractions[name]
-        for name in (
-            "train",
-            "val",
-            *sorted(fractions.keys() - {"train", "val"}),
-        )
-        if name in fractions
-    }
-    if not isinstance(values["dataset_split_kwargs"], dict):
-        raise ValueError("Dataset split kwargs must be a mapping")
-
-    values.setdefault(
-        "final_splits",
-        [
-            name
-            for name, fraction in values["dataset_split_fracs"].items()
-            if fraction > 0
-        ],
-    )
+    available = _prepare_data(values.get("data"))
+    values.setdefault("final_splits", available)
     for field in ("auxiliary_splits", "final_splits"):
         names = values[field]
         if (
             not isinstance(names, list)
             or any(
                 not isinstance(name, str)
-                or name not in fractions
-                or fractions[name] <= 0
+                or name not in available
                 or (field == "auxiliary_splits" and name in {"train", "val"})
                 for name in names
             )
             or len(names) != len(set(names))
         ):
             raise ValueError(
-                f"{field} must name distinct positive splits; "
+                f"{field} must name distinct available datasets; "
                 "auxiliary_splits excludes train and val"
             )
 
@@ -269,23 +334,36 @@ def construct_run(
     seed_all_backends(run["seed"])
 
     # configure dataset splits and train/val/aux sets
-    dataset = _construct(run["dataset"], dataset_map, "dataset")
-    fractions = run["dataset_split_fracs"]
-    splits = dataset.split(
-        fracs=list(fractions.values()), **run["dataset_split_kwargs"]
-    )
+    data = run["data"]
+    if "datasets" in data:
+        datasets = {
+            name: _construct(component, dataset_map, f"dataset {name}")
+            for name, component in data["datasets"].items()
+        }
+    else:
+        dataset = _construct(data["dataset"], dataset_map, "dataset")
+        if "split" in data:
+            split = data["split"]
+            fractions = split["fracs"]
+            pieces = dataset.split(
+                fracs=list(fractions.values()), **split["kwargs"]
+            )
+            datasets = {
+                name: piece
+                for (name, fraction), piece in zip(
+                    fractions.items(), pieces, strict=True
+                )
+                if fraction > 0
+            }
+        else:
+            datasets = {"train": dataset}
 
-    datasets = dict(zip(fractions, splits, strict=True))
-    if not len(datasets["train"]):
-        raise ValueError("Training split must contain samples")
-    if any(
-        not len(datasets[name])
-        for name in {*run["auxiliary_splits"], *run["final_splits"]}
-    ):
-        raise ValueError("Requested evaluation splits must contain samples")
+    empty = [name for name, dataset in datasets.items() if not len(dataset)]
+    if empty:
+        raise ValueError(f"Configured datasets must contain samples: {empty}")
 
     # wrap datasets with dataloaders
-    loader = run["dataloader"]
+    loader = data["dataloader"]
     train_loader = _construct(
         loader, dataloader_map, "dataloader", dataset=datasets["train"]
     )

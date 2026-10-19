@@ -33,6 +33,26 @@ class Component(TypedDict):
     kwargs: NotRequired[dict[str, Any]]
 
 
+class DataSplit(TypedDict):
+    """
+    Optional post-construction dataset split config.
+    """
+
+    fracs: dict[str, float]
+    kwargs: NotRequired[dict[str, Any]]
+
+
+class DataConfig(TypedDict, total=False):
+    """
+    Config for supported data config, including splits or named datasets.
+    """
+
+    dataset: Component
+    datasets: dict[str, Component]
+    split: DataSplit
+    dataloader: Component
+
+
 class Run(TypedDict, total=False):
     """
     Configuration for constructing a Trainer and calling its train method.
@@ -56,10 +76,7 @@ class Run(TypedDict, total=False):
     measure: Component | None
     measure_channel: str | None
     reporter: Component
-    dataset: Component
-    dataloader: Component
-    dataset_split_fracs: dict[str, float]
-    dataset_split_kwargs: dict[str, Any]
+    data: DataConfig
     auxiliary_splits: list[str]
     final_splits: list[str]
     device: str

@@ -24,27 +24,11 @@
         "measure": {
             "name": "regression_measure"
         },
-        "dataset": {
-            "name": "random_xy_dataset",
-            "kwargs": {
-                "num_samples": 1024,
-                "input_dim": 2,
-                "output_dim": 2
-            }
-        },
-        "dataloader": {
-            "name": "supervised_data_loader",
-            "kwargs": {
-                "batch_size": 64,
-                "shuffle": true
-            }
-        },
-        "dataset_split_fracs": {
-            "train": 0.5,
-            "val": 0.25,
-            "test": 0.25
-        },
-        "final_splits": ["train", "val", "test"],
+        "final_splits": [
+            "train",
+            "val",
+            "test"
+        ],
         "reporter": {
             "name": "reporter",
             "kwargs": {
@@ -53,7 +37,31 @@
         },
         "trace_graph": true,
         "max_epochs": 30,
-        "stop_after_epochs": 8
+        "stop_after_epochs": 8,
+        "data": {
+            "dataset": {
+                "name": "random_xy_dataset",
+                "kwargs": {
+                    "num_samples": 1024,
+                    "input_dim": 2,
+                    "output_dim": 2
+                }
+            },
+            "dataloader": {
+                "name": "supervised_data_loader",
+                "kwargs": {
+                    "batch_size": 64,
+                    "shuffle": true
+                }
+            },
+            "split": {
+                "fracs": {
+                    "train": 0.5,
+                    "val": 0.25,
+                    "test": 0.25
+                }
+            }
+        }
     },
     "runs": {
         "mlp-small-1": {
@@ -197,8 +205,14 @@
         "mlp-large": "mlp-small"
     },
     "summary": {
-        "groups": ["test"],
-        "metrics": ["regression.mse", "regression.mae", "regression.r2"],
+        "groups": [
+            "test"
+        ],
+        "metrics": [
+            "regression.mse",
+            "regression.mae",
+            "regression.r2"
+        ],
         "publication": {
             "directions": {
                 "regression.r2": "max"

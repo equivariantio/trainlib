@@ -29,15 +29,17 @@ def recipe() -> Run:
         },
         "measure": {"name": "regression_measure"},
         "measure_channel": "regression_channel",
-        "dataset": {
-            "name": "random_xy_dataset",
-            "kwargs": {"num_samples": 10, "input_dim": 2, "output_dim": 1},
+        "data": {
+            "dataset": {
+                "name": "random_xy_dataset",
+                "kwargs": {"num_samples": 10, "input_dim": 2, "output_dim": 1},
+            },
+            "dataloader": {
+                "name": "supervised_data_loader",
+                "kwargs": {"batch_size": 4, "shuffle": True, "drop_last": True},
+            },
+            "split": {"fracs": {"train": 0.5, "val": 0.5}},
         },
-        "dataloader": {
-            "name": "supervised_data_loader",
-            "kwargs": {"batch_size": 4, "shuffle": True, "drop_last": True},
-        },
-        "dataset_split_fracs": {"train": 0.5, "val": 0.5},
     }
 
 
@@ -89,7 +91,7 @@ def test_prepare_run_rejects_missing_measure_channel(recipe: Run) -> None:
 def test_construction_preserves_named_auxiliary_and_final_splits(
     recipe: Run,
 ) -> None:
-    recipe["dataset_split_fracs"] = {"train": 0.4, "val": 0.3, "test": 0.3}
+    recipe["data"]["split"]["fracs"] = {"train": 0.4, "val": 0.3, "test": 0.3}
     recipe["auxiliary_splits"] = ["test"]
     recipe["final_splits"] = ["val", "test"]
 
@@ -99,3 +101,54 @@ def test_construction_preserves_named_auxiliary_and_final_splits(
     assert set(training["final_loaders"]) == {"val", "test"}
     assert training["final_loaders"]["val"] is training["val_loader"]
     assert training["final_loaders"]["test"] is training["aux_loaders"]["test"]
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_as_is_datasets_never_split(recipe, monkeypatch, named):
+    from trainlib.datasets.memory import RandomXYDataset
+
+    def unexpected_split(*args, **kwargs):
+        raise AssertionError("As-is dataset must not be split")
+
+    monkeypatch.setattr(RandomXYDataset, "split", unexpected_split)
+    data = recipe["data"]
+    del data["split"]
+    if named:
+        source = data.pop("dataset")
+        heldout = deepcopy(source)
+        heldout["kwargs"]["num_samples"] = 3
+        data["datasets"] = {"test": heldout, "train": source}
+    _, training = construct_run(prepare_run(recipe))
+    assert len(training["train_loader"].dataset) == 10
+    assert training["final_loaders"]["train"].dataset is training["train_loader"].dataset
+    assert training["val_loader"] is None
+    if named:
+        assert len(training["final_loaders"]["test"].dataset) == 3
+
+
+@pytest.mark.parametrize("problem", ["both", "neither", "named_split", "unknown_final", "override_fracs"])
+def test_invalid_data_modes_are_rejected(recipe, problem):
+    data = recipe["data"]
+    if problem == "both":
+        data["datasets"] = {"train": deepcopy(data["dataset"])}
+    elif problem == "neither":
+        del data["dataset"]
+    elif problem == "named_split":
+        data["datasets"] = {"train": data.pop("dataset")}
+    elif problem == "unknown_final":
+        recipe["final_splits"] = ["absent"]
+    else:
+        data["split"]["kwargs"] = {"fracs": [1.0]}
+    with pytest.raises(ValueError):
+        prepare_run(recipe)
+
+
+def test_named_dataset_order_is_canonical(recipe):
+    source = recipe["data"].pop("dataset")
+    del recipe["data"]["split"]
+    recipe["data"]["datasets"] = {
+        name: deepcopy(source) for name in ("test", "val", "train")
+    }
+    prepared = prepare_run(recipe)
+    assert list(prepared["data"]["datasets"]) == ["train", "val", "test"]
+    assert prepared["final_splits"] == ["train", "val", "test"]
