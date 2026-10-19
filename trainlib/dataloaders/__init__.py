@@ -1,3 +1,4 @@
+from trainlib.registry import ClassRegistry
 from trainlib.dataloader import DataLoader
 from trainlib.utils.text import camel_to_snake
 from trainlib.dataloaders.memory import (
@@ -9,7 +10,10 @@ _dataloaders = [
     SupervisedDataLoader,
     UnsupervisedDataLoader,
 ]
-dataloader_map: dict[str, type[DataLoader]] = {
-    camel_to_snake(_dataloader.__name__): _dataloader
-    for _dataloader in _dataloaders
-}
+dataloader_map = ClassRegistry(
+    "trainlib.dataloaders", DataLoader,
+    {
+        camel_to_snake(_dataloader.__name__): _dataloader
+        for _dataloader in _dataloaders
+    }
+)
