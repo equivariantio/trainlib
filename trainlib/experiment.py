@@ -82,7 +82,7 @@ class Experiment[R: Run](ABC):
             │   │   ├── records.json
             │   │   ├── runtime.json
             │   │   │
-            │   │   ├── state.pt
+            │   │   ├── state.pt (optional)
             │   │   │
             │   │   └── history.csv
             │   │   ...

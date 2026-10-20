@@ -1,7 +1,7 @@
 """
 Repeated regression using trainlib defaults and one domain-specific figure.
 
-Run from the package directory; see REPEATED.md for commands and artifacts.
+TrainRun from the package directory; see REPEATED.md for commands and artifacts.
 """
 
 from argparse import ArgumentParser
@@ -11,7 +11,7 @@ import torch
 import matplotlib.pyplot as plt
 from torch import nn, Tensor
 
-from trainlib.run import Run
+from trainlib.run import TrainRun
 from trainlib.domain import SequenceDomain
 from trainlib.dataset import TupleDataset
 from trainlib.datasets import dataset_map
@@ -106,7 +106,7 @@ if __name__ == "__main__":
         "mlp-large": [64, 64, 32],
     }
 
-    runs: dict[str, Run] = {
+    runs: dict[str, TrainRun] = {
         f"{name}-{seed}": {
             "group": name,
             "seed": seed,

@@ -205,7 +205,7 @@ class RunStore[R: Run]:
             │   ├── records.json
             │   ├── runtime.json
             │   │
-            │   ├── state.pt
+            │   ├── state.pt (optional)
             │   │
             │   └── history.csv
             │   ...
@@ -292,9 +292,10 @@ class RunStore[R: Run]:
         if there are missing items or inconsistencies. Note that this does
         *not* require the attempt be completed; barring an outer run status,
         this is effectively a prerequisite check for determining completeness.
+        State artifacts are owned by the execution subclass and are optional.
         """
 
-        artifacts = ("config.json", "result.json", "records.json", "state.pt")
+        artifacts = ("config.json", "result.json", "records.json")
         for artifact in artifacts:
             if not (attempt_dir / artifact).is_file():
                 raise FileNotFoundError(

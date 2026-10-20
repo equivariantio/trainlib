@@ -1,12 +1,15 @@
-"""Shared orchestration does not require a training configuration."""
+"""
+Shared orchestration does not require a training configuration.
+"""
 
 import random
+from pathlib import Path
 
 import pytest
 
-from trainlib.experiment import Experiment
+from trainlib.run import Run, RunStore
 from trainlib.record import RecordIndex
-from trainlib.run import Run
+from trainlib.experiment import Experiment
 
 
 class ValueRun(Run, total=False):
@@ -14,28 +17,49 @@ class ValueRun(Run, total=False):
 
 
 class ValueExperiment(Experiment[ValueRun]):
-    def _execute(self, spec, directory, *, progress, console):
+    def _execute(self, spec, directory, *, progress, console) -> None:
         self.runstore.save(
             directory, RecordIndex(),
             {"test": {"value": spec["value"], "draw": random.random()}},
         )
 
 
-def test_non_training_run_and_resume(tmp_path):
+def test_non_training_run_and_resume(tmp_path) -> None:
     experiment = ValueExperiment(
         tmp_path / "runs", {"first": {"value": 2.0}, "second": {"value": 3.0}},
         common={"seed": 7},
     )
+
     result = experiment.run(analyze=False, progress=False, console=False)
     assert len(result["completed"]) == 2
+
     first = experiment.runstore.result(experiment.runs["first"])
     second = experiment.runstore.result(experiment.runs["second"])
     assert first["test"]["draw"] == second["test"]["draw"]
+
     attempt = experiment.runstore.attempt_directory(experiment.runs["first"])
     experiment.run(resume=True, analyze=False, progress=False, console=False)
     assert experiment.runstore.attempt_directory(experiment.runs["first"]) == attempt
 
 
-def test_base_requires_execution(tmp_path):
+def test_base_requires_execution(tmp_path) -> None:
     with pytest.raises(TypeError):
         Experiment(tmp_path, {"run": {}})
+
+
+@pytest.mark.parametrize(
+    "artifact", ["config.json", "result.json", "records.json"],
+)
+def test_completed_run_requires_core_artifacts(
+    tmp_path: Path, artifact: str,
+) -> None:
+    store = RunStore(tmp_path / "runs")
+    spec = {"name": "one", "seed": 0}
+    with store.session([spec]):
+        with store.attempt(spec) as directory:
+            store.save(directory, RecordIndex(), {"test": {"value": 1.0}})
+
+    (directory / artifact).unlink()
+
+    with pytest.raises(FileNotFoundError, match="Missing run artifact"):
+        store.result(spec)

@@ -1,8 +1,8 @@
-from trainlib.experiment import Experiment
+from trainlib.run import Run
+from trainlib.record import RecordIndex
 from trainlib.plotter import Plotter
 from trainlib.tabulator import Tabulator
-from trainlib.record import RecordIndex
-from trainlib.run import Run
+from trainlib.experiment import Experiment
 
 
 class ReportExperiment(Experiment[Run]):
@@ -33,11 +33,20 @@ def test_custom_processors_receive_run_and_summary_calls(tmp_path):
             calls.append("plots-summary")
 
     experiment = ReportExperiment(
-        tmp_path / "experiment", {"one": {}}, plotter=Figures, tabulator=Tables,
+        tmp_path / "experiment",
+        {"one": {}},
+        plotter=Figures,
+        tabulator=Tables,
     )
     experiment.run(analyze=False, progress=False, console=False)
     experiment.analyze(publication={}, resamples=10)
-    assert calls == ["tables-summary", "publication", "tables-run", "plots-run", "plots-summary"]
+    assert calls == [
+        "tables-summary",
+        "publication",
+        "tables-run",
+        "plots-run",
+        "plots-summary",
+    ]
     calls.clear()
     experiment.analyze(plots=False, resamples=10)
     assert calls == ["tables-summary", "tables-run"]
