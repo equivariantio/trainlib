@@ -3,13 +3,18 @@ Textual and tabular reports from recorded observations.
 """
 
 import sys
-from typing import TextIO
+from typing import Any, TextIO
 from pathlib import Path
+from collections.abc import Mapping
 
 import pandas as pd
 
 from trainlib.record import RecordProcessor
-from trainlib.utils.tables import tex_escape
+from trainlib.utils.tables import (
+    tex_escape,
+    write_summary,
+    write_publication_table,
+)
 from trainlib.utils.artifacts import write_bytes
 
 
@@ -23,9 +28,8 @@ class Tabulator(RecordProcessor):
     Channels define reduction and report columns without subclassing.
     Override ``tables()`` only for a different layout. Text and file
     rendering use those same tables, so custom observations need no live
-    Trainer/session. Multi-run score aggregation and publication layouts remain
-    utility functions; they have a different input contract from per-epoch
-    observation histories.
+    Trainer/session. Multi-run summaries are passed explicitly to write_summary
+    and write_publication; their rendering delegates to the table utilities.
     """
 
     def tables(
@@ -51,6 +55,37 @@ class Tabulator(RecordProcessor):
                 tables[group] = table
 
         return tables
+
+    def write_run(self, output: str | Path) -> None:
+        """
+        Write the standard training history and final-evaluation tables.
+        """
+
+        output = Path(output)
+        if len(self.record_index.select(session="train")):
+            self.write(output / "history.csv", session="train")
+
+        if len(self.record_index.select(session="final")):
+            for extension in ("csv", "txt", "tex"):
+                self.write(output / f"final.{extension}", session="final")
+
+    def write_summary(
+        self, summary: Mapping[str, Any], output: str | Path
+    ) -> None:
+        """
+        Write an aggregated experiment summary.
+        """
+
+        write_summary(summary, Path(output))
+
+    def write_publication(
+        self, summary: Mapping[str, Any], output: str | Path, **kwargs: Any
+    ) -> None:
+        """
+        Write publication tables from an explicit aggregated summary.
+        """
+
+        write_publication_table(summary, Path(output), **kwargs)
 
     def text(
         self,

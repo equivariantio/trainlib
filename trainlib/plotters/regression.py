@@ -31,6 +31,11 @@ class RegressionPlotter(Plotter[Any, RegressionObservation]):
             record_index=record_index, prediction_data=pairs or None
         )
 
+    def write_run(self, output: str | Path) -> None:
+        """Write standard histories and regression prediction diagnostics."""
+        super().write_run(output)
+        self.write_predictions(output)
+
     def write_predictions(self, output: str | Path) -> None:
         """Write prediction/residual plots when final observations exist."""
 

@@ -2,16 +2,16 @@ import argparse
 from pathlib import Path
 from argparse import _SubParsersAction
 
-from trainlib.run import Run
+from trainlib.run import TrainRun
 from trainlib.trainer import Trainer
 from trainlib.estimator import Estimator
 from trainlib.cli.config import add_parameters, read_parameters
-from trainlib.construction import prepare_run, construct_run
+from trainlib.construction import prepare_train_run, construct_train_run
 from trainlib.utils.artifacts import write_json
 
 
 def run(
-    config: Run,
+    config: TrainRun,
     *,
     load_only: bool = False,
     output: str | Path | None = None,
@@ -25,7 +25,7 @@ def run(
     directory. load_only constructs the Trainer without performing training.
     """
 
-    recipe = prepare_run(config)
+    recipe = prepare_train_run(config)
     execution = dict(recipe)
     if output is not None:
         directory = Path(output)
@@ -33,7 +33,7 @@ def run(
         execution["tblog_dir"] = str(directory / "tensorboard")
         write_json(directory / "config.json", recipe)
 
-    trainer_args, train_args = construct_run(execution)
+    trainer_args, train_args = construct_train_run(execution)
     trainer = Trainer(**trainer_args)
     if load_only:
         return trainer

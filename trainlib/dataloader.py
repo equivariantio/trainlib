@@ -88,6 +88,11 @@ class DataLoader[B, D: ObjectiveData](ABC):
     ) -> None:
         self._dataloader = TorchDataLoader(dataset, **dataloader_kwargs)
 
+    @property
+    def dataset(self) -> BatchedDataset:
+        """Dataset supplying this loader's batches."""
+        return self._dataloader.dataset
+
     @abstractmethod
     def batch_to_objective(self, batch_data: B) -> D:
         """

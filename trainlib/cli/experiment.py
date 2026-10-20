@@ -1,26 +1,32 @@
-"""Named-run experiments using the same Run recipes as the train command."""
+"""Named-run experiments using the same TrainRun recipes as the train command."""
 
 import argparse
 from typing import Any, Required, TypedDict
 from pathlib import Path
 from argparse import _SubParsersAction
 
-from trainlib.run import Run
+from trainlib.run import TrainRun, Component
+from trainlib.plotters import plotter_map
+from trainlib.tabulators import tabulator_map
+from trainlib.construction import get_cls_from_map
 from trainlib.cli.config import add_parameters, read_parameters
-from trainlib.experiment import Experiment, AnalysisKwargs
+from trainlib.experiment import AnalysisKwargs
+from trainlib.experiments.train import TrainExperiment
 
 
 class ExperimentConfig(TypedDict, total=False):
     """
-    Named Run configurations with shared settings and analysis options.
+    Named TrainRun configurations with shared settings and analysis options.
     """
 
-    runs: Required[dict[str, Run]]
+    runs: Required[dict[str, TrainRun]]
     output: str
-    common: Run
+    common: TrainRun
     metadata: dict[str, Any]
     comparisons: dict[str, str]
     summary: AnalysisKwargs
+    plotter: Component
+    tabulator: Component
 
 
 def run(
@@ -69,12 +75,26 @@ def run(
     if unknown:
         raise ValueError(f"Unknown summary fields: {sorted(unknown)}")
 
-    experiment = Experiment(
+    reports = {}
+    for kind, registry in (("plotter", plotter_map), ("tabulator", tabulator_map)):
+        component = config.get(kind, {"name": kind})
+        if (
+            not isinstance(component, dict)
+            or component.keys() - {"name", "kwargs"}
+            or not isinstance(component.get("name"), str)
+            or not isinstance(component.get("kwargs", {}), dict)
+        ):
+            raise ValueError(f"{kind} requires name and optional kwargs")
+        reports[kind] = get_cls_from_map(registry, component["name"], kind)
+        reports[f"{kind}_kwargs"] = component.get("kwargs", {})
+
+    experiment = TrainExperiment(
         directory,
         runs,
         common=config.get("common"),
         metadata=config.get("metadata"),
         comparisons=config.get("comparisons"),
+        **reports,
     )
 
     if analyze_only:

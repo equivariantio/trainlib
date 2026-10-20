@@ -54,6 +54,18 @@ class DataConfig(TypedDict, total=False):
 
 
 class Run(TypedDict, total=False):
+    """Serializable identity shared by model evaluation/update runs.
+
+    Specialized run types define their own components and execution settings.
+    Experiment supplies name; preparation defaults seed when omitted.
+    """
+
+    name: str
+    group: str
+    seed: int
+
+
+class TrainRun(Run, total=False):
     """
     Configuration for constructing a Trainer and calling its train method.
 
@@ -66,9 +78,6 @@ class Run(TypedDict, total=False):
     defaults to name during analysis. It does not select an estimator.
     """
 
-    name: str
-    group: str
-    seed: int
     estimator: Component
     optimizer: Component
     loss: Component
@@ -91,7 +100,7 @@ class Run(TypedDict, total=False):
     restore_best: bool
 
 
-class RunStore:
+class RunStore[R: Run]:
     """
     Centralized manager for run manifests, checkpoints, and saved results.
 
@@ -151,7 +160,7 @@ class RunStore:
 
         return saved
 
-    def spec(self, name: str) -> Run:
+    def spec(self, name: str) -> R:
         """
         Get the spec for a recorded run.
 
@@ -177,7 +186,7 @@ class RunStore:
 
         return self.manifest["runs"][self.run_key({"name": name})]
 
-    def run_directory(self, spec: Run) -> Path:
+    def run_directory(self, spec: R) -> Path:
         """
         Get the path where the provided spec will store artifacts.
 
@@ -213,7 +222,7 @@ class RunStore:
         run_dir = self.output / "runs" / run_key
         return run_dir
 
-    def status(self, spec: Run) -> tuple[str, str] | None:
+    def status(self, spec: R) -> tuple[str, str] | None:
         """
         Read the status data for the provided run spec.
 
@@ -247,7 +256,7 @@ class RunStore:
         status_data = read_json(status_file)
         return status_data["state"], status_data["attempt"]
 
-    def attempt_directory(self, spec: Run) -> Path | None:
+    def attempt_directory(self, spec: R) -> Path | None:
         """
         Get the path to the completed attempt for the provided run spec.
 
@@ -275,7 +284,7 @@ class RunStore:
 
         return attempt_dir
 
-    def check(self, attempt_dir: Path, spec: Run) -> None:
+    def check(self, attempt_dir: Path, spec: R) -> None:
         """
         Check consistency of artifacts in an attempt with the provided spec.
 
@@ -303,7 +312,7 @@ class RunStore:
         if not (spec_valid and scheme_valid and config_valid):
             raise ValueError("Run configuration invalid")
 
-    def verify(self, specs: Iterable[Run]) -> None:
+    def verify(self, specs: Iterable[R]) -> None:
         """
         Check provided run specs against the stored manifest.
 
@@ -326,7 +335,7 @@ class RunStore:
     @contextmanager
     def session(
         self,
-        specs: list[Run],
+        specs: list[R],
         *,
         resume: bool = False,
     ) -> Generator[None, None, None]:
@@ -366,7 +375,7 @@ class RunStore:
             yield
 
     @contextmanager
-    def attempt(self, spec: Run) -> Generator[Path, None, None]:
+    def attempt(self, spec: R) -> Generator[Path, None, None]:
         """
         Record attempt status and commit after required outputs exist.
         """
@@ -413,7 +422,7 @@ class RunStore:
         *,
         groups: Sequence[str] | None = None,
         seeds: Sequence[int] | None = None,
-    ) -> list[Run]:
+    ) -> list[R]:
         """
         Select registered runs by group and seed.
 
@@ -442,7 +451,7 @@ class RunStore:
 
     def records(
         self,
-        spec: Run,
+        spec: R,
         channels: Iterable[type[Channel[Any, Any]]],
     ) -> RecordIndex:
         """
@@ -464,7 +473,7 @@ class RunStore:
 
         return read_records(attempt_dir / "records.json", channels)
 
-    def result(self, spec: Run) -> Scores | None:
+    def result(self, spec: R) -> Scores | None:
         """
         Read and sanitize results (scores) from a completed run spec.
         """

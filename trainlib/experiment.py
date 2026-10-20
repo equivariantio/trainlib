@@ -1,26 +1,23 @@
 """
-Lightweight orchestration of independent Trainer runs
+Lightweight orchestration of independent model evaluation/update runs
 """
 
+import json
+from abc import ABC, abstractmethod
 from copy import deepcopy
-from typing import Any, TypedDict
+from typing import Any, cast, TypedDict
 from pathlib import Path
 from collections.abc import Mapping, Callable, Iterable, Sequence
 
 from tqdm import tqdm
 
 from trainlib.run import Run, RunStore
-from trainlib.record import RecordIndex, RecordProcessor
+from trainlib.record import RecordIndex
 from trainlib.channel import Channel
 from trainlib.plotter import Plotter, RecordFigure
-from trainlib.trainer import Trainer
-from trainlib.channels import channel_map, LossChannel, DurationChannel
-from trainlib.objective import ObjectiveData
 from trainlib.tabulator import Tabulator
-from trainlib.utils.plot import use_style, save_figure, plot_run_summary
-from trainlib.construction import prepare_run, construct_run
-from trainlib.utils.tables import write_summary, write_publication_table
-from trainlib.utils.artifacts import write_json
+from trainlib.utils.plot import use_style, save_figure
+from trainlib.utils.session import seed_all_backends
 from trainlib.utils.statistics import (
     summarize,
     paired_differences,
@@ -44,16 +41,13 @@ class AnalysisKwargs(TypedDict, total=False):
     regenerate_runs: bool
 
 
-class Experiment[D: ObjectiveData, O]:
+class Experiment[R: Run](ABC):
     """
-    Execution manager for model training experiments.
+    Execution manager for model evaluation/update experiments.
 
-    Experiments are generic in the structure of objective data (``D``) and a
-    measurement type (``O``), and executed Trainers share these type variables.
-    Each ``Run`` configuration corresponds to a particular estimator config,
-    objective components, data loaders and training parameters. Experiment
-    constructs a Trainer and Reporter for each attempt using those components
-    and its managed execution settings.
+    Experiments are generic in their supported run configuration. Concrete
+    subclasses prepare those configurations and execute attempts; the base
+    owns run storage, lifecycle, and record-based analysis.
 
     An optional ``build`` function completes each named ``Run`` after common
     fields are merged. It returns configuration descriptions before any live
@@ -69,7 +63,7 @@ class Experiment[D: ObjectiveData, O]:
       writes to disk) of experiment metadata, run checkpoints, etc.
     - ``Tabulator`` and ``Plotter`` prepare record-based outputs.
 
-    Trainer owns final evaluation; Experiment summarizes its saved records.
+    Execution supplies final scores; Experiment summarizes saved records.
 
     The Experiment directory structure is shaped as follows:
 
@@ -101,46 +95,89 @@ class Experiment[D: ObjectiveData, O]:
     def __init__(
         self,
         output: str | Path,
-        runs: Mapping[str, Run],
+        runs: Mapping[str, R],
         *,
-        common: Run | None = None,
-        build: Callable[[Run], Run] | None = None,
+        common: R | None = None,
+        build: Callable[[R], R] | None = None,
         figures: Mapping[str, RecordFigure] | None = None,
         comparisons: Mapping[str, str] | None = None,
         metadata: Mapping[str, Any] | None = None,
         channels: Iterable[type[Channel[Any, Any]]] = (),
+        plotter: type[Plotter] = Plotter,
+        tabulator: type[Tabulator] = Tabulator,
+        plotter_kwargs: Mapping[str, Any] | None = None,
+        tabulator_kwargs: Mapping[str, Any] | None = None,
     ) -> None:
         if not runs:
             raise ValueError("Provide named runs")
 
-        self.runs: dict[str, Run] = {}
+        self.runs: dict[str, R] = {}
         for name, partial in runs.items():
             if not isinstance(name, str) or not name:
                 raise ValueError("Run names must be non-empty strings")
 
-            fields: Run = deepcopy({**(common or {}), **partial, "name": name})
+            fields = cast(
+                R, deepcopy({**(common or {}), **partial, "name": name})
+            )
             completed = fields if build is None else build(fields)
 
-            # names and training record session managed by the experiment
-            self.runs[name] = prepare_run(
-                {
-                    **completed,
-                    "name": name,
-                    "session_name": "train",
-                }
+            # run names are managed by the experiment
+            self.runs[name] = self.prepare(
+                cast(R, {**completed, "name": name})
             )
+
+        for cls, base in ((plotter, Plotter), (tabulator, Tabulator)):
+            if not isinstance(cls, type) or not issubclass(cls, base):
+                raise TypeError(f"Provide a {base.__name__} subclass")
+
+        self.plotter = plotter
+        self.tabulator = tabulator
+        self.plotter_kwargs = dict(plotter_kwargs or {})
+        self.tabulator_kwargs = dict(tabulator_kwargs or {})
+        for kwargs in (self.plotter_kwargs, self.tabulator_kwargs):
+            if "record_index" in kwargs:
+                raise ValueError("Experiment supplies record_index")
+        if {
+            "trainer",
+            "dataloaders",
+            "kw_to_actual",
+            "prediction_data",
+        } & self.plotter_kwargs.keys():
+            raise ValueError("Experiment plotters operate on saved records")
 
         self.figures = dict(figures or {})
         self.comparisons = dict(comparisons or {})
-        self.runstore = RunStore(output, metadata=metadata)
+        self.runstore = RunStore[R](output, metadata=metadata)
 
-        definitions = RecordIndex(channels=(LossChannel, DurationChannel))
-        definitions.register(*channels)
+        definitions = RecordIndex(channels=channels)
         for run in self.runs.values():
-            if run["measure_channel"] is not None:
-                definitions.register(channel_map[run["measure_channel"]])
-
+            definitions.register(*self.run_channels(run))
         self.channels = definitions.channels
+
+    def prepare(self, spec: R) -> R:
+        """
+        Validate spec structure with a few value checks.
+        """
+
+        values = json.loads(json.dumps({"seed": 0, **spec}, allow_nan=False))
+        for key in ("name", "group"):
+            if key in values and (
+                not isinstance(values[key], str) or not values[key]
+            ):
+                raise ValueError(f"Run {key} must be a non-empty string")
+
+        seed = values["seed"]
+        if type(seed) is not int or not 0 <= seed < 2**32:
+            raise ValueError("Seed must be an integer in [0, 2**32)")
+
+        return cast(R, values)
+
+    def run_channels(self, spec: R) -> Iterable[type[Channel[Any, Any]]]:
+        """
+        Channels required to reload this run's records without execution.
+        """
+
+        return ()
 
     def run(
         self,
@@ -195,6 +232,7 @@ class Experiment[D: ObjectiveData, O]:
 
                 try:
                     with self.runstore.attempt(spec) as directory:
+                        seed_all_backends(spec["seed"])
                         self._execute(
                             spec,
                             directory,
@@ -215,11 +253,12 @@ class Experiment[D: ObjectiveData, O]:
 
                 bar.update(1)
 
-        result = {"completed": completed, "failures": failures}
+            result = {"completed": completed, "failures": failures}
+
         if (
             analyze
             and completed
-            and any(spec["final_splits"] for spec in self.runs.values())
+            and any(self.runstore.result(spec) for spec in self.runs.values())
         ):
             result["summary"] = self.analyze(
                 allow_partial=bool(failures),
@@ -228,58 +267,17 @@ class Experiment[D: ObjectiveData, O]:
 
         return result
 
+    @abstractmethod
     def _execute(
-        self,
-        spec: Run,
-        directory: Path,
-        *,
-        progress: bool,
-        console: bool,
+        self, spec: R, directory: Path, *, progress: bool, console: bool
     ) -> None:
         """
-        Build components and execute the provided run spec.
+        Execute an attempt and save its records/scores through RunStore.
+
+        The run seed is applied before entry. Exceptions fail this attempt.
+        Subclasses own construction, execution, and optional state artifacts.
         """
-
-        execution = deepcopy(spec)
-        execution["chkpt_dir"] = str(directory / "checkpoints")
-        execution["tblog_dir"] = str(directory / "tensorboard")
-
-        # update reporting config to play nice with outer experiment logging
-        reporting = execution["reporter"].setdefault("kwargs", {})
-        reporting.update(
-            run_label=spec["name"],
-            progress_position=1,
-            progress=progress and reporting.get("progress", True),
-            console=console and reporting.get("console", True),
-            metadata={**(reporting.get("metadata") or {}), "run": spec},
-        )
-
-        # record the runtime configuration (can be re-run later independently)
-        write_json(directory / "runtime.json", execution)
-
-        trainer_args, train_args = construct_run(execution)
-        trainer = Trainer(**trainer_args)
-
-        # run training session
-        trainer.train(**train_args)
-
-        # save trainer state checkpoint after completion
-        trainer.save_state(directory / "state.pt")
-
-        # get records observed after model selection
-        final = trainer.record_index.select(session="final")
-
-        # summarize final evaluations recorded by Trainer; this is suitable for
-        # .scores() because it's a single epoch snapshot
-        scores = {}
-        if len(final):
-            scores = RecordProcessor(final).scores("final")
-
-        # save records and scores to disk for the run attempt
-        self.runstore.save(directory, trainer.record_index, scores)
-
-        # write result
-        self.write_run(trainer.record_index, directory)
+        ...
 
     def records(self, name: str) -> RecordIndex:
         """
@@ -304,19 +302,16 @@ class Experiment[D: ObjectiveData, O]:
         summary table.
         """
 
-        report = Tabulator(records)
-
-        if len(records.select(session="train")):
-            report.write(output / "history.csv", session="train")
-        if len(records.select(session="final")):
-            for extension in ("csv", "txt", "tex"):
-                report.write(output / f"final.{extension}", session="final")
+        self.tabulator(
+            record_index=records, **self.tabulator_kwargs
+        ).write_run(output)
 
         if not plots:
             return
 
-        # plot metric curves for the training session
-        Plotter(record_index=records).write_diagnostics(output)
+        self.plotter(record_index=records, **self.plotter_kwargs).write_run(
+            output
+        )
 
         # create and save any custom figures
         with use_style():
@@ -389,10 +384,15 @@ class Experiment[D: ObjectiveData, O]:
         )
         summary.update(metadata=self.runstore.metadata, missing_runs=missing)
         output = self.runstore.output / "analysis"
-        write_summary(summary, output)
+
+        report = self.tabulator(
+            record_index=RecordIndex(channels=self.channels),
+            **self.tabulator_kwargs,
+        )
+        report.write_summary(summary, output)
 
         if publication is not None:
-            write_publication_table(summary, output, **dict(publication))
+            report.write_publication(summary, output, **dict(publication))
 
         selected = {row["variant"] for row in observations}
         references = {
@@ -403,13 +403,13 @@ class Experiment[D: ObjectiveData, O]:
 
         if references:
             deltas = paired_differences(summary, references)
-            write_summary(deltas, output / "paired-differences")
+            report.write_summary(deltas, output / "paired-differences")
 
             if publication is not None:
-                write_publication_table(
+                report.write_publication(
                     deltas,
                     output / "paired-differences",
-                    rank=False,
+                    **{**dict(publication), "rank": False},
                 )
 
         if regenerate_runs:
@@ -421,6 +421,9 @@ class Experiment[D: ObjectiveData, O]:
                 )
 
         if plots:
-            plot_run_summary(summary, output / "performance.pdf")
+            self.plotter(
+                record_index=RecordIndex(channels=self.channels),
+                **self.plotter_kwargs,
+            ).write_summary(summary, output)
 
         return summary

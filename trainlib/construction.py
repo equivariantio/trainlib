@@ -7,7 +7,7 @@ from math import isclose, isfinite
 from typing import Any
 from collections.abc import Mapping
 
-from trainlib.run import Run, Component, DataConfig
+from trainlib.run import TrainRun, Component, DataConfig
 from trainlib.losses import loss_map
 from trainlib.channels import channel_map
 from trainlib.datasets import dataset_map
@@ -83,7 +83,7 @@ def _prepare_component(
     if not isinstance(description, dict) or not isinstance(
         description.get("name"), str
     ):
-        raise ValueError(f"Run requires a named {kind} description")
+        raise ValueError(f"TrainRun requires a named {kind} description")
     if description.keys() - {"name", "kwargs"}:
         raise ValueError(f"Unknown {kind} description fields")
 
@@ -196,20 +196,20 @@ def _prepare_data(data: DataConfig | None) -> list[str]:
     return [name for name, fraction in split["fracs"].items() if fraction > 0]
 
 
-def prepare_run(run: Run) -> Run:
+def prepare_train_run(run: TrainRun) -> TrainRun:
     """
     Fill and check a complete run config object.
 
-    The provided ``Run`` instance should include all desired components for the
+    The provided ``TrainRun`` instance should include all desired components for the
     run instance in question. This function then extends that object with
     default settings and performs consistency checks on key attributes.
     """
 
-    unknown = run.keys() - Run.__annotations__.keys()
+    unknown = run.keys() - TrainRun.__annotations__.keys()
     if unknown:
         raise ValueError(f"Unknown run fields: {sorted(unknown)}")
 
-    values: Run = {
+    values: TrainRun = {
         "name": "run",
         "seed": 0,
         "val_loss": None,
@@ -234,15 +234,15 @@ def prepare_run(run: Run) -> Run:
         values = json.loads(json.dumps(values, allow_nan=False))
     except (TypeError, ValueError) as error:
         raise ValueError(
-            "Run fields must be JSON-compatible descriptions"
+            "TrainRun fields must be JSON-compatible descriptions"
         ) from error
 
     if not isinstance(values["name"], str) or not values["name"]:
-        raise ValueError("Run name must be non-empty")
+        raise ValueError("TrainRun name must be non-empty")
     if "group" in values and (
         not isinstance(values["group"], str) or not values["group"]
     ):
-        raise ValueError("Run group label must be non-empty")
+        raise ValueError("TrainRun group label must be non-empty")
 
     seed = values["seed"]
     if type(seed) is not int or not 0 <= seed < 2**32:
@@ -298,7 +298,7 @@ def prepare_run(run: Run) -> Run:
     return values
 
 
-def _construct(
+def construct_component(
     component: Component,
     registry: Mapping[str, type[Any]],
     kind: str,
@@ -317,14 +317,14 @@ def _construct(
     return cls(**{**kwargs, **extra})
 
 
-def construct_run(
-    run: Run,
+def construct_train_run(
+    run: TrainRun,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """
     Construct Trainer/train arguments, including named evaluation loaders.
 
-    The expected input is a complete run output from a call to ``prepare_run``,
-    which produces a self-consistent, ready-to-go Run config (which is
+    The expected input is a complete run output from a call to ``prepare_train_run``,
+    which produces a self-consistent, ready-to-go TrainRun config (which is
     serializable). This function *builds* the actual component objects using
     using that prepared spec, and readies them in the form expected by
     ``Trainer`` construction (the ``trainer_args``) and by the loop
@@ -338,11 +338,11 @@ def construct_run(
     data = run["data"]
     if "datasets" in data:
         datasets = {
-            name: _construct(component, dataset_map, f"dataset {name}")
+            name: construct_component(component, dataset_map, f"dataset {name}")
             for name, component in data["datasets"].items()
         }
     else:
-        dataset = _construct(data["dataset"], dataset_map, "dataset")
+        dataset = construct_component(data["dataset"], dataset_map, "dataset")
         if "split" in data:
             split = data["split"]
             fractions = split["fracs"]
@@ -365,7 +365,7 @@ def construct_run(
 
     # wrap datasets with dataloaders
     loader = data["dataloader"]
-    train_loader = _construct(
+    train_loader = construct_component(
         loader, dataloader_map, "dataloader", dataset=datasets["train"]
     )
     # eval dataloaders explicit avoid shuffling or dropping any samples
@@ -377,7 +377,7 @@ def construct_run(
     eval_kwargs.update(shuffle=False, drop_last=False)
 
     evaluation = {
-        name: _construct(
+        name: construct_component(
             {"name": loader["name"], "kwargs": eval_kwargs},
             dataloader_map,
             "dataloader",
@@ -388,20 +388,20 @@ def construct_run(
     }
 
     # build core train flow objects (model and optimizer/loss strategies)
-    estimator = _construct(run["estimator"], estimator_map, "estimator")
-    optimizer = _construct(
+    estimator = construct_component(run["estimator"], estimator_map, "estimator")
+    optimizer = construct_component(
         run["optimizer"], optimizer_map, "optimizer", optimizer_comp_map
     )
-    loss = _construct(run["loss"], loss_map, "loss", loss_comp_map)
+    loss = construct_component(run["loss"], loss_map, "loss", loss_comp_map)
     val_loss = (
-        _construct(run["val_loss"], loss_map, "validation loss", loss_comp_map)
+        construct_component(run["val_loss"], loss_map, "validation loss", loss_comp_map)
         if run["val_loss"] is not None
         else None
     )
 
     # construct additional model measurement and reporting equipment
     measure = (
-        _construct(run["measure"], measure_map, "measure")
+        construct_component(run["measure"], measure_map, "measure")
         if run["measure"] is not None
         else None
     )
@@ -412,7 +412,7 @@ def construct_run(
         if run["measure_channel"] is not None
         else None
     )
-    reporter = _construct(
+    reporter = construct_component(
         run["reporter"],
         reporter_map,
         "reporter",

@@ -14,7 +14,7 @@ from trainlib.record import (
 from trainlib.trainer import Trainer
 from trainlib.objective import ObjectiveData
 from trainlib.dataloader import DataLoader
-from trainlib.utils.plot import use_style, save_figure
+from trainlib.utils.plot import use_style, save_figure, plot_run_summary
 from trainlib.utils.type import AxesArray, SubplotsKwargs
 from trainlib.utils.session import ensure_same_device
 
@@ -107,6 +107,22 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
                         label,
                     )
                 )
+
+    def write_run(self, output: str | Path) -> None:
+        """
+        Write standard record-based plots for the current session.
+        """
+
+        self.write_diagnostics(output)
+
+    def write_summary(
+        self, summary: Mapping[str, Any], output: str | Path
+    ) -> None:
+        """
+        Plot aggregated run performance from an explicit summary.
+        """
+
+        plot_run_summary(summary, Path(output) / "performance.pdf")
 
     def write_diagnostics(
         self, output: str | Path, *, session: str = "train"
