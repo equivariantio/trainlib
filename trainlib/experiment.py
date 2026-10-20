@@ -277,6 +277,7 @@ class Experiment[R: Run](ABC):
         The run seed is applied before entry. Exceptions fail this attempt.
         Subclasses own construction, execution, and optional state artifacts.
         """
+
         ...
 
     def records(self, name: str) -> RecordIndex:
