@@ -10,8 +10,8 @@ class Channel[V, E]:
     Processing equipment for a category of training events.
 
     Channels organize what gets recorded to a ``RecordIndex`` and how that
-    class of record should be processed/reduced/printed/etc.
-    Pass concrete classes directly; names and processing rules remain fixed.
+    class of record should be processed/reduced/printed/etc. Pass concrete
+    classes directly; names and processing rules remain fixed.
     """
 
     name: str
@@ -63,7 +63,7 @@ class ReportableChannel[V, E, R](ReducableChannel[V, E, R]):
         method would then simply take that reduction (``R = float`` in this
         case) and pair it with an appropriate label, to be used for reporting,
         e.g., returning ``{"mse": reduction}``.
-        
+
         By default, we simply return a dict with the channel name as its only
         key and attempt to cast the reduction to float (letting errors
         propagate if that ends up failing).

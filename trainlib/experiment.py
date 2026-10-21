@@ -26,7 +26,9 @@ from trainlib.utils.statistics import (
 
 
 class AnalysisKwargs(TypedDict, total=False):
-    """Selections and output options for analyzing saved experiment scores."""
+    """
+    Selections and output options for analyzing saved experiment scores.
+    """
 
     run_groups: Sequence[str] | None
     seeds: Sequence[int] | None
@@ -46,8 +48,8 @@ class Experiment[R: Run](ABC):
     Execution manager for model evaluation/update experiments.
 
     Experiments are generic in their supported run configuration. Concrete
-    subclasses prepare those configurations and execute attempts; the base
-    owns run storage, lifecycle, and record-based analysis.
+    subclasses prepare those configurations and execute attempts; the base owns
+    run storage, lifecycle, and record-based analysis.
 
     An optional ``build`` function completes each named ``Run`` after common
     fields are merged. It returns configuration descriptions before any live
@@ -343,13 +345,8 @@ class Experiment[R: Run](ABC):
         compared settings, or 2) you simply resume the experiment, which should
         pick up and re-run all yet-to-run or failed settings automatically.
 
-        Missing runs are rejected unless explicitly allowed.
-        Score coverage
-        must agree across a run group's seeds; intervals resample complete
-        runs.
-        Publication options are passed to the table-writing utility.
-        Group/metric filters select already saved scores; they do not rerun
-        evaluation or change the scoring protocol used when saving a run.
+        On resampling:
+
         """
 
         self.runstore.verify(self.runs.values())

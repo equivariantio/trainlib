@@ -1,7 +1,9 @@
-"""Registered textual/tabular report processors."""
+"""
+Registered textual/tabular report processors.
+"""
 
-from trainlib.tabulator import Tabulator
 from trainlib.registry import ClassRegistry
+from trainlib.tabulator import Tabulator
 
 tabulator_map = ClassRegistry("trainlib.tabulators", Tabulator, {
     "tabulator": Tabulator,

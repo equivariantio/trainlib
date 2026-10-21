@@ -18,16 +18,12 @@ class SimpleLoss[D: UnsupervisedObjectiveData](Loss[D]):
     """
 
     def __init__(
-        self,
-        loss_comp: type[LossComp],
-        loss_kwargs: LossKwargs
+        self, loss_comp: type[LossComp], loss_kwargs: LossKwargs
     ) -> None:
         super().__init__({"criterion": loss_comp(**loss_kwargs)})
 
 
-class UnsupervisedLoss[D: UnsupervisedObjectiveData[Tensor]](
-    SimpleLoss[D]
-):
+class UnsupervisedLoss[D: UnsupervisedObjectiveData[Tensor]](SimpleLoss[D]):
     def __call__(self, data: D) -> Generator[Tensor, None, None]:
         output = self.estimator(data)[0]
         criterion = self.modules["criterion"]
@@ -60,7 +56,7 @@ class UnsupervisedLoss[D: UnsupervisedObjectiveData[Tensor]](
                 tailoring specific reporting stats if individually yielded
                 loss terms have varying reduction strategies.
         """
-        
+
         # simple losses yield only one term
         del term
 
@@ -109,7 +105,7 @@ class SupervisedLoss[D: SupervisedObjectiveData[Tensor, Tensor]](
                 tailoring specific reporting stats if individually yielded
                 loss terms have varying reduction strategies.
         """
-        
+
         # simple losses yield only one term
         del term
 

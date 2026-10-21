@@ -144,7 +144,9 @@ class Reporter[D: ObjectiveData, O]:
                 for step, row in table.iterrows():
                     for name, value in row.dropna().items():
                         prefix = "final/" if session == "final" else ""
-                        writer.add_scalar(f"{prefix}{group}-{name}", value, int(step))
+                        writer.add_scalar(
+                            f"{prefix}{group}-{name}", value, int(step)
+                        )
 
 
 class ReportingSession[D: ObjectiveData, O]:

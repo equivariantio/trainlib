@@ -33,10 +33,13 @@ class SimpleOptimizer[D: ObjectiveData](Optimizer[D]):
             loss_parameters = self.loss.modules.parameters()
         estimator_parameters = self.estimator.parameters()
 
-        parameters = list({
-            id(p): p for p in chain(estimator_parameters, loss_parameters)
-            if p.requires_grad
-        }.values())
+        parameters = list(
+            {
+                id(p): p
+                for p in chain(estimator_parameters, loss_parameters)
+                if p.requires_grad
+            }.values()
+        )
 
         return (
             self._prepare_optimizer(

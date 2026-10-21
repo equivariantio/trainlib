@@ -95,10 +95,11 @@ class RandomXYDataset(TupleDataset[Tensor]):
         structurally a ``Sequence[tuple[Tensor, ...]]`` type since it
         implements ``__getitem__`` and ``__len__``.
         """
+
         domain = SequenceDomain[tuple[Tensor, Tensor]](
             TensorDataset(
                 torch.randn((num_samples, input_dim)),
-                torch.randn((num_samples, output_dim))
+                torch.randn((num_samples, output_dim)),
             ),
         )
 
@@ -114,7 +115,7 @@ class SlidingWindowDataset(TupleDataset[Tensor]):
         lookahead: int = 1,
         num_windows: int = 1,
         pad_mode: str = "constant",
-        #fill_with: str = "zero",
+        # fill_with: str = "zero",
         **kwargs: Unpack[DatasetKwargs],
     ) -> None:
         """
@@ -168,7 +169,7 @@ class SlidingWindowDataset(TupleDataset[Tensor]):
           slide into the window from the right. At its largest value of `L-1`,
           we'll have L-sized windows with `T0` as the leftmost element.
 
-          offset=2 
+          offset=2
           [0 ... T0 T1 T2]
           |---lookback---|
 
@@ -210,19 +211,19 @@ class SlidingWindowDataset(TupleDataset[Tensor]):
             batch_data = self.pre_transform(batch_data)
 
         lb = self.lookback
-        off = min(self.offset, lb-1)
+        off = min(self.offset, lb - 1)
         la = self.lookahead
 
         ws = []
-        for t in batch_data[:self.num_windows]:
+        for t in batch_data[: self.num_windows]:
             # for window sized `lb`, we pad with `lb-1` zeros. We then take off
             # the amount of our offset, which in the extreme cases does no
             # padding.
-            xip = F.pad(t, ((lb-1) - off, 0), mode=self.pad_mode)
+            xip = F.pad(t, ((lb - 1) - off, 0), mode=self.pad_mode)
 
             # extract sliding windows over the padded tensor
             # unfold(-1, lb, 1) slides over the last dim, 1 step at a time, for
-            # `lb`-sized windows. We turn (C_i, pad+T) shape into 
+            # `lb`-sized windows. We turn (C_i, pad+T) shape into
             # (C_i, T-offset, lb), giving `T-offset` total `lb` windows.
             wi = xip.unfold(-1, lb, 1)
 
@@ -232,13 +233,13 @@ class SlidingWindowDataset(TupleDataset[Tensor]):
             # if lookahead exceeds offset, there are some windows for which we
             # won't be able to assign a lookahead label. Cut those off here
             if la - off > 0:
-                wi = wi[:-(la-off)]
+                wi = wi[: -(la - off)]
 
             ws.append(wi)
 
         ys = []
-        for t in batch_data[self.num_windows:]:
-            # tensors (C_i, T) shaped, align with lookahead, giving a 
+        for t in batch_data[self.num_windows :]:
+            # tensors (C_i, T) shaped, align with lookahead, giving a
             # (C_i, T-lookahead)
             y = t[:, la:]
 
@@ -247,9 +248,8 @@ class SlidingWindowDataset(TupleDataset[Tensor]):
 
             # cut off any elements if offset exceeds lookahead
             if off - la > 0:
-                y = y[:-(off-la)]
+                y = y[: -(off - la)]
 
             ys.append(y)
 
         return list(zip(*ws, *ys, strict=True))
-

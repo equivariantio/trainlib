@@ -12,10 +12,10 @@ class LossChannel(ReportableChannel[V, V, R]):
 
     This channel is primarily intended to support outputs from
     ``Loss.reporting_statistics()``, i.e., an aggregate loss term and
-    normalization factor. ``encode``/``decode`` is identity
-    passthrough, ``reduce`` first aggregates the terms and then applies
-    normalization, and ``report`` recovers ordered numerical loss suffixes
-    "loss_<i>" (previously explicitly named in the train loop).
+    normalization factor. ``encode``/``decode`` is identity passthrough,
+    ``reduce`` first aggregates the terms and then applies normalization, and
+    ``report`` recovers ordered numerical loss suffixes "loss_<i>" (previously
+    explicitly named in the train loop).
     """
 
     name = "loss"

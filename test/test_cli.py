@@ -5,8 +5,9 @@ from pathlib import Path
 import pytest
 
 from trainlib.cli import train, experiment, create_parser
+from trainlib.run import expand_runs
 from trainlib.trainer import Trainer
-from trainlib.cli.experiment import _expand_runs, ExperimentConfig
+from trainlib.cli.experiment import ExperimentConfig
 from trainlib.experiments.train import TrainExperiment
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "example" / "cli"
@@ -59,7 +60,7 @@ def test_group_seed_expansion_matches_explicit_runs_and_extends_stably(
 ) -> None:
     config = json.loads((EXAMPLES / "experiment.json").read_text())
     original = deepcopy(config)
-    runs = _expand_runs(config)
+    runs = expand_runs(config)
     assert len(runs) == 9
     assert list(runs)[:3] == ["mlp-small-1", "mlp-small-2", "mlp-small-3"]
     assert runs["mlp-medium-2"]["group"] == "mlp-medium"
@@ -67,11 +68,11 @@ def test_group_seed_expansion_matches_explicit_runs_and_extends_stably(
     assert config == original
 
     initial = TrainExperiment(tmp_path, runs, common=config["common"])
-    assert _expand_runs({"runs": runs}) == runs
+    assert expand_runs({"runs": runs}) == runs
     config["seeds"].append(4)
     extended = TrainExperiment(
         tmp_path,
-        _expand_runs(config),
+        expand_runs(config),
         common=config["common"],
     )
     assert len(extended.runs) == 12
@@ -95,7 +96,7 @@ def test_experiment_rejects_ambiguous_or_incomplete_expansion(
     config: ExperimentConfig,
 ) -> None:
     with pytest.raises(ValueError):
-        _expand_runs(config)
+        expand_runs(config)
 
 
 def test_compact_experiment_cli_writes_expanded_manifest_and_analysis(

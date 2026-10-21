@@ -57,11 +57,13 @@ def resolve_components(
 
     if isinstance(value, str) and value in component_map:
         return get_cls_from_map(component_map, value, component_kind)
+
     if isinstance(value, Mapping):
         return {
             key: resolve_components(item, component_map, component_kind)
             for key, item in value.items()
         }
+
     if isinstance(value, (list, tuple)):
         return type(value)(
             resolve_components(item, component_map, component_kind)
@@ -84,6 +86,7 @@ def _prepare_component(
         description.get("name"), str
     ):
         raise ValueError(f"TrainRun requires a named {kind} description")
+
     if description.keys() - {"name", "kwargs"}:
         raise ValueError(f"Unknown {kind} description fields")
 
@@ -338,7 +341,9 @@ def construct_train_run(
     data = run["data"]
     if "datasets" in data:
         datasets = {
-            name: construct_component(component, dataset_map, f"dataset {name}")
+            name: construct_component(
+                component, dataset_map, f"dataset {name}"
+            )
             for name, component in data["datasets"].items()
         }
     else:
@@ -388,13 +393,17 @@ def construct_train_run(
     }
 
     # build core train flow objects (model and optimizer/loss strategies)
-    estimator = construct_component(run["estimator"], estimator_map, "estimator")
+    estimator = construct_component(
+        run["estimator"], estimator_map, "estimator"
+    )
     optimizer = construct_component(
         run["optimizer"], optimizer_map, "optimizer", optimizer_comp_map
     )
     loss = construct_component(run["loss"], loss_map, "loss", loss_comp_map)
     val_loss = (
-        construct_component(run["val_loss"], loss_map, "validation loss", loss_comp_map)
+        construct_component(
+            run["val_loss"], loss_map, "validation loss", loss_comp_map
+        )
         if run["val_loss"] is not None
         else None
     )

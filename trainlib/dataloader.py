@@ -135,14 +135,15 @@ class DataLoader[B, D: ObjectiveData](ABC):
                    [2, 2],
                    [3, 3]] )
 
-            This function should map from batches - which *may* be item
-            shaped, i.e., have an ``I`` skeleton, even if stacked items may be
-            different on the inside - into objective attributes (type
-            ``D``). Collation behavior from a DataLoader (which can be
-            customized) doesn't consistently yield a known type shape, however,
-            so it's not appropriate to use ``I`` as the callable param type.
+            This function should map from batches - which *may* be item shaped,
+            i.e., have an ``I`` skeleton, even if stacked items may be
+            different on the inside - into objective attributes (type ``D``).
+            Collation behavior from a DataLoader (which can be customized)
+            doesn't consistently yield a known type shape, however, so it's not
+            appropriate to use ``I`` as the callable param type.
 
         """
+
         ...
 
     def __iter__(self) -> Iterator[D]:

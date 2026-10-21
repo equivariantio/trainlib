@@ -12,8 +12,8 @@ class SupervisedDataLoader[I, L](
 ):
 """
 
-from collections.abc import Sequence
 from typing import cast
+from collections.abc import Sequence
 
 from trainlib.objective import (
     SupervisedObjectiveData,
@@ -26,7 +26,8 @@ class UnsupervisedDataLoader[I](
     DataLoader[Sequence[object], UnsupervisedObjectiveData[I]]
 ):
     def batch_to_objective(
-        self, batch_data: Sequence[object],
+        self,
+        batch_data: Sequence[object],
     ) -> UnsupervisedObjectiveData[I]:
         return UnsupervisedObjectiveData(
             inputs=cast(I, batch_data[0]),
@@ -37,7 +38,8 @@ class SupervisedDataLoader[I, L](
     DataLoader[Sequence[object], SupervisedObjectiveData[I, L]]
 ):
     def batch_to_objective(
-        self, batch_data: Sequence[object],
+        self,
+        batch_data: Sequence[object],
     ) -> SupervisedObjectiveData[I, L]:
         return SupervisedObjectiveData[I, L](
             inputs=cast(I, batch_data[0]),

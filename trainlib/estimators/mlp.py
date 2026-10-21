@@ -10,9 +10,7 @@ from trainlib.objective import SupervisedObjectiveData
 logger: logging.Logger = logging.getLogger(__name__)
 
 
-class MLP[D: SupervisedObjectiveData[Tensor, Tensor]](
-    SupervisedEstimator[D]
-):
+class MLP[D: SupervisedObjectiveData[Tensor, Tensor]](SupervisedEstimator[D]):
     """
     Base multi-layer perceptron (MLP) architecture.
     """
@@ -87,7 +85,6 @@ class MLP[D: SupervisedObjectiveData[Tensor, Tensor]](
 
     def epoch_step(self) -> None:
         return None
-
 
     def log_arch(self) -> None:
         super().log_arch()

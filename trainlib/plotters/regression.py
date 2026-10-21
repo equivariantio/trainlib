@@ -1,4 +1,6 @@
-"""Prediction figures from regression observations."""
+"""
+Prediction figures from regression observations.
+"""
 
 from typing import Any
 from pathlib import Path

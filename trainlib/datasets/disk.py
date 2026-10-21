@@ -35,8 +35,7 @@ class DiskDataset[T: NamedTuple](HomogenousDataset[Path, bytes, T]):
        at least not without throwing type checker warnings (thanks to PEP695).
        So I'm not allowed to have::
 
-           class BatchedDataset[U, R, D: Domain[U, R]]:
-               ...
+           class BatchedDataset[U, R, D: Domain[U, R]]: ...
 
        which could bring appropriately dynamic typing for ``Domains``, but is
        not a sufficiently concrete upper bound.
@@ -154,7 +153,7 @@ class ZippedDataset(DiskDataset):
             str(path)
             for path in Path(self.data_path).iterdir()
             if path.suffix == ".zip"
-        ]        
+        ]
 
         # will just zip a single list yielding 1-tuples (to match type sig)
         return list(zip(zip_file_paths))
@@ -175,4 +174,3 @@ class ZippedDataset(DiskDataset):
                 items.append((zfile.read(), zname))
 
         return list(items)
-

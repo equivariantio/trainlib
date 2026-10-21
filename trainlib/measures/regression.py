@@ -1,11 +1,13 @@
-"""Regression observations with dataset-level MSE, MAE and R² summaries."""
+"""
+Regression observations with dataset-level MSE, MAE and R² summaries.
+"""
 
 import torch
 from torch import Tensor
 
 from trainlib.measure import Measure
-from trainlib.channels.regression import RegressionObservation
 from trainlib.objective import SupervisedObjectiveData
+from trainlib.channels.regression import RegressionObservation
 
 
 class RegressionMeasure[D: SupervisedObjectiveData[Tensor, Tensor]](
@@ -35,6 +37,7 @@ class RegressionMeasure[D: SupervisedObjectiveData[Tensor, Tensor]](
             raise ValueError(
                 "Regression requires matching nonempty batch shapes"
             )
+
         return RegressionObservation(
             target=target.detach().cpu().reshape(len(target), -1).tolist(),
             prediction=prediction.detach()
@@ -43,6 +46,7 @@ class RegressionMeasure[D: SupervisedObjectiveData[Tensor, Tensor]](
             .tolist(),
             inputs=(
                 data["inputs"].detach().cpu().tolist()
-                if self.capture_inputs else None
+                if self.capture_inputs
+                else None
             ),
         )

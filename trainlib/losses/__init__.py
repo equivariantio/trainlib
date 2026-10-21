@@ -1,5 +1,5 @@
-from trainlib.registry import ClassRegistry
 from trainlib.loss import Loss
+from trainlib.registry import ClassRegistry
 from trainlib.utils.text import camel_to_snake
 from trainlib.utils.type import LossComp
 from trainlib.losses.simple import SimpleLoss, SupervisedLoss, UnsupervisedLoss

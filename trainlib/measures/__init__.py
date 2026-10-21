@@ -1,4 +1,6 @@
-"""Ready-to-use performance measurements."""
+"""
+Ready-to-use performance measurements.
+"""
 
 from trainlib.measure import Measure
 from trainlib.registry import ClassRegistry

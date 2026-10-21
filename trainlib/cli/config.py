@@ -22,10 +22,11 @@ def read_parameters(
         )
 
     try:
-        source = (
-            parameters_json if parameters_json is not None
-            else Path(parameters_file).read_text(encoding="utf-8")
-        )
+        if parameters_json is not None:
+            source = parameters_json
+        elif parameters_file is not None:
+            source = Path(parameters_file).read_text(encoding="utf-8")
+
         parameters = json.loads(source)
     except (OSError, ValueError) as error:
         raise ValueError(f"Cannot read JSON parameters: {error}") from error

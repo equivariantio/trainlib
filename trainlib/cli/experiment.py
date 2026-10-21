@@ -3,12 +3,11 @@ Named-run experiments using the same TrainRun recipes as the train command.
 """
 
 import argparse
-from copy import deepcopy
-from typing import Any, TypedDict
+from typing import Any
 from pathlib import Path
 from argparse import _SubParsersAction
 
-from trainlib.run import TrainRun, Component
+from trainlib.run import TrainRun, Component, RunExpansion, expand_runs
 from trainlib.plotters import plotter_map
 from trainlib.cli.config import add_parameters, read_parameters
 from trainlib.experiment import AnalysisKwargs
@@ -17,14 +16,11 @@ from trainlib.construction import get_cls_from_map
 from trainlib.experiments.train import TrainExperiment
 
 
-class ExperimentConfig(TypedDict, total=False):
+class ExperimentConfig(RunExpansion[TrainRun], total=False):
     """
     Named TrainRun configurations with shared settings and analysis options.
     """
 
-    runs: dict[str, TrainRun]
-    groups: dict[str, TrainRun]
-    seeds: list[int]
     output: str
     common: TrainRun
     metadata: dict[str, Any]
@@ -33,54 +29,6 @@ class ExperimentConfig(TypedDict, total=False):
     plotter: Component
     tabulator: Component
 
-
-def _expand_runs(config: ExperimentConfig) -> dict[str, TrainRun]:
-    """Read explicit runs or expand group templates across a seed list."""
-
-    if ("runs" in config) == ("groups" in config):
-        raise ValueError("Provide exactly one of runs or groups")
-
-    field = "groups" if "groups" in config else "runs"
-    templates = config["groups"] if field == "groups" else config["runs"]
-    if (
-        not isinstance(templates, dict)
-        or not templates
-        or any(
-            not isinstance(name, str) or not name or not isinstance(run, dict)
-            for name, run in templates.items()
-        )
-    ):
-        raise ValueError(
-            f"Experiment {field} must be a nonempty named mapping"
-        )
-
-    if field == "runs":
-        if "seeds" in config:
-            raise ValueError(
-                "seeds requires groups; explicit runs set seed individually"
-            )
-        return templates
-
-    seeds = config.get("seeds")
-    if (
-        not isinstance(seeds, list)
-        or not seeds
-        or any(
-            type(seed) is not int or not 0 <= seed < 2**32 for seed in seeds
-        )
-        or len(seeds) != len(set(seeds))
-    ):
-        raise ValueError(
-            "Provide nonempty, distinct integer seeds in [0, 2**32)"
-        )
-
-    return {
-        f"{group}-{seed}": {
-            **deepcopy(template), "group": group, "seed": seed,
-        }
-        for group, template in templates.items()
-        for seed in seeds
-    }
 
 
 def run(
@@ -104,7 +52,7 @@ def run(
     if unknown:
         raise ValueError(f"Unknown experiment fields: {sorted(unknown)}")
 
-    runs = _expand_runs(config)
+    runs = expand_runs(config)
 
     for field in ("common", "metadata", "comparisons", "summary"):
         if not isinstance(config.get(field, {}), dict):

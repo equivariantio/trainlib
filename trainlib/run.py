@@ -4,9 +4,10 @@ Constructs for managing experiment sessions and training runs
 
 import json
 import hashlib
+from copy import deepcopy
 from math import isfinite
 from uuid import uuid4
-from typing import Any, TypedDict, NotRequired
+from typing import Any, cast, TypedDict, NotRequired
 from pathlib import Path
 from contextlib import contextmanager
 from collections.abc import Mapping, Iterable, Sequence, Generator
@@ -54,7 +55,8 @@ class DataConfig(TypedDict, total=False):
 
 
 class Run(TypedDict, total=False):
-    """Serializable identity shared by model evaluation/update runs.
+    """
+    Serializable identity shared by model evaluation/update runs.
 
     Specialized run types define their own components and execution settings.
     Experiment supplies name; preparation defaults seed when omitted.
@@ -63,6 +65,75 @@ class Run(TypedDict, total=False):
     name: str
     group: str
     seed: int
+
+
+class RunExpansion[R: Run](TypedDict, total=False):
+    """
+    Explicit runs or named group templates expanded across seeds.
+
+    Common fields remain the Experiment's responsibility; expansion overrides
+    template group/seed fields without recursive merging.
+    """
+
+    runs: dict[str, R]
+    groups: dict[str, R]
+    seeds: list[int]
+
+
+def expand_runs[R: Run](config: RunExpansion[R]) -> dict[str, R]:
+    """
+    Read explicit runs or expand group templates across a seed list.
+    """
+
+    if ("runs" in config) == ("groups" in config):
+        raise ValueError("Provide exactly one of runs or groups")
+
+    field = "groups" if "groups" in config else "runs"
+    templates = config["groups"] if field == "groups" else config["runs"]
+    if (
+        not isinstance(templates, dict)
+        or not templates
+        or any(
+            not isinstance(name, str) or not name or not isinstance(run, dict)
+            for name, run in templates.items()
+        )
+    ):
+        raise ValueError(
+            f"Experiment {field} must be a nonempty named mapping"
+        )
+
+    if field == "runs":
+        if "seeds" in config:
+            raise ValueError(
+                "seeds requires groups; explicit runs set seed individually"
+            )
+        return deepcopy(templates)
+
+    seeds = config.get("seeds")
+    if (
+        not isinstance(seeds, list)
+        or not seeds
+        or any(
+            type(seed) is not int or not 0 <= seed < 2**32 for seed in seeds
+        )
+        or len(seeds) != len(set(seeds))
+    ):
+        raise ValueError(
+            "Provide nonempty, distinct integer seeds in [0, 2**32)"
+        )
+
+    return {
+        f"{group}-{seed}": cast(
+            R,
+            {
+                **deepcopy(template),
+                "group": group,
+                "seed": seed,
+            },
+        )
+        for group, template in templates.items()
+        for seed in seeds
+    }
 
 
 class TrainRun(Run, total=False):
