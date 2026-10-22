@@ -1,13 +1,10 @@
-"""
-Transform base for dataset records
-"""
+"""Transform base for dataset records."""
 
 from abc import abstractmethod
 
 
 class Transform[I]:
-    """
-    Dataset transform base class.
+    """Dataset transform base class.
 
     In places that directly reference a base ``Transform[I]``, a hint
     ``Callable[[I], I]`` would suffice. This class exists to allow nominal
@@ -16,8 +13,7 @@ class Transform[I]:
 
     @abstractmethod
     def __call__(self, item: I) -> I:
-        """
-        Apply transform to item.
+        """Apply transform to item.
 
         Parameters:
             item: item object to transform
@@ -25,5 +21,4 @@ class Transform[I]:
         Returns:
             transformed item (same type ``I`` as input)
         """
-
         ...

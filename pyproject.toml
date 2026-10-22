@@ -73,7 +73,7 @@ addopts = "--import-mode=importlib"
 line-length = 79
 
 [tool.ruff.lint]
-select = ["ANN", "E", "F", "UP", "B", "SIM", "I", "C4", "PERF"]
+select = ["ANN", "D", "E", "F", "UP", "B", "SIM", "I", "C4", "PERF"]
 
 [tool.ruff.lint.isort]
 length-sort = true
@@ -83,6 +83,9 @@ force-sort-within-sections = false
 [tool.ruff.lint.per-file-ignores]
 "test/**" = ["S101"]
 "**/__init__.py" = ["F401"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
 
 [tool.ruff.format]
 quote-style = "double"

@@ -59,6 +59,16 @@ def test_prepare_train_run_does_not_mutate_recipe(recipe: TrainRun) -> None:
     assert recipe == original
 
 
+def test_prepare_train_run_resolves_replacements(recipe: TrainRun) -> None:
+    original = deepcopy(recipe)
+    recipe["estimator"] = {"$replace": original["estimator"]}
+    recipe["auxiliary_splits"] = {"$replace": []}
+    prepared = prepare_train_run(recipe)
+    assert prepared["estimator"] == original["estimator"]
+    assert prepared["auxiliary_splits"] == []
+    assert "$replace" in recipe["estimator"]
+
+
 def test_construction_seeds_fresh_objects_and_keeps_eval_tail(
     recipe: TrainRun,
 ) -> None:

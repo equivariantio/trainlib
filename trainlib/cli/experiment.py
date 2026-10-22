@@ -1,13 +1,11 @@
-"""
-Named-run experiments using the same TrainRun recipes as the train command.
-"""
+"""Named-run experiments using the same TrainRun shared with train."""
 
 import argparse
 from typing import Any
 from pathlib import Path
 from argparse import _SubParsersAction
 
-from trainlib.run import TrainRun, Component, RunExpansion, expand_runs
+from trainlib.run import TrainRun, Component, expand_runs, RunExpansion
 from trainlib.plotters import plotter_map
 from trainlib.cli.config import add_parameters, read_parameters
 from trainlib.experiment import AnalysisKwargs
@@ -17,9 +15,7 @@ from trainlib.experiments.train import TrainExperiment
 
 
 class ExperimentConfig(RunExpansion[TrainRun], total=False):
-    """
-    Named TrainRun configurations with shared settings and analysis options.
-    """
+    """Named TrainRun configurations with shared settings."""
 
     output: str
     common: TrainRun
@@ -28,7 +24,6 @@ class ExperimentConfig(RunExpansion[TrainRun], total=False):
     summary: AnalysisKwargs
     plotter: Component
     tabulator: Component
-
 
 
 def run(
@@ -40,14 +35,12 @@ def run(
     continue_on_error: bool = False,
     quiet: bool = False,
 ) -> dict[str, Any]:
-    """
-    Execute named runs, or regenerate analysis without constructing models.
+    """Execute named runs, or regenerate analysis without constructing models.
 
     Common fields and each run are merged by Experiment; no JSON-specific
     build step is needed. All reportable final scores are persisted; summary
     options filter saved results and configure aggregate outputs.
     """
-
     unknown = config.keys() - ExperimentConfig.__annotations__.keys()
     if unknown:
         raise ValueError(f"Unknown experiment fields: {sorted(unknown)}")
@@ -70,7 +63,10 @@ def run(
         raise ValueError(f"Unknown summary fields: {sorted(unknown)}")
 
     reports = {}
-    for kind, registry in (("plotter", plotter_map), ("tabulator", tabulator_map)):
+    for kind, registry in (
+        ("plotter", plotter_map),
+        ("tabulator", tabulator_map),
+    ):
         component = config.get(kind, {"name": kind})
         if (
             not isinstance(component, dict)

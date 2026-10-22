@@ -4,7 +4,6 @@ Lightweight orchestration of independent model evaluation/update runs
 
 import json
 from abc import ABC, abstractmethod
-from copy import deepcopy
 from typing import Any, cast, TypedDict
 from pathlib import Path
 from collections.abc import Mapping, Callable, Iterable, Sequence
@@ -18,6 +17,7 @@ from trainlib.plotter import Plotter, RecordFigure
 from trainlib.tabulator import Tabulator
 from trainlib.utils.plot import use_style, save_figure
 from trainlib.utils.session import seed_all_backends
+from trainlib.utils.config import merge_config
 from trainlib.utils.statistics import (
     summarize,
     paired_differences,
@@ -119,9 +119,15 @@ class Experiment[R: Run](ABC):
                 raise ValueError("Run names must be non-empty strings")
 
             fields = cast(
-                R, deepcopy({**(common or {}), **partial, "name": name})
+                R, merge_config(common or {}, partial)
             )
+            if not isinstance(fields, dict):
+                raise ValueError("Run must resolve to a mapping")
+            fields["name"] = name
             completed = fields if build is None else build(fields)
+            completed = merge_config({}, completed)
+            if not isinstance(completed, dict):
+                raise ValueError("Built run must resolve to a mapping")
 
             # run names are managed by the experiment
             self.runs[name] = self.prepare(
@@ -161,7 +167,9 @@ class Experiment[R: Run](ABC):
         Validate spec structure with a few value checks.
         """
 
-        values = json.loads(json.dumps({"seed": 0, **spec}, allow_nan=False))
+        values = json.loads(json.dumps(
+            {"seed": 0, **merge_config({}, spec)}, allow_nan=False
+        ))
         for key in ("name", "group"):
             if key in values and (
                 not isinstance(values[key], str) or not values[key]

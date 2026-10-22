@@ -32,18 +32,18 @@
         "reporter": {
             "name": "reporter",
             "kwargs": {
-                "console": false
+                "console": true
             }
         },
         "trace_graph": true,
-        "max_epochs": 30,
-        "stop_after_epochs": 8,
+        "max_epochs": 100,
+        "stop_after_epochs": 20,
         "data": {
             "dataset": {
                 "name": "random_xy_dataset",
                 "kwargs": {
-                    "num_samples": 1024,
-                    "input_dim": 2,
+                    "num_samples": 2048,
+                    "input_dim": 4,
                     "output_dim": 2
                 }
             },
@@ -61,15 +61,19 @@
                     "test": 0.25
                 }
             }
+        },
+        "estimator": {
+            "name": "mlp",
+            "kwargs": {
+                "input_dim": 4,
+                "output_dim": 2
+            }
         }
     },
     "groups": {
         "mlp-small": {
             "estimator": {
-                "name": "mlp",
                 "kwargs": {
-                    "input_dim": 2,
-                    "output_dim": 2,
                     "hidden_dims": [
                         8
                     ]
@@ -78,10 +82,7 @@
         },
         "mlp-medium": {
             "estimator": {
-                "name": "mlp",
                 "kwargs": {
-                    "input_dim": 2,
-                    "output_dim": 2,
                     "hidden_dims": [
                         32,
                         32
@@ -91,10 +92,7 @@
         },
         "mlp-large": {
             "estimator": {
-                "name": "mlp",
                 "kwargs": {
-                    "input_dim": 2,
-                    "output_dim": 2,
                     "hidden_dims": [
                         64,
                         64,

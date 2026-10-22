@@ -1,6 +1,4 @@
-"""
-Regression observation codecs and dataset-level performance reports.
-"""
+"""Regression observation codecs and dataset-level performance reports."""
 
 from typing import Any
 from dataclasses import asdict, dataclass
@@ -13,9 +11,7 @@ from trainlib.channel import ReportableChannel
 
 @dataclass(frozen=True)
 class RegressionObservation:
-    """
-    Detached JSON observation structure.
-    """
+    """Detached JSON observation structure."""
 
     target: list[list[float]]
     prediction: list[list[float]]
@@ -25,9 +21,7 @@ class RegressionObservation:
 class RegressionChannel(
     ReportableChannel[RegressionObservation, dict[str, Any], dict[str, float]]
 ):
-    """
-    Regression observations reduced to MSE, MAE, and R².
-    """
+    """Regression observations reduced to MSE, MAE, and R²."""
 
     name = "regression"
 
@@ -48,13 +42,11 @@ class RegressionChannel(
         cls,
         values: Iterable[RegressionObservation],
     ) -> dict[str, float]:
-        """
-        Compute MSE/MAE over all elements and R² over the complete dataset.
+        """Compute MSE/MAE over all elements and R² over the complete dataset.
 
         At least two samples are required for R², is averaged uniformly over
         output columns (not batches).
         """
-
         actual, predicted = cls.prediction_pair(values)
         if len(actual) < 2:
             raise ValueError("R² requires at least two samples")
@@ -78,10 +70,7 @@ class RegressionChannel(
         cls,
         observations: Iterable[RegressionObservation],
     ) -> tuple[np.ndarray, np.ndarray]:
-        """
-        Join batches in sample order, preserving all output columns.
-        """
-
+        """Join batches in sample order, preserving all output columns."""
         batches = list(observations)
         if not batches:
             raise ValueError("Cannot summarize empty regression observations")

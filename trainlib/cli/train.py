@@ -16,15 +16,13 @@ def run(
     load_only: bool = False,
     output: str | Path | None = None,
 ) -> Trainer | Estimator:
-    """
-    Construct one supervised/unsupervised run from registered objects.
+    """Construct one supervised/unsupervised run from registered objects.
 
     Component names are resolved recursively inside loss/optimizer arguments.
     A seed applies before model/data creation and splitting. Evaluation loaders
     retain all examples and do not shuffle. Paths are relative to the working
     directory. load_only constructs the Trainer without performing training.
     """
-
     recipe = prepare_train_run(config)
     execution = dict(recipe)
     if output is not None:

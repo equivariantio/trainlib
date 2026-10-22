@@ -7,8 +7,7 @@ type R = tuple[float, ...]  # aggregated and normalized M-tuple
 
 
 class LossChannel(ReportableChannel[V, V, R]):
-    """
-    Ordered loss statistics as (total, weight) pairs.
+    """Ordered loss statistics as (total, weight) pairs.
 
     This channel is primarily intended to support outputs from
     ``Loss.reporting_statistics()``, i.e., an aggregate loss term and
@@ -22,10 +21,7 @@ class LossChannel(ReportableChannel[V, V, R]):
 
     @classmethod
     def reduce(cls, values: Iterable[V]) -> R:
-        """
-        Combine sufficient statistics separately for each named quantity.
-        """
-
+        """Combine sufficient statistics separately for each named quantity."""
         it = iter(values)
         first = next(it, ())
         acc = [[float(a), float(b)] for a, b in first]
@@ -39,8 +35,5 @@ class LossChannel(ReportableChannel[V, V, R]):
 
     @classmethod
     def report(cls, reduction: R) -> Mapping[str, float]:
-        """
-        Report an already named metric mapping unchanged.
-        """
-
+        """Report an already named metric mapping unchanged."""
         return {f"loss_{i}": term for i, term in enumerate(reduction)}

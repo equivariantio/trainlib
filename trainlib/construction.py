@@ -17,6 +17,7 @@ from trainlib.estimators import estimator_map
 from trainlib.optimizers import optimizer_map
 from trainlib.dataloaders import dataloader_map
 from trainlib.utils.session import seed_all_backends
+from trainlib.utils.config import merge_config
 from trainlib.components.loss import loss_comp_map
 from trainlib.components.optimizer import optimizer_comp_map
 
@@ -208,6 +209,9 @@ def prepare_train_run(run: TrainRun) -> TrainRun:
     default settings and performs consistency checks on key attributes.
     """
 
+    run = merge_config({}, run)
+    if not isinstance(run, dict):
+        raise ValueError("TrainRun must resolve to a mapping")
     unknown = run.keys() - TrainRun.__annotations__.keys()
     if unknown:
         raise ValueError(f"Unknown run fields: {sorted(unknown)}")

@@ -9,3 +9,6 @@
   training many "rollouts" from the same base estimator (basically forks under
   different seeds). For architecture benchmarking above all, seeing average
   training behavior. Consider corresponding `Plotter` methods (error bars)~~
+- ~~Implemented recursive common/run merging with sole-key `$replace` overrides;
+  the JSON experiment example now shares its MLP constructor defaults.~~
+- Check `pueue` integration; can you pause a CLI run?

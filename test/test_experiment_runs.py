@@ -24,6 +24,20 @@ class ValueExperiment(Experiment[ValueRun]):
         )
 
 
+def test_common_merge_is_resolved_before_build_and_persistence(tmp_path) -> None:
+    def build(run):
+        assert run["settings"] == {"width": 8, "enabled": True}
+        return {**run, "settings": {"$replace": {"width": 16}}}
+
+    experiment = ValueExperiment(
+        tmp_path / "runs",
+        {"first": {"value": 1.0, "settings": {"width": 8}}},
+        common={"settings": {"width": 4, "enabled": True}},
+        build=build,
+    )
+    assert experiment.runs["first"]["settings"] == {"width": 16}
+
+
 def test_non_training_run_and_resume(tmp_path) -> None:
     experiment = ValueExperiment(
         tmp_path / "runs", {"first": {"value": 2.0}, "second": {"value": 3.0}},
