@@ -1,0 +1,55 @@
+name = "mlp-sgd"
+seed = 42
+device = "cpu"
+chkpt_dir = "example/runs/mlp-sgd/checkpoints"
+tblog_dir = "example/runs/mlp-sgd/tensorboard"
+max_epochs = 30
+stop_after_epochs = 8
+summarize_every = 1
+chkpt_every = 5
+restore_best = true
+final_splits = ["train", "val", "test"]
+auxiliary_splits = ["test"]
+
+[estimator]
+name = "mlp"
+kwargs.input_dim = 2
+kwargs.output_dim = 2
+kwargs.hidden_dims = [32, 32]
+
+[optimizer]
+name = "simple_optimizer"
+kwargs.optimizer_comp = "sgd"
+kwargs.max_grad_norm = 1.0
+kwargs.optimizer_kwargs.lr = 0.01
+kwargs.optimizer_kwargs.momentum = 0.9
+kwargs.optimizer_kwargs.weight_decay = 0.0001
+
+[loss]
+name = "supervised_loss"
+kwargs.loss_comp = "mse_loss"
+kwargs.loss_kwargs.reduction = "mean"
+
+[reporter]
+name = "reporter"
+kwargs.progress = true
+kwargs.console = true
+kwargs.tensorboard = true
+
+[data]
+dataset.name = "random_xy_dataset"
+dataset.kwargs.num_samples = 2048
+dataset.kwargs.input_dim = 2
+dataset.kwargs.output_dim = 2
+dataset.kwargs.preload = false
+
+dataloader.name = "supervised_data_loader"
+dataloader.kwargs.batch_size = 64
+dataloader.kwargs.shuffle = true
+dataloader.kwargs.drop_last = false
+dataloader.kwargs.num_workers = 0
+
+split.fracs.train = 0.5
+split.fracs.val = 0.25
+split.fracs.test = 0.25
+split.kwargs.shuffle_strata = true

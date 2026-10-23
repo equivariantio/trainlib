@@ -13,6 +13,26 @@ from trainlib.experiments.train import TrainExperiment
 EXAMPLES = Path(__file__).resolve().parents[1] / "example" / "cli"
 
 
+def test_cli_dispatches_non_training_experiment(tmp_path, monkeypatch):
+    from trainlib.experiment import Experiment
+    from trainlib.experiments import experiment_map
+    from trainlib.record import RecordIndex
+    from trainlib.run import Run
+
+    class Evaluation(Experiment[Run]):
+        def _execute(self, spec, directory, *, progress, console):
+            self.runstore.save(directory, RecordIndex(), {"test": {"score": 1.0}})
+
+    monkeypatch.setitem(experiment_map, "test_evaluation", Evaluation)
+    result = experiment.run({
+        "experiment": "test_evaluation", "output": str(tmp_path / "eval"),
+        "groups": {"raw": {}}, "seeds": [7],
+        "summary": {"plots": False, "resamples": 10},
+    }, quiet=True)
+    assert len(result["completed"]) == 1
+    assert "summary" in result
+
+
 def test_single_run_cli_loads_and_trains_without_experiment(
     tmp_path: Path,
 ) -> None:

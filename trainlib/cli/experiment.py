@@ -1,24 +1,25 @@
-"""Named-run experiments using the same TrainRun shared with train."""
+"""Configuration-driven execution of registered Experiment classes."""
 
 import argparse
 from typing import Any
 from pathlib import Path
 from argparse import _SubParsersAction
 
-from trainlib.run import TrainRun, Component, expand_runs, RunExpansion
+from trainlib.run import Run, Component, expand_runs, RunExpansion
 from trainlib.plotters import plotter_map
 from trainlib.cli.config import add_parameters, read_parameters
 from trainlib.experiment import AnalysisKwargs
 from trainlib.tabulators import tabulator_map
 from trainlib.construction import get_cls_from_map
-from trainlib.experiments.train import TrainExperiment
+from trainlib.experiments import experiment_map
 
 
-class ExperimentConfig(RunExpansion[TrainRun], total=False):
-    """Named TrainRun configurations with shared settings."""
+class ExperimentConfig[R: Run](RunExpansion[R], total=False):
+    """Named run configurations with shared execution and reporting settings."""
 
+    experiment: str
     output: str
-    common: TrainRun
+    common: R
     metadata: dict[str, Any]
     comparisons: dict[str, str]
     summary: AnalysisKwargs
@@ -27,7 +28,7 @@ class ExperimentConfig(RunExpansion[TrainRun], total=False):
 
 
 def run(
-    config: ExperimentConfig,
+    config: ExperimentConfig[Run],
     *,
     output: str | Path | None = None,
     resume: bool = False,
@@ -78,7 +79,11 @@ def run(
         reports[kind] = get_cls_from_map(registry, component["name"], kind)
         reports[f"{kind}_kwargs"] = component.get("kwargs", {})
 
-    experiment = TrainExperiment(
+    name = config.get("experiment", "train")
+    if not isinstance(name, str) or not name:
+        raise ValueError("experiment must name a registered Experiment class")
+    cls = get_cls_from_map(experiment_map, name, "experiment")
+    experiment = cls(
         directory,
         runs,
         common=config.get("common"),
@@ -99,7 +104,7 @@ def run(
     )
 
     if result["completed"] and any(
-        run["final_splits"] for run in experiment.runs.values()
+        experiment.runstore.result(run) for run in experiment.runs.values()
     ):
         result["summary"] = experiment.analyze(
             **{

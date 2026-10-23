@@ -14,12 +14,17 @@ def merge_config(base: Any, override: Any) -> Any:
     clears them. Directives are resolved even inside replacement sequences.
     Mappings containing $replace alongside other keys are ordinary data.
     Component names have no special merge semantics.
+    A sole-key {$none: true} mapping resolves to None in either input format.
     """
     if isinstance(override, Mapping):
+        if set(override) == {"$none"}:
+            if override["$none"] is not True:
+                raise ValueError("$none requires true")
+            return None
         if set(override) == {"$replace"}:
             return merge_config(None, override["$replace"])
-        if isinstance(base, Mapping) and set(base) == {"$replace"}:
-            base = merge_config(None, base["$replace"])
+        if isinstance(base, Mapping) and set(base) in ({"$replace"}, {"$none"}):
+            base = merge_config(None, base)
 
         result = (
             {key: merge_config(None, value) for key, value in base.items()}

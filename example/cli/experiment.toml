@@ -1,0 +1,71 @@
+output = "example/runs/mlp-experiment"
+seeds = [1, 2, 3]
+
+[metadata]
+example = "mlp-json"
+version = 1
+
+[common]
+device = "cpu"
+measure_channel = "regression_channel"
+final_splits = ["train", "val", "test"]
+trace_graph = true
+max_epochs = 100
+stop_after_epochs = 20
+
+[common.optimizer]
+name = "simple_optimizer"
+kwargs.optimizer_comp = "adam"
+kwargs.optimizer_kwargs.lr = 0.001
+
+[common.loss]
+name = "supervised_loss"
+kwargs.loss_comp = "mse_loss"
+kwargs.loss_kwargs.reduction = "mean"
+
+[common.measure]
+name = "regression_measure"
+
+[common.reporter]
+name = "reporter"
+kwargs.console = true
+
+[common.data]
+dataset.name = "random_xy_dataset"
+dataset.kwargs.num_samples = 2048
+dataset.kwargs.input_dim = 4
+dataset.kwargs.output_dim = 2
+
+dataloader.name = "supervised_data_loader"
+dataloader.kwargs.batch_size = 64
+dataloader.kwargs.shuffle = true
+
+split.fracs.train = 0.5
+split.fracs.val = 0.25
+split.fracs.test = 0.25
+
+[common.estimator]
+name = "mlp"
+kwargs.input_dim = 4
+kwargs.output_dim = 2
+
+# group overrides
+[groups.mlp-small.estimator.kwargs]
+hidden_dims = [8]
+
+[groups.mlp-medium.estimator.kwargs]
+hidden_dims = [32, 32]
+
+[groups.mlp-large.estimator.kwargs]
+hidden_dims = [64, 64, 32]
+
+[comparisons]
+mlp-medium = "mlp-small"
+mlp-large = "mlp-small"
+
+[summary]
+groups = ["test"]
+metrics = ["regression.mse", "regression.mae", "regression.r2"]
+
+[summary.publication.directions]
+"regression.r2" = "max"

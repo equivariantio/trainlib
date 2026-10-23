@@ -33,3 +33,28 @@ def test_seed_expansion_preserves_replacement_until_common_merge() -> None:
     assert merge_config(common, expanded["small-1"])["model"] == {"name": "new"}
     expanded["small-1"]["model"]["$replace"]["name"] = "changed"
     assert expanded["small-2"]["model"]["$replace"]["name"] == "new"
+
+
+def test_none_directive_replaces_inherited_values() -> None:
+    import pytest
+
+    assert merge_config({"measure": {"name": "example"}}, {
+        "measure": {"$none": True},
+    }) == {"measure": None}
+    assert merge_config({}, {"x": {"$replace": {"$none": True}}}) == {"x": None}
+    assert merge_config({"x": {"$none": True}}, {"x": {}}) == {"x": {}}
+    assert merge_config({}, {"$none": True, "literal": 1}) == {"$none": True, "literal": 1}
+    for value in (False, None, 1, "true"):
+        with pytest.raises(ValueError, match="requires true"):
+            merge_config({}, {"$none": value})
+
+
+def test_toml_and_json_examples_match() -> None:
+    from pathlib import Path
+    from trainlib.cli.config import read_parameters
+
+    directory = Path(__file__).parents[1] / "example" / "cli"
+    for name in ("run", "experiment"):
+        json_config = read_parameters(parameters_file=str(directory / f"{name}.json"))
+        toml_config = read_parameters(parameters_file=str(directory / f"{name}.toml"))
+        assert merge_config({}, json_config) == merge_config({}, toml_config)

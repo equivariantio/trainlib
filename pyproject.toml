@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trainlib"
-version = "0.3.1"
+version = "0.5.0"
 description = "Minimal framework for ML modeling. Supports advanced dataset operations and streamlined training."
 requires-python = ">=3.12"
 authors = []
@@ -72,6 +72,11 @@ addopts = "--import-mode=importlib"
 [tool.ruff]
 line-length = 79
 
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+docstring-code-format = true
+
 [tool.ruff.lint]
 select = ["ANN", "D", "E", "F", "UP", "B", "SIM", "I", "C4", "PERF"]
 
@@ -87,10 +92,8 @@ force-sort-within-sections = false
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
-[tool.ruff.format]
-quote-style = "double"
-indent-style = "space"
-docstring-code-format = true
+[tool.setuptools.package-data]
+"trainlib.utils" = ["custom.mplstyle"]
 
 [tool.uv.sources]
 torch = { index = "pytorch" }
@@ -99,6 +102,3 @@ torch = { index = "pytorch" }
 name = "pytorch"
 url = "https://download.pytorch.org/whl/cu128"
 explicit = true
-
-[tool.setuptools.package-data]
-"trainlib.utils" = ["custom.mplstyle"]

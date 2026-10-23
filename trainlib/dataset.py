@@ -1,5 +1,4 @@
-"""
-Domain-generic dataset base with attribute-based splitting and balancing
+"""Domain-generic dataset base with attribute-based splitting and balancing.
 
 **Marginalizing out the modality layer**
 
@@ -89,8 +88,7 @@ class DatasetKwargs[I](TypedDict, total=False):
 
 
 class BatchedDataset[U, R, I](Dataset):
-    """
-    Generic dataset that dynamically pulls batched data from resources.
+    """Generic dataset that dynamically pulls batched data from resources.
 
     (e.g., files, remote locations, streams, etc).
 
@@ -179,7 +177,8 @@ class BatchedDataset[U, R, I](Dataset):
         preload: bool = False,
         num_workers: int = 1,
     ) -> None:
-        """
+        """Thing.
+
         Parameters:
             domain: ``Domain`` object providing access to batched data
             pre_transform: transform to apply over items during loading (in
@@ -191,9 +190,8 @@ class BatchedDataset[U, R, I](Dataset):
             batch_cache_limit: the max number of max batches to cache at any
                 one time
             preload: whether to load all data into memory during instantiation
-            num_workers: number of workers to use when preloading data
+            num_workers: number of workers to use when preloading data.
         """
-
         self.domain = domain
         self.pre_transform = pre_transform
         self.post_transform = post_transform
@@ -216,10 +214,7 @@ class BatchedDataset[U, R, I](Dataset):
 
     @abstractmethod
     def _get_dataset_len(self) -> int:
-        """
-        Calculate the total dataset size in units of samples (not batches).
-        """
-
+        """Calculate the total dataset size in units of samples (not batches)."""
         raise NotImplementedError
 
     @abstractmethod
