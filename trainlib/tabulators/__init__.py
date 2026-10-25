@@ -1,6 +1,4 @@
-"""
-Registered textual/tabular report processors.
-"""
+"""Registered textual/tabular report processors."""
 
 from trainlib.registry import ClassRegistry
 from trainlib.tabulator import Tabulator

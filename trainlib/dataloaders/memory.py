@@ -1,4 +1,5 @@
-"""
+"""In-memory dataloader hierarchy.
+
 Development note: recall that ``DataLoaders`` are generic in two type
 variables: ``B`` their batch type, and ``D`` their objective attribute
 structure they yield during iteration.

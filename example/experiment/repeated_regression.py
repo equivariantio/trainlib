@@ -1,8 +1,4 @@
-"""
-Repeated regression using trainlib defaults and one domain-specific figure.
-
-TrainRun from the package directory; see REPEATED.md for commands and artifacts.
-"""
+"""Repeated regression using defaults and one domain-specific figure."""
 
 from argparse import ArgumentParser
 
@@ -14,8 +10,8 @@ from torch import nn, Tensor
 from trainlib.run import TrainRun
 from trainlib.domain import SequenceDomain
 from trainlib.dataset import TupleDataset
-from trainlib.datasets import dataset_map
 from trainlib.channels import RegressionChannel
+from trainlib.datasets import dataset_map
 from trainlib.cli.train import run_from_json
 from trainlib.estimator import Estimator
 from trainlib.objective import SupervisedObjectiveData
@@ -45,11 +41,7 @@ class RegressionDataset(TupleDataset):
     def __init__(self) -> None:
         # Construction seeds backends and creates data before the estimator.
         x = torch.randn(448, 3)
-        y = (
-            x[:, :1].sin()
-            + 0.4 * x[:, 1:2]
-            + 0.1 * torch.randn(448, 1)
-        )
+        y = x[:, :1].sin() + 0.4 * x[:, 1:2] + 0.1 * torch.randn(448, 1)
         super().__init__(SequenceDomain(list(zip(x, y))))
 
 
@@ -60,7 +52,9 @@ dataset_map["example_regression"] = RegressionDataset
 
 def response_recovery(records):
     """The only custom plot: expose the known sinusoidal contribution."""
-    observations = records.values(RegressionChannel, session="final", group="test")
+    observations = records.values(
+        RegressionChannel, session="final", group="test"
+    )
     inputs = np.concatenate([o.inputs for o in observations])
     actual, predicted = RegressionChannel.prediction_pair(observations)
 
@@ -150,7 +144,11 @@ if __name__ == "__main__":
                     "kwargs": {"batch_size": 32, "shuffle": True},
                 },
                 "split": {
-                    "fracs": {"train": 256 / 448, "val": 64 / 448, "test": 128 / 448},
+                    "fracs": {
+                        "train": 256 / 448,
+                        "val": 64 / 448,
+                        "test": 128 / 448,
+                    },
                     "kwargs": {"shuffle_strata": False},
                 },
             },

@@ -1,7 +1,6 @@
-"""
-Domains for operations with indexed byte resources.
+"""Domains for operations with indexed byte resources.
 
-optionally prepared into an immutable disk cache.
+Optionally prepared into an immutable disk cache.
 """
 
 import os
@@ -27,8 +26,7 @@ def _json_bytes(value: Any) -> bytes:
 
 
 class ArtifactDomain(Domain[int, bytes]):
-    """
-    Domain for indexed byte resources managed via a simple manifest.
+    """Domain for indexed byte resources managed via a simple manifest.
 
     This is a simple domain for storing artifacts with provenance in mind. The
     key piece of content is a JSON manifest file, which contains paths to
@@ -116,17 +114,13 @@ class ArtifactDomain(Domain[int, bytes]):
         return content
 
     def verify(self) -> None:
-        """
-        Check all resources now instead of waiting for individual reads.
-        """
-
+        """Check all resources now instead of waiting for individual reads."""
         for uri in self:
             self[uri]
 
 
 class PreparedDomain(ArtifactDomain):
-    """
-    Resolve a cached, recipe-keyed artifact.
+    """Resolve a cached, recipe-keyed artifact.
 
     Subclasses are expected to yield serialized resources from ``prepare``,
     operating on the core ``preparation`` config. The cache directory for the
@@ -210,11 +204,9 @@ class PreparedDomain(ArtifactDomain):
 
     @abstractmethod
     def prepare(self, preparation: dict[str, Any]) -> Iterable[bytes]:
-        """
-        Produce all resource bytes.
+        """Produce all resource bytes.
 
         Note that this only invoked when an artifact is missing from the cache
         or expected location.
         """
-
         ...

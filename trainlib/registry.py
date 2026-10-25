@@ -1,6 +1,4 @@
-"""
-Named classes supplied by trainlib and installed extension packages.
-"""
+"""Named classes supplied by trainlib and installed extension packages."""
 
 from inspect import isabstract
 from functools import cached_property
@@ -9,8 +7,7 @@ from importlib.metadata import EntryPoint, entry_points
 
 
 class ClassRegistry[T](MutableMapping[str, type[T]]):
-    """
-    Class mapping with lazy loading from a Python entry-point group.
+    """Class mapping with lazy loading from a Python entry-point group.
 
     Metadata is discovered on first access; only requested classes are loaded.
     Names must be unique across local definitions and installed distributions.

@@ -1,5 +1,4 @@
-"""
-Object attribute hierarchy.
+"""Object attribute hierarchy.
 
 These attributes generalize core named requirements for signatures across
 Estimator, Loss, Optimizer, and Datasets/Dataloaders. This allows fundamental
@@ -25,9 +24,7 @@ from typing import TypedDict
 
 
 class ObjectiveData(TypedDict):
-    """
-    Base structural type for objective attributes.
-    """
+    """Base structural type for objective attributes."""
 
 
 class UnsupervisedObjectiveData[I](ObjectiveData):

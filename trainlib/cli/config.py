@@ -31,7 +31,9 @@ def read_parameters(
         # Keep the same portable value contract for both file formats.
         json.dumps(parameters, allow_nan=False)
     except (OSError, ValueError, TypeError) as error:
-        raise ValueError(f"Cannot read JSON/TOML parameters: {error}") from error
+        raise ValueError(
+            f"Cannot read JSON/TOML parameters: {error}"
+        ) from error
 
     if not isinstance(parameters, dict):
         raise ValueError("Parameters must be a mapping")
@@ -43,4 +45,6 @@ def add_parameters(parser: ArgumentParser) -> None:
     """Add mutually exclusive inline JSON or JSON/TOML file arguments."""
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--parameters-json", help="Raw JSON configuration")
-    source.add_argument("--parameters-file", help="Path to JSON or TOML configuration")
+    source.add_argument(
+        "--parameters-file", help="Path to JSON or TOML configuration"
+    )

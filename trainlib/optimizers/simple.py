@@ -6,8 +6,7 @@ from trainlib.utils.type import OptimizerComp, OptimizerKwargs
 
 
 class SimpleOptimizer[D: ObjectiveData](Optimizer[D]):
-    """
-    Simple Optimizer base class.
+    """Simple Optimizer base class.
 
     "Simple" here means a single PyTorch optimizer is used and is attached to
     all learnable parameters of the bound estimator and optional loss. Any

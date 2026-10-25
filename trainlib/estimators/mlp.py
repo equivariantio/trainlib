@@ -11,9 +11,7 @@ logger: logging.Logger = logging.getLogger(__name__)
 
 
 class MLP[D: SupervisedObjectiveData[Tensor, Tensor]](SupervisedEstimator[D]):
-    """
-    Base multi-layer perceptron (MLP) architecture.
-    """
+    """Base multi-layer perceptron (MLP) architecture."""
 
     def __init__(
         self,
@@ -27,7 +25,8 @@ class MLP[D: SupervisedObjectiveData[Tensor, Tensor]](SupervisedEstimator[D]):
         dropout: float = 0.0,
         verbose: bool = True,
     ) -> None:
-        """
+        """MLP constructor.
+
         Parameters:
             input_dim: dimensionality of the input
             output_dim: dimensionality of the output
@@ -39,7 +38,6 @@ class MLP[D: SupervisedObjectiveData[Tensor, Tensor]](SupervisedEstimator[D]):
             dropout: dropout probability
             verbose: whether to enable verbose logging
         """
-
         super().__init__()
 
         self.input_dim = input_dim

@@ -1,13 +1,10 @@
-"""
-Generic URI-resource mapping structure
-"""
+"""Generic URI-resource mapping structure."""
 
 from collections.abc import Mapping, Iterator, Sequence
 
 
 class Domain[U, R](Mapping[U, R]):
-    """
-    Domain base class, generic to a URI type ``U`` and resource type ``R``.
+    """Domain base class, generic to a URI type ``U`` and resource type ``R``.
 
     Domains are just Mappings where the iterator behavior is specifically typed
     to range over keys (URIs). Defining a specific class here gives us a base
@@ -16,38 +13,27 @@ class Domain[U, R](Mapping[U, R]):
     """
 
     def __call__(self, uri: U) -> R:
-        """
-        Get the resource for a given URI (call-based alias).
-        """
-        
+        """Get the resource for a given URI (call-based alias)."""
         return self[uri]
 
     def __getitem__(self, uri: U) -> R:
-        """
-        Get the resource for a given URI.
-        """
-
+        """Get the resource for a given URI."""
         raise NotImplementedError
 
     def __iter__(self) -> Iterator[U]:
-        """
-        Provide an iterator over domain URIs.
-        """
-        
+        """Provide an iterator over domain URIs."""
         raise NotImplementedError
 
     def __len__(self) -> int:
-        """
-        Measure the size the domain.
-        """
-        
+        """Measure the size the domain."""
         raise NotImplementedError
 
 
 class SequenceDomain[R](Domain[int, R]):
-    """
-    Trivial domain implementation for wrapping sequences that can be seen as
-    Mappings with 0-indexed keys.
+    """Trivial domain implementation for wrapping sequences.
+
+    Here "sequence" means a collection that can be seen as a Mapping with
+    0-indexed keys.
 
     Why define this? Domains provide iterators over their *keys*, sequences
     often iterate over *values*.
@@ -67,8 +53,7 @@ class SequenceDomain[R](Domain[int, R]):
 
 
 class TupleDomain[T](SequenceDomain[tuple[T, ...]]):
-    """
-    Domain for homogenous tuples of the same type.
+    """Domain for homogenous tuples of the same type.
 
     This class header exists primarily as typed alias that aligns with
     TupleDataset.

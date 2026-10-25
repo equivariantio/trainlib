@@ -6,12 +6,12 @@ from trainlib.losses.simple import SimpleLoss, SupervisedLoss, UnsupervisedLoss
 from trainlib.losses.composite import CompositeLoss
 
 _losses: list[type[Loss]] = [
-    UnsupervisedLoss, SupervisedLoss, CompositeLoss,
+    UnsupervisedLoss,
+    SupervisedLoss,
+    CompositeLoss,
 ]
 loss_map = ClassRegistry(
-    "trainlib.losses", Loss,
-    {
-        camel_to_snake(_loss.__name__): _loss
-        for _loss in _losses
-    }
+    "trainlib.losses",
+    Loss,
+    {camel_to_snake(_loss.__name__): _loss for _loss in _losses},
 )

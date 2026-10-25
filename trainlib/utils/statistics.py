@@ -12,13 +12,11 @@ def score_observations(
     groups: Sequence[str] | None = None,
     metrics: Sequence[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """
-    Convert (run group, seed, scores) results into statistical observations.
+    """Convert (run group, seed, scores) results into statistical observations.
 
     Full score coverage must agree within each run group before filtering. The
     statistics/table schema calls run groups variants and data groups scopes.
     """
-
     rows, coverage = [], {}
     for run_group, seed, scores in results:
         keys = {
@@ -63,14 +61,12 @@ def summarize(
     resamples: int = 2000,
     random_seed: int = 0,
 ) -> dict[str, Any]:
-    """
-    Equal-weight run means, sample SD and whole-run percentile CIs.
+    """Equal-weight run means, sample SD and whole-run percentile CIs.
 
     Each observation has variant/scope/metric/seed/value. Exactly one finite
     scalar per key and seed is required. Single-run SDs/CIs are unavailable.
     No subtask aggregation or missing-run imputation is performed.
     """
-
     if not 0 < confidence < 1 or resamples < 1:
         raise ValueError("Require 0 < confidence < 1 and positive resamples")
 
@@ -142,13 +138,11 @@ def paired_differences(
     summary: Mapping[str, Any],
     references: Mapping[str, str],
 ) -> dict[str, Any]:
-    """
-    Summarize method-minus-reference changes, paired by explicit seed.
+    """Summarize method-minus-reference changes, paired by explicit seed.
 
     References are caller-defined (ablations, baselines, etc.). Require
     matching coverage instead of silently comparing different run sets.
     """
-
     index = {
         (r["variant"], r["scope"], r["metric"]): r for r in summary["rows"]
     }

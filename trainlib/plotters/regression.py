@@ -1,6 +1,4 @@
-"""
-Prediction figures from regression observations.
-"""
+"""Prediction figures from regression observations."""
 
 from typing import Any
 from pathlib import Path
@@ -15,9 +13,7 @@ from trainlib.channels.regression import (
 
 
 class RegressionPlotter(Plotter[Any, RegressionObservation]):
-    """
-    Interpret final RegressionChannel observations.
-    """
+    """Interpret final RegressionChannel observations."""
 
     def __init__(self, record_index: RecordIndex) -> None:
         final = record_index.select(
@@ -29,6 +25,7 @@ class RegressionPlotter(Plotter[Any, RegressionObservation]):
             )
             for (group,), events in final.group_by("group").items()
         }
+
         super().__init__(
             record_index=record_index, prediction_data=pairs or None
         )
@@ -40,9 +37,9 @@ class RegressionPlotter(Plotter[Any, RegressionObservation]):
 
     def write_predictions(self, output: str | Path) -> None:
         """Write prediction/residual plots when final observations exist."""
-
         if self._data_tuples is None:
             return
+
         output = Path(output)
         with use_style():
             for name, plot in (

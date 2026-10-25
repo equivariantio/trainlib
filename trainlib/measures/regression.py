@@ -1,6 +1,4 @@
-"""
-Regression observations with dataset-level MSE, MAE and R² summaries.
-"""
+"""Regression observations with dataset-level MSE, MAE and R² summaries."""
 
 import torch
 from torch import Tensor
@@ -13,8 +11,7 @@ from trainlib.channels.regression import RegressionObservation
 class RegressionMeasure[D: SupervisedObjectiveData[Tensor, Tensor]](
     Measure[D, RegressionObservation]
 ):
-    """
-    Measure the first estimator output against supervised labels.
+    """Measure the first estimator output against supervised labels.
 
     Retains predictions for reporting and offline plots. For large datasets,
     supply a custom Measure/reducer using sufficient statistics instead.

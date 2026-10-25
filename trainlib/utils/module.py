@@ -5,8 +5,7 @@ from torch import nn, Tensor
 
 
 class ModelWrapper(nn.Module):
-    """
-    Trace positional objective data.
+    """Trace positional objective data.
 
     This is mostly needed for TensorBoard translation during tracing; it calls
     ``forward`` with an example batch dictionary, matching the estimator's

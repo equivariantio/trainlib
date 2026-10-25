@@ -11,7 +11,6 @@ FILE = Path(__file__).parent.absolute()
 
 def save_figure(figure: plt.Figure, path: str | Path) -> None:
     """Save a figure and close it, including when writing fails."""
-
     try:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -25,8 +24,7 @@ def use_style(
     style: list[str] | None = None,
     **kwargs: Any,
 ) -> Iterator[None]:
-    """Temporarily apply ordered styles, with keyword overrides applied last."""
-
+    """Temporarily apply ordered styles with keyword overrides applied last."""
     if style is None:
         style = [str(FILE / "custom.mplstyle")]
 
@@ -45,13 +43,11 @@ def set_style(
 
 
 def plot_run_summary(summary: Mapping[str, Any], path: str | Path) -> None:
-    """
-    Produce and save a run summary plot.
+    """Produce and save a run summary plot.
 
     This plot attempts to layout one panel per scope/metric, with support for
     run means and bootstrap CIs.
     """
-
     rows = summary["rows"]
     panels = list(dict.fromkeys((r["scope"], r["metric"]) for r in rows))
     if not panels:

@@ -1,4 +1,5 @@
-"""
+"""In-memory dataset hierarchy.
+
 Leaving the following here in case we return for some specifics in the future.
 At an earlier stage, we had a few specifically typed datasets/domains for
 in-memory structures, but these are almost entirely redundant with the generic
@@ -90,12 +91,12 @@ class RandomXYDataset(TupleDataset[Tensor]):
         output_dim: int,
         **kwargs: Unpack[DatasetKwargs],
     ) -> None:
-        """
+        """Simple supervised random dataset.
+
         Note: despite the reported type error, ``TensorDataset`` is
         structurally a ``Sequence[tuple[Tensor, ...]]`` type since it
         implements ``__getitem__`` and ``__len__``.
         """
-
         domain = SequenceDomain[tuple[Tensor, Tensor]](
             TensorDataset(
                 torch.randn((num_samples, input_dim)),
@@ -118,7 +119,8 @@ class SlidingWindowDataset(TupleDataset[Tensor]):
         # fill_with: str = "zero",
         **kwargs: Unpack[DatasetKwargs],
     ) -> None:
-        """
+        """Sliding window dataset constructor.
+
         Parameters:
             TODO: implement options for `fill_with`; currently just passing
             through a `pad_mode` the Functional call, which does the job
@@ -134,7 +136,6 @@ class SlidingWindowDataset(TupleDataset[Tensor]):
               - `left`: use nearest window column (repeat leftmost)
               - `mean`: fill with the window mean
         """
-
         self.lookback = lookback
         self.offset = offset
         self.lookahead = lookahead
@@ -148,7 +149,8 @@ class SlidingWindowDataset(TupleDataset[Tensor]):
         batch_data: tuple[Tensor, ...],
         batch_index: int,
     ) -> list[tuple[Tensor, ...]]:
-        """
+        """Batch data padding processing.
+
         Backward pads window sequences over (lookback-1) length, and steps the
         remaining items forward by the lookahead.
 
@@ -206,7 +208,6 @@ class SlidingWindowDataset(TupleDataset[Tensor]):
         [ T_0 ... T_{L-1} ]      [ T_L ]
 
         """
-
         if self.pre_transform is not None:
             batch_data = self.pre_transform(batch_data)
 

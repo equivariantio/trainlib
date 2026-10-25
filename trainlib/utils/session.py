@@ -8,7 +8,6 @@ from torch.utils import _pytree as pytree
 
 def seed_all_backends(seed: int | Tensor | None = None) -> None:
     """Sets all python, numpy and pytorch seeds."""
-
     if seed is None:
         seed = int(torch.randint(1000000, size=(1,)))
     else:

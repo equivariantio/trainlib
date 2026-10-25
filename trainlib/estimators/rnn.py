@@ -18,9 +18,7 @@ logger: logging.Logger = logging.getLogger(__name__)
 
 
 class LSTM[D: SupervisedObjectiveData[Tensor, Tensor]](SupervisedEstimator[D]):
-    """
-    Base LSTM architecture.
-    """
+    """Base LSTM architecture."""
 
     def __init__(
         self,
@@ -31,14 +29,14 @@ class LSTM[D: SupervisedObjectiveData[Tensor, Tensor]](SupervisedEstimator[D]):
         bidirectional: bool = False,
         verbose: bool = True,
     ) -> None:
-        """
+        """LSTM constructor.
+
         Parameters:
             input_dim: dimensionality of the input
             output_dim: dimensionality of the output
             rnn_dim: dimensionality of each RNN layer output
             num_layers: number of LSTM layers pairs to use
         """
-
         super().__init__()
 
         self.input_dim = input_dim
@@ -123,8 +121,6 @@ class LSTM[D: SupervisedObjectiveData[Tensor, Tensor]](SupervisedEstimator[D]):
         self,
         **kwargs: Unpack[OptimizerKwargs],
     ) -> tuple[Optimizer, ...]:
-        """ """
-
         default_kwargs: Unpack[OptimizerKwargs] = {
             "lr": 1e-3,
             "eps": 1e-8,
@@ -251,8 +247,7 @@ class MultiheadLSTM[D: SupervisedObjectiveData[Tensor, Tensor]](
 class ConvGRU[D: SupervisedObjectiveData[Tensor, Tensor]](
     SupervisedEstimator[D]
 ):
-    """
-    Base recurrent convolutional architecture.
+    """Base recurrent convolutional architecture.
 
     Computes latents, initial states, and rate estimates from features and
     lambda parameter.
@@ -270,7 +265,8 @@ class ConvGRU[D: SupervisedObjectiveData[Tensor, Tensor]](
         conv_dilations: list[int] | None = None,
         verbose: bool = True,
     ) -> None:
-        """
+        """ConvGRU constructor.
+
         Parameters:
             input_dim: dimensionality of the input
             output_dim: dimensionality of the output
@@ -280,7 +276,6 @@ class ConvGRU[D: SupervisedObjectiveData[Tensor, Tensor]](
             conv_kernel_sizes: kernel sizes for conv layers
             conv_dilations: dilation settings for conv layers
         """
-
         super().__init__()
 
         self.input_dim = input_dim

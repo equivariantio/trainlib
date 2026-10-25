@@ -1,6 +1,4 @@
-"""
-Named single-criterion flows for the components.loss registry.
-"""
+"""Named single-criterion flows for the components.loss registry."""
 
 from typing import Literal
 
@@ -20,7 +18,8 @@ def _check_reduction(reduction: Reduction) -> None:
 class CrossEntropyLoss[D: SupervisedObjectiveData[Tensor, Tensor]](
     SupervisedLoss[D]
 ):
-    """
+    """Cross entropy loss.
+
     **Currently not to be used.**
 
     Class-index reporting excludes ignored targets and uses class weights.

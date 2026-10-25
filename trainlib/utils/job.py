@@ -14,15 +14,13 @@ def process_futures(
     desc: str | None = None,
     unit: str | None = None,
 ) -> None:
-    """
-    Wait on futures results in a blocking loop, showing progress with TQDM.
+    """Wait on futures results in a blocking loop, showing progress with TQDM.
 
     Parameters:
         futures: list of futures to wait on
         desc: description for the TQDM bar
         unit: unit to display for loops in the TQDM bar
     """
-
     if desc is None:
         desc = "Awaiting futures"
 

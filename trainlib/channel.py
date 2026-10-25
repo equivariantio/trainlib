@@ -6,8 +6,7 @@ from collections.abc import Mapping, Iterable
 
 
 class Channel[V, E]:
-    """
-    Processing equipment for a category of training events.
+    """Processing equipment for a category of training events.
 
     Channels organize what gets recorded to a ``RecordIndex`` and how that
     class of record should be processed/reduced/printed/etc. Pass concrete
@@ -26,22 +25,17 @@ class Channel[V, E]:
 
 
 class ReducableChannel[V, E, R](Channel[V, E], metaclass=ABCMeta):
-    """
-    A channel with a supported reduction operation over collections of values.
-    """
+    """Channel with a supported reduction operation over value collections."""
 
     @classmethod
     @abstractmethod
     def reduce(cls, values: Iterable[V]) -> R:
-        """
-        Reduce a collection of values.
-        """
+        """Reduce a collection of values."""
         ...
 
 
 class ReportableChannel[V, E, R](ReducableChannel[V, E, R]):
-    """
-    A channel that supports labeled numeric report columns.
+    """A channel that supports labeled numeric report columns.
 
     Channels with a ``report()`` method must have a ``reduce()`` method (hence
     the direct inheritance of ``ReduceableChannel``). In total, a
@@ -54,8 +48,7 @@ class ReportableChannel[V, E, R](ReducableChannel[V, E, R]):
 
     @classmethod
     def report(cls, reduction: R) -> Mapping[str, float]:
-        """
-        Map a reduction to labeled collection of numerical values.
+        """Map a reduction to labeled collection of numerical values.
 
         For example, given a collection of simple loss values collected (as
         records) across batches during training, the ``reduce`` operation might
@@ -82,5 +75,4 @@ class ReportableChannel[V, E, R](ReducableChannel[V, E, R]):
         that seen with ``LossChannel``, which appends a numerical suffix to
         each term based on its order in the recorded sequence.
         """
-
         return {cls.name: cast(float, reduction)}

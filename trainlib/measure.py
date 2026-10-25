@@ -9,8 +9,7 @@ from trainlib.objective import ObjectiveData
 
 
 class Measure[D: ObjectiveData, V](ABC):
-    """
-    Measure base built around an Estimator structure.
+    """Measure base built around an Estimator structure.
 
     The notion of a ``Measure`` was conceived primarily to generalize the role
     of ``Loss``. Losses formally commit to a generator pattern to match
@@ -44,8 +43,7 @@ class Measure[D: ObjectiveData, V](ABC):
         return self._estimator
 
     def bind(self, estimator: Estimator[D]) -> Self:
-        """
-        Bind an estimator to this flow without recreating its state.
+        """Bind an estimator to this flow without recreating its state.
 
         Rebinding the same model has no effect, but a different model requires
         a new ``Measure`` instance to avoid state transfer conflicts.
@@ -59,15 +57,12 @@ class Measure[D: ObjectiveData, V](ABC):
 
     @abstractmethod
     def __call__(self, data: D) -> V:
-        """
-        Compute the measure flow.
-        """
+        """Compute the measure flow."""
         ...
 
 
 class TorchMeasure[D: ObjectiveData, V](Measure[D, V]):
-    """
-    Measure with state managed as an ``nn.Module``.
+    """Measure with state managed as an ``nn.Module``.
 
     Note: Measures shouldn't formally be used as part of an optimization
     process (at least not without further specialization as a ``Loss``), but we

@@ -8,8 +8,7 @@ logger: logging.Logger = logging.getLogger(__name__)
 
 
 class TDNNLayer(nn.Module):
-    """
-    Time delay neural network layer.
+    """Time delay neural network layer.
 
     Built on torch Conv1D layers, with additional support for automatic
     padding.
@@ -24,8 +23,7 @@ class TDNNLayer(nn.Module):
         lookahead: int = 0,
         pad: bool = True,
     ) -> None:
-        """
-        Implements a fast TDNN layer via `torch.Conv1d`.
+        """Implements a fast TDNN layer via `torch.Conv1d`.
 
         Note that we're restricted to the kernel shapes producible by `Conv1d`
         objects, implying (primarily) that the kernel must be symmetric and
@@ -64,7 +62,6 @@ class TDNNLayer(nn.Module):
             pad: whether the input should be padded, producing an output with
                 the same sequence length as the input
         """
-
         super().__init__()
 
         self.td_conv: nn.Module = weight_norm(
@@ -85,7 +82,8 @@ class TDNNLayer(nn.Module):
         )
 
     def forward(self, x: Tensor) -> Tensor:
-        """
+        """TDNN forward pass.
+
         Dimension definitions:
 
         - B: batch size
@@ -99,7 +97,6 @@ class TDNNLayer(nn.Module):
         Returns:
             tensor shaped [B, Do, T-kernel_size]
         """
-
         # pad according to receptive field and lookahead s.t. output
         # shape [B, *, T]
         if self.pad:

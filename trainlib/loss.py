@@ -8,8 +8,7 @@ from trainlib.objective import ObjectiveData
 
 
 class Loss[D: ObjectiveData](TorchMeasure[D, Generator[Tensor, None, None]]):
-    """
-    Base nominal loss class.
+    """Base nominal loss class.
 
     Loss classes work from the exposed computational API of a given Estimator.
     They embody the skeleton of a loss "flow," with precise operations
@@ -98,8 +97,7 @@ class Loss[D: ObjectiveData](TorchMeasure[D, Generator[Tensor, None, None]]):
     def reporting_statistics(
         self, value: Tensor, term: int, data: D
     ) -> tuple[float, float]:
-        """
-        Loss value standardization for reporting.
+        """Loss value standardization for reporting.
 
         This method returns a numerator and denominator term indicative of an
         aggregated loss value and a normalization factor, respectively. This is
@@ -132,13 +130,11 @@ class Loss[D: ObjectiveData](TorchMeasure[D, Generator[Tensor, None, None]]):
                 tailoring specific reporting stats if individually yielded
                 loss terms have varying reduction strategies.
         """
-
         ...
 
     @abstractmethod
     def __call__(self, data: D) -> Generator[Tensor, None, None]:
-        """
-        Compute the loss terms.
+        """Compute the loss terms.
 
         This method should be the place where incoming batch data is passed to
         the estimator (possibly beyond just its ``forward`` call) and its

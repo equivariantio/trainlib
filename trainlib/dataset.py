@@ -132,7 +132,7 @@ class BatchedDataset[U, R, I](Dataset):
             batches.
 
         I -> I        :: self._process_item_data(item_data, index)
-            
+
             Produce final items with __getitem__, getting intermediate items
             via _get_item and applying the provided post_transform.
 
@@ -214,14 +214,16 @@ class BatchedDataset[U, R, I](Dataset):
 
     @abstractmethod
     def _get_dataset_len(self) -> int:
-        """Calculate the total dataset size in units of samples (not batches)."""
+        """Calculate total dataset size in units of samples (not batches)."""
         raise NotImplementedError
 
     @abstractmethod
     def _get_batch_for_item(self, item_index: int) -> tuple[int, int]:
-        """
-        Return the index of the batch containing the item at the provided item
-        index, and the index of the item within that batch.
+        """Determine batch position for the item at the provided item index.
+
+        This method returns both the batch index containing the item at the
+        provided item index, as well as the index of the item within that
+        batch.
 
         The behavior of this method can vary depending on what we know about
         batch sizes, and should therefore be implemented by inheriting classes.
@@ -233,7 +235,6 @@ class BatchedDataset[U, R, I](Dataset):
             batch_index: int
             index_in_batch: int
         """
-
         ...
 
     @abstractmethod
@@ -242,10 +243,11 @@ class BatchedDataset[U, R, I](Dataset):
         batch_data: R,
         batch_index: int,
     ) -> list[I]:
-        """
-        Process raw domain resource data (e.g., parse JSON or load tensors) and
-        split accordingly, such that the returned batch is a collection of
-        ``I`` items.
+        """Process domain resources into collections of items (batches).
+
+        This method should process raw domain resource data (e.g., parse JSON
+        or load tensors) and split it accordingly, such that the returned batch
+        is a collection of ``I`` items.
 
         If an inheriting class wants to allow dynamic transforms, this is the
         place to use a provided ``pre_transform``; the collection of items
@@ -256,9 +258,7 @@ class BatchedDataset[U, R, I](Dataset):
             batch_data: tuple of resource data
             batch_index: index of batch
         """
-
         ...
-
 
     @abstractmethod
     def _process_item_data(
@@ -266,8 +266,7 @@ class BatchedDataset[U, R, I](Dataset):
         item_data: I,
         item_index: int,
     ) -> I:
-        """
-        Process individual items and produce final tuples.
+        """Process individual items and produce final tuples.
 
         If an inheriting class wants to allow dynamic transforms, this is the
         place to use a provided ``post_transform``; items are pulled from the
@@ -278,12 +277,10 @@ class BatchedDataset[U, R, I](Dataset):
             item_data: item data
             item_index: index of item
         """
-
         ...
 
     def _get_item(self, item_index: int) -> I:
-        """
-        Get the item data and zip with the item header.
+        """Get the item data and zip with the item header.
 
         Items should be the most granular representation of dataset samples
         with maximum detail (i.e., yield a all available information). An
@@ -296,7 +293,6 @@ class BatchedDataset[U, R, I](Dataset):
         Parameters:
             item_index: index of item
         """
-
         if item_index >= len(self):
             raise IndexError
 
@@ -307,8 +303,7 @@ class BatchedDataset[U, R, I](Dataset):
         return self.get_batch(batch_index)[index_in_batch]
 
     def _get_batch(self, batch_index: int) -> list[I]:
-        """
-        Return the batch data for the provided index.
+        """Return the batch data for the provided index.
 
         Note that we require a list return type. This is where the rubber meets
         the road in terms of expanding batches: the outputs here get cached, if
@@ -337,7 +332,6 @@ class BatchedDataset[U, R, I](Dataset):
         Parameters:
             batch_index: index of batch
         """
-
         logger.debug("Batch cache miss, reading from root...")
 
         if batch_index >= self._num_batches:
@@ -349,8 +343,7 @@ class BatchedDataset[U, R, I](Dataset):
         return self._process_batch_data(batch_data, batch_index)
 
     def load_all(self, num_workers: int | None = None) -> list[list[I]]:
-        """
-        Preload all data batches into the cache.
+        """Preload all data batches into the cache.
 
         Can be useful when dynamically pulling data (as it's requested) isn't
         desired. Requires that `cache_sample_limit=None`, i.e., the cache won't
@@ -359,7 +352,6 @@ class BatchedDataset[U, R, I](Dataset):
         Parameters:
             num_workers: number of parallel workers to use for data loading
         """
-
         assert self.batch_cache_limit is None, "Preloading under cache limit"
 
         if num_workers is None:
@@ -387,8 +379,7 @@ class BatchedDataset[U, R, I](Dataset):
         by_attr: str | list[str | None] | None = None,
         shuffle_strata: bool = True,
     ) -> list["BatchedDataset"]:
-        """
-        Split dataset into fractional pieces by data attribute.
+        """Split dataset into fractional pieces by data attribute.
 
         If ``by_attr`` is None, recovers typical fractional splitting of
         dataset items, partitioning by size. Using None anywhere will index
@@ -429,15 +420,14 @@ class BatchedDataset[U, R, I](Dataset):
                 parameterize this because a Dataloader-level shuffle operation
                 will only change the order of the indices in the resulting
                 splits; only a shuffle of the strata order can change the
-                actual content of the splits themselves. 
+                actual content of the splits themselves.
         """
-
         if by_attr == []:
             raise ValueError("Cannot parse empty value list")
 
-        assert (
-            math.isclose(sum(fracs), 1) and sum(fracs) <= 1
-        ), "Fractions do not sum to 1"
+        assert math.isclose(sum(fracs), 1) and sum(fracs) <= 1, (
+            "Fractions do not sum to 1"
+        )
 
         if isinstance(by_attr, str) or by_attr is None:
             by_attr = [by_attr]
@@ -538,8 +528,7 @@ class BatchedDataset[U, R, I](Dataset):
         split_max_sizes: list[int] | None = None,
         shuffle_strata: bool = True,
     ) -> None:
-        """
-        Balance the distribution of provided attributes over dataset items.
+        """Balance the distribution of provided attributes over dataset items.
 
         This method sets the indices over the dataset according to the result
         of the rebalancing. The indices are produced by the recursive
@@ -554,16 +543,15 @@ class BatchedDataset[U, R, I](Dataset):
                 dataset splits. Defaults to ``None``, which will use item
                 indices.
             split_min_sizes: minimum allowed sizes of splits. Must have the
-                same length as ``by_attr``. 
+                same length as ``by_attr``.
             split_max_sizes: maximum allowed sizes of splits. Must have the
-                same length as ``by_attr``. 
+                same length as ``by_attr``.
             shuffle_strata: shuffle the strata order before split is drawn. We
                 parameterize this because a Dataloader-level shuffle operation
                 will only change the order of the indices in the resulting
                 splits; only a shuffle of the strata order can change the
-                actual content of the splits themselves. 
+                actual content of the splits themselves.
         """
-
         self.indices = self._balance(
             dataset,
             by_attr,
@@ -580,8 +568,7 @@ class BatchedDataset[U, R, I](Dataset):
         split_max_sizes: list[int] | None = None,
         shuffle_strata: bool = True,
     ) -> list[int]:
-        """
-        Recursive balancing of items by attribute.
+        """Recursive balancing of items by attribute.
 
         .. note::
 
@@ -596,16 +583,15 @@ class BatchedDataset[U, R, I](Dataset):
                 dataset splits. Defaults to ``None``, which will use item
                 indices.
             split_min_sizes: minimum allowed sizes of splits. Must have the
-                same length as ``by_attr``. 
+                same length as ``by_attr``.
             split_max_sizes: maximum allowed sizes of splits. Must have the
-                same length as ``by_attr``. 
+                same length as ``by_attr``.
             shuffle_strata: shuffle the strata order before split is drawn. We
                 parameterize this because a Dataloader-level shuffle operation
                 will only change the order of the indices in the resulting
                 splits; only a shuffle of the strata order can change the
-                actual content of the splits themselves. 
+                actual content of the splits themselves.
         """
-
         if by_attr == []:
             raise ValueError("Cannot parse empty value list")
 
@@ -636,11 +622,11 @@ class BatchedDataset[U, R, I](Dataset):
         subset_splits = []
         split_min_size, split_min_sizes = (
             split_min_sizes[0],
-            split_min_sizes[1:]
+            split_min_sizes[1:],
         )
         split_max_size, split_max_sizes = (
             split_max_sizes[0],
-            split_max_sizes[1:]
+            split_max_sizes[1:],
         )
         for split_indices in attr_dict.values():
             if by_attr != []:
@@ -661,8 +647,7 @@ class BatchedDataset[U, R, I](Dataset):
         # note: split_min_size is smallest allowed, min_split_size is smallest
         # observed
         valid_splits = [
-            ss for ss in subset_splits
-            if len(ss) >= split_min_size
+            ss for ss in subset_splits if len(ss) >= split_min_size
         ]
         min_split_size = min(len(split) for split in valid_splits)
 
@@ -688,7 +673,8 @@ class BatchedDataset[U, R, I](Dataset):
 
     @indices.setter
     def indices(self, indices: list[int]) -> None:
-        """
+        """Set item indices.
+
         Note: this logic facilitates nested re-indexing over the same base
         dataset. The underlying data remain the same, but when indices get set,
         you're effectively applying a mask over any existing indices, always
@@ -697,16 +683,12 @@ class BatchedDataset[U, R, I](Dataset):
         Parameters:
             indices: list of indices to set
         """
-
         # manually set new size
         self._dataset_len = len(indices)
 
         # note: this is a little tricky and compact; follow what happens when
         # _indices aren't already set
-        self._indices = [
-            self.indices[index]
-            for index in indices
-        ]
+        self._indices = [self.indices[index] for index in indices]
 
     def reset_indices(self) -> None:
         self._indices = None
@@ -723,33 +705,30 @@ class BatchedDataset[U, R, I](Dataset):
         return self._dataset_len
 
     def __getitem__(self, index: int) -> I:
-        """
-        Get the dataset item at the specified index.
+        """Get the dataset item at the specified index.
 
         Parameters:
             index: index of item to retrieve
         """
-
         item_data = self._get_item(index)
         index = self.indices[index]
 
         return self._process_item_data(item_data, index)
 
     def __iter__(self) -> Iterator[I]:
-        """
+        """Provide an iterator over items.
+
         Note: this method isn't technically needed given ``__getitem__`` is
         defined and we operate cleanly over integer indices 0..(N-1), so even
         without an explicit ``__iter__``, Python will fall back to a reliable
         iteration mechanism. We nevertheless implement the trivial logic below
         to convey intent and meet static type checks for iterables.
         """
-
         return (self[i] for i in range(len(self)))
 
 
 class CompositeBatchedDataset[U, R, I](BatchedDataset[U, R, I]):
-    """
-    Dataset class for wrapping individual datasets.
+    """Dataset class for wrapping individual datasets.
 
     .. note::
 
@@ -762,11 +741,11 @@ class CompositeBatchedDataset[U, R, I](BatchedDataset[U, R, I]):
         self,
         datasets: list[BatchedDataset[U, R, I]],
     ) -> None:
-        """
+        """Composite dataset constructor.
+
         Parameters:
             datasets: list of datasets
         """
-
         self.datasets = datasets
 
         self._indices: list[int] | None = None
@@ -850,10 +829,7 @@ class CompositeBatchedDataset[U, R, I](BatchedDataset[U, R, I]):
 
         return dataset._get_batch(index_in_dataset)
 
-    def load_all(
-        self,
-        num_workers: int | None = None
-    ) -> list[list[I]]:
+    def load_all(self, num_workers: int | None = None) -> list[list[I]]:
         batches = []
         for dataset in self.datasets:
             batches.extend(dataset.load_all(num_workers))
@@ -888,10 +864,12 @@ class BatchedSubset[U, R, I](BatchedDataset[U, R, I]):
         self.indices = indices
 
     def _get_item(self, item_index: int) -> I:
-        """
-        Subset indices are "reset" in its context. Simply passes through
-        """
+        """Get subset items.
 
+        Subset indices are "reset" in its context. This simply passes through
+        the provided index through the index map back to the underlying
+        dataset.
+        """
         return self.dataset._get_item(self.indices[item_index])
 
     def _get_dataset_len(self) -> int:
@@ -899,8 +877,7 @@ class BatchedSubset[U, R, I](BatchedDataset[U, R, I]):
 
 
 class HomogeneousDataset[U, R, I](BatchedDataset[U, R, I]):
-    """
-    Batched dataset where batches are equally sized.
+    """Batched dataset where batches are equally sized.
 
     Subclass from this base when you can count on the reference data being
     prepared with fixed size batches (up to the last batch), e.g., that which
@@ -939,8 +916,7 @@ class HomogeneousDataset[U, R, I](BatchedDataset[U, R, I]):
 
 
 class HeterogeneousDataset[U, R, I](BatchedDataset[U, R, I]):
-    """
-    Batched dataset where batches may have arbitrary size.
+    """Batched dataset where batches may have arbitrary size.
 
     Methods left for inheriting classes:
 
@@ -968,7 +944,8 @@ class HeterogeneousDataset[U, R, I](BatchedDataset[U, R, I]):
         return prefix_sum
 
     def _get_dataset_len(self) -> int:
-        """
+        """Heterogeneous length calculation.
+
         Note: computing lengths of heterogeneous datasets in general requires
         actually iterating over all batches and measuring their sizes. The
         approach below simply offloads that to ``load_all()``, with the idea
@@ -990,7 +967,6 @@ class HeterogeneousDataset[U, R, I](BatchedDataset[U, R, I]):
         method should be overwritten in such cases to provide a vastly more
         efficient size measurement operation.
         """
-
         batches = self.load_all()
         batch_sizes = [len(batch) for batch in batches]
 
@@ -1007,8 +983,7 @@ class HeterogeneousDataset[U, R, I](BatchedDataset[U, R, I]):
 
 
 class SequenceDataset[I](HomogeneousDataset[int, I, I]):
-    """
-    Trivial dataset skeleton for sequence domains.
+    """Trivial dataset skeleton for sequence domains.
 
     ``I``-typed sequence items map directly to dataset items. To produce a
     fully concrete dataset, one still needs to define ``_process_item_data()``
@@ -1029,8 +1004,7 @@ class SequenceDataset[I](HomogeneousDataset[int, I, I]):
 
 
 class TupleDataset[T](SequenceDataset[tuple[T, ...]]):
-    """
-    Trivial sequence-of-tuples dataset.
+    """Trivial sequence-of-tuples dataset.
 
     This is the most straightforward line to a concrete dataset from a
     ``BatchedDataset`` base class. That is: the underlying domain is a sequence

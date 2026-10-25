@@ -25,7 +25,8 @@ type ContextFn = Callable[[plt.Axes, str], None]
 
 
 class Plotter[D: ObjectiveData, O](RecordProcessor):
-    """
+    """Manager class for generating record plots.
+
     Workflow subclasses specialize O and interpret ``records`` for plots.
     History plots can take a RecordIndex alone, including saved run records.
     Prediction plots accept saved prediction_data or a Trainer, loaders and
@@ -109,28 +110,19 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
                 )
 
     def write_run(self, output: str | Path) -> None:
-        """
-        Write standard record-based plots for the current session.
-        """
-
+        """Write standard record-based plots for the current session."""
         self.write_diagnostics(output)
 
     def write_summary(
         self, summary: Mapping[str, Any], output: str | Path
     ) -> None:
-        """
-        Plot aggregated run performance from an explicit summary.
-        """
-
+        """Plot aggregated run performance from an explicit summary."""
         plot_run_summary(summary, Path(output) / "performance.pdf")
 
     def write_diagnostics(
         self, output: str | Path, *, session: str = "train"
     ) -> None:
-        """
-        Write session epoch-wise metric traces from reportable record channels.
-        """
-
+        """Write session epoch-wise metric traces from reportable channels."""
         output = Path(output)
         with use_style():
             if len(
@@ -141,10 +133,7 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
 
     @property
     def data_tuples(self) -> list[tuple[Tensor, Tensor, str]]:
-        """
-        Produce data items; to be cached. Zip later with axes
-        """
-
+        """Produce data items."""
         if self._data_tuples is not None:
             return self._data_tuples
 
@@ -213,8 +202,6 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
         col_size: int | float = 4,
         figure_kwargs: SubplotsKwargs | None = None,
     ) -> SubplotsKwargs:
-        """ """
-
         default_figure_kwargs = {
             "sharex": True,
             "figsize": (col_size * cols, row_size * rows),
@@ -230,8 +217,6 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
         self,
         subplot_kwargs: dict | None = None,
     ) -> dict:
-        """ """
-
         default_subplot_kwargs = {}
         subplot_kwargs = {
             **default_subplot_kwargs,
@@ -244,8 +229,6 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
         self,
         gof_kwargs: dict | None = None,
     ) -> dict:
-        """ """
-
         default_gof_kwargs = {"alpha": 0.5}
         gof_kwargs = {
             **default_gof_kwargs,
@@ -262,8 +245,6 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
         col_size: int | float = 4,
         figure_kwargs: SubplotsKwargs | None = None,
     ) -> tuple[plt.Figure, AxesArray]:
-        """ """
-
         figure_kwargs: SubplotsKwargs = self._prepare_figure_kwargs(
             rows,
             cols,
@@ -290,7 +271,8 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
         combine_dims: bool = True,
         figure_kwargs: SubplotsKwargs | None = None,
     ) -> tuple[plt.Figure, AxesArray]:
-        """
+        """Prepare plot base objects.
+
         Note: transform samples in dataloader definitions beforehand if you
         want to change data
 
@@ -309,7 +291,6 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
             subplot_kwargs:
             gof_kwargs:
         """
-
         ndims = self.data_tuples[0][0].size(-1)
         fig, axes = self._create_subplots(
             rows=len(self.data_tuples),
@@ -372,10 +353,7 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
         subplot_kwargs: dict | None = None,
         gof_kwargs: dict | None = None,
     ) -> tuple[plt.Figure, AxesArray]:
-        """
-        Plot residual distribution.
-        """
-
+        """Plot residual distribution."""
         subplot_kwargs = self._prepare_subplot_kwargs(subplot_kwargs)
         gof_kwargs = self._prepare_gof_kwargs(gof_kwargs)
         colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
@@ -442,10 +420,7 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
         subplot_kwargs: dict | None = None,
         gof_kwargs: dict | None = None,
     ) -> tuple[plt.Figure, AxesArray]:
-        """
-        Plot prediction residuals.
-        """
-
+        """Plot prediction residuals."""
         subplot_kwargs = self._prepare_subplot_kwargs(subplot_kwargs)
         gof_kwargs = self._prepare_gof_kwargs(gof_kwargs)
         colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
@@ -513,10 +488,7 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
         subplot_kwargs: dict | None = None,
         gof_kwargs: dict | None = None,
     ) -> tuple[plt.Figure, AxesArray]:
-        """
-        Plot residual distribution.
-        """
-
+        """Plot residual distribution."""
         subplot_kwargs = self._prepare_subplot_kwargs(subplot_kwargs)
         gof_kwargs = self._prepare_gof_kwargs(gof_kwargs)
         colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]

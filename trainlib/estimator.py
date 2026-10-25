@@ -1,5 +1,4 @@
-"""
-Base class for trainable models
+"""Base class for trainable models.
 
 Development note:
 
@@ -62,8 +61,7 @@ logger: logging.Logger = logging.getLogger(__name__)
 
 
 class Estimator[D: ObjectiveData](nn.Module, metaclass=ABCMeta):
-    """
-    Estimator base class.
+    """Estimator base class.
 
     The base class is generic to a type ``D``, bound by the barebones
     `ObjectiveData`, that reflects the batch dictionary structure for model
@@ -108,14 +106,11 @@ class Estimator[D: ObjectiveData](nn.Module, metaclass=ABCMeta):
     @override
     @abstractmethod
     def forward(self, data: D) -> tuple[Tensor, ...]:
-        """
-        Model forward pass.
-        """
+        """Model forward pass."""
         ...
 
     def epoch_step(self) -> None:
-        """
-        Step epoch-dependent model state.
+        """Step epoch-dependent model state.
 
         This method should not include optimization of primary model
         parameters; that should be left to external optimizers. Instead, this
@@ -126,10 +121,7 @@ class Estimator[D: ObjectiveData](nn.Module, metaclass=ABCMeta):
         return None
 
     def log_arch(self) -> None:
-        """
-        Log Estimator architecture details.
-        """
-
+        """Log Estimator architecture details."""
         logger.info(f"> Estimator :: {self.__class__.__name__}")
 
         num_params = sum(

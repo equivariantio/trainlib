@@ -19,7 +19,7 @@ from trainlib.utils.artifacts import write_json
 
 class TrainExperiment[D: ObjectiveData, O](Experiment[TrainRun]):
     """Construct Trainers, train/select models, and save final records.
-    
+
     Development note: this was once the base ``Experiment`` object prior to
     generalizing behavior around specific ``Run`` types. The ``Experiment``
     class is now aimed at supporting pretty ad hoc workflows for plugin-style

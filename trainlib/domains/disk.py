@@ -10,14 +10,14 @@ class DiskDomain(Domain[Path, bytes]):
         root: Path,
         extensions: list[str] | None = None,
     ) -> None:
-        """
+        """Disk domain constructor.
+
         Parameters:
             extensions: list of file extensions to filter for when determining
                 data file paths to read. This is a whitelist, except when left
                 as ``None`` (which is default), in which case all extensions
                 all allowed.
         """
-
         self.root = root
         self.extensions = extensions
 

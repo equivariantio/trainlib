@@ -1,8 +1,9 @@
-"""
-This class took me a long time to really settle into. It's a connector, and it
-feels redundant in many ways, so I've nearly deleted it several times while
-talking through the design. But in total, I think it serves a clear purpose.
-Reasons:
+"""Objective-generic Dataloaders.
+
+Development note: this class took me a long time to really settle into. It's a
+connector, and it feels redundant in many ways, so I've nearly deleted it
+several times while talking through the design. But in total, I think it serves
+a clear purpose. Reasons:
 
 - Need a typed dataloader, even if I know the type of my attached transform
 - Need a new scope that uses the same base dataset without interfering with the
@@ -38,8 +39,7 @@ from trainlib.utils.type import LoaderKwargs
 
 
 class DataLoader[B, D: ObjectiveData](ABC):
-    """
-    Data loaders for objective.
+    """Data loaders for objectives.
 
     This class exists to connect batched data from datasets to the expected
     representation for objectives. Datasets may be developed independently from
@@ -90,12 +90,13 @@ class DataLoader[B, D: ObjectiveData](ABC):
 
     @property
     def dataset(self) -> BatchedDataset:
-        """Dataset supplying this loader's batches."""
+        """Dataset supplying loader batches."""
         return self._dataloader.dataset
 
     @abstractmethod
     def batch_to_objective(self, batch_data: B) -> D:
-        """
+        """Batch processing.
+
         .. note::
 
             Even if we have a concrete shape for the output kwarg dict for base
@@ -143,7 +144,6 @@ class DataLoader[B, D: ObjectiveData](ABC):
             appropriate to use ``I`` as the callable param type.
 
         """
-
         ...
 
     def __iter__(self) -> Iterator[D]:

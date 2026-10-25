@@ -9,7 +9,8 @@ from trainlib.domains.disk import DiskDomain
 
 
 class DiskDataset[T: NamedTuple](HomogenousDataset[Path, bytes, T]):
-    """
+    """Dataset from resources stored on disk.
+
     The following line is to satisfy the type checker, which
 
     1. Can't recognize an appropriately re-typed constructor arg like::
@@ -49,8 +50,7 @@ class DiskDataset[T: NamedTuple](HomogenousDataset[Path, bytes, T]):
 
 
 class PackedDataset(DiskDataset):
-    """
-    Packed dataset.
+    """Packed dataset.
 
     Currently out of commission - not compatible with latest dataset
     definitions. Will require a zipped disk domain
@@ -103,8 +103,7 @@ class PackedDataset(DiskDataset):
         batch_data_bytes: bytes,
         batch_meta: list[tuple[Any, ...]],
     ) -> list[tuple[Any, ...]]:
-        """
-        Load and unpack batch data.
+        """Load and unpack batch data.
 
         This method should be the inverse of an affiliated
         `Packer`'s `pack_data_bytes()`:
@@ -115,13 +114,11 @@ class PackedDataset(DiskDataset):
         Returns:
             iterable of (partial) item tuples w/ data content
         """
-
         raise NotImplementedError
 
     @abstractmethod
     def _unpack_meta(self, batch_meta_bytes: bytes) -> list[tuple[Any, ...]]:
-        """
-        Load and unpack batch metadata.
+        """Load and unpack batch metadata.
 
         This method should be the inverse of an affiliated
         `Packer`'s `pack_meta_bytes()`:
@@ -132,13 +129,11 @@ class PackedDataset(DiskDataset):
         Returns:
             iterable of (partial) item tuples w/ meta content
         """
-
         raise NotImplementedError
 
 
 class ZippedDataset(DiskDataset):
-    """
-    Dataset with samples stored in ZIP files.
+    """Dataset with samples stored in ZIP files.
 
     This dataset base is primarily used as the type of input dataset for a
     `Packer` object. This is compatible with most raw dataset structures,

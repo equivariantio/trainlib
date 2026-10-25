@@ -1,6 +1,4 @@
-"""
-JSON, CSV and publication TeX export tools for long-form run summaries.
-"""
+"""JSON, CSV and publication TeX export tools for long-form run summaries."""
 
 import json
 from math import lcm, isclose
@@ -87,7 +85,6 @@ def _score(value: float, direction: Direction) -> float:
 
 def _cell(text: str, span: int, unit_width: float) -> str:
     """Expand a metric cell to its share of the common folded-table grid."""
-
     length = (
         rf"\dimexpr {unit_width * span:g}em+{2 * (span - 1)}\tabcolsep\relax"
     )
@@ -109,7 +106,6 @@ def write_summary(summary: Mapping[str, Any], output: str | Path) -> None:
     Existing exp.xfm summary dictionaries can be passed directly. Unknown
     metadata is preserved in JSON. No compact-table filtering is imposed.
     """
-
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     (output / "summary.json").write_text(
@@ -157,10 +153,7 @@ def _prepare_table(
     metrics: Sequence[str] | None,
     exclude_metrics: Sequence[str],
 ) -> _TableData:
-    """
-    Select ordered dimensions, reject duplicates and omit empty columns.
-    """
-
+    """Select ordered dimensions, reject duplicates and omit empty columns."""
     selected_methods = _select_values(rows, methods, "variant")
     selected_scopes = _select_values(rows, scopes, "scope")
     selected_metrics = [
@@ -200,10 +193,7 @@ def _prepare_table(
 def _layout_panels(
     data: _TableData, fold_table: bool
 ) -> tuple[int, list[_Panel]]:
-    """
-    Use a common grid so unequal folded panels occupy the same width.
-    """
-
+    """Use a common grid so unequal folded panels occupy the same width."""
     scopes, columns = data.scopes, data.columns
     midpoint = (len(scopes) + 1) // 2
     panels = (
@@ -235,10 +225,7 @@ def _column_ranks(
     data: _TableData,
     directions: Mapping[str, Direction],
 ) -> dict[RowKey, int]:
-    """
-    Rank scores.
-    """
-
+    """Rank scores."""
     ranks = {}
     for scope, metric in data.columns:
         direction = directions.get(metric, "min")
@@ -429,8 +416,7 @@ def write_publication_table(
     rank: bool = True,
     stem: str = "summary_publication",
 ) -> list[Path]:
-    """
-    Write mean-only and mean/SD tables, plus standalone TeX wrappers.
+    """Write mean-only and mean/SD tables, plus standalone TeX wrappers.
 
     Grouped scope headers contain metric subcolumns. Folding uses two panels
     in one table, expanding the shorter panel to fill its width. Tables shrink
@@ -440,7 +426,6 @@ def write_publication_table(
     Directions default to min; callers must specify max/absolute as needed.
     Overall, core-method filtering and domain labels belong to the caller.
     """
-
     if not 0 <= decimals <= 6:
         raise ValueError("decimals must be between zero and six")
 

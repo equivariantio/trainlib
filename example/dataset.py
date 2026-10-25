@@ -8,10 +8,14 @@ class Record(NamedTuple):
     a: int
     b: str
 
-tl_domain = SequenceDomain[Record]([
-    Record(1, "1"),
-    Record(2, "2"),
-])
+
+tl_domain = SequenceDomain[Record](
+    [
+        Record(1, "1"),
+        Record(2, "2"),
+    ]
+)
+
 
 class R0(TupleDataset[Record]):
     item_tuple = Record

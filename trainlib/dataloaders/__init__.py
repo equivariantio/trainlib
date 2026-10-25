@@ -11,9 +11,10 @@ _dataloaders = [
     UnsupervisedDataLoader,
 ]
 dataloader_map = ClassRegistry(
-    "trainlib.dataloaders", DataLoader,
+    "trainlib.dataloaders",
+    DataLoader,
     {
         camel_to_snake(_dataloader.__name__): _dataloader
         for _dataloader in _dataloaders
-    }
+    },
 )

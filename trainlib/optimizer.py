@@ -16,8 +16,7 @@ from trainlib.utils.type import (
 
 
 class Optimizer[D: ObjectiveData](ABC):
-    """
-    Optimizer template built around an Estimator structure.
+    """Optimizer template built around an Estimator structure.
 
     The structure of the ``Optimizer`` class loosely mirrors that of the
     ``Loss`` class. Construction collects optimizer configuration; binding
@@ -62,7 +61,8 @@ class Optimizer[D: ObjectiveData](ABC):
     """
 
     def __init__(self, *, max_grad_norm: float | None = None) -> None:
-        """
+        """Optimizer constructor.
+
         Note that there are no optimizer-specific details present in this base
         class constructor (e.g., arguments accepting an optimizer class or
         parameters). This is because the base structure doesn't presuppose any
@@ -90,10 +90,7 @@ class Optimizer[D: ObjectiveData](ABC):
         *,
         device: str | None = None,
     ) -> None:
-        """
-        Reject conflicting reuse before Trainer relocates any modules.
-        """
-
+        """Reject conflicting reuse before Trainer relocates any modules."""
         if self._estimator is None:
             return
 
@@ -134,8 +131,7 @@ class Optimizer[D: ObjectiveData](ABC):
     def bind(
         self, estimator: Estimator[D], loss: Loss[D] | None = None
     ) -> Self:
-        """
-        Attach an Estimator after placed on its device and build optimizers.
+        """Attach an Estimator after placed on its device and build optimizers.
 
         This method should only be called once (provided optimizer component
         states can have non-trivial side effects when target parameters are
@@ -175,15 +171,13 @@ class Optimizer[D: ObjectiveData](ABC):
     @property
     def components(self) -> tuple[OptimizerComp, ...]:
         """Return components in the order of the loss generator's updates."""
-
         if self._components is None:
             raise RuntimeError("Bind an estimator before accessing components")
         return self._components
 
     @abstractmethod
     def build_components(self) -> tuple[OptimizerComp, ...]:
-        """
-        Construct persistent optimizer components using the bound model.
+        """Construct persistent optimizer components using the bound model.
 
         This method should prepare the collection of concrete optimizers
         embodied by the class's optimization strategy. In particular, this
@@ -228,8 +222,7 @@ class Optimizer[D: ObjectiveData](ABC):
         optimizer_comp: type[OptimizerComp],
         **kwargs: Unpack[OptimizerKwargs],
     ) -> OptimizerComp:
-        """
-        Prepare optimizer components.
+        """Prepare optimizer components.
 
         This method standards component optimizer creation around a selection
         of a bound estimator parameters.

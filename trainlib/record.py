@@ -1,5 +1,4 @@
-"""
-Channel-based record keeping for training events.
+"""Channel-based record keeping for training events.
 
 Recorded observations are ideally stable object snapshots, e.g., with tensors
 detached or other mutable state copied as needed before recording.
@@ -17,8 +16,7 @@ from trainlib.channel import Channel, ReducableChannel, ReportableChannel
 
 @dataclass(frozen=True, eq=False)
 class Record[V]:
-    """
-    Channel-specific record of event metadata.
+    """Channel-specific record of event metadata.
 
     This is generic in a value type ``V`` to allow flexibility around
     stored ``Measure`` outputs when recording outputs from training sessions
@@ -34,8 +32,7 @@ class Record[V]:
 
 
 class RecordIndex:
-    """
-    Record collection with access operations.
+    """Record collection with access operations.
 
     Rather than simply collecting records in a plain set, a ``RecordIndex`` is
     meant to make them available in a flexible way without some present indexed
@@ -103,10 +100,7 @@ class RecordIndex:
             self._channels.setdefault(channel.name, channel)
 
     def channel(self, name: str) -> type[Channel[Any, Any]]:
-        """
-        Get a registered record channel by its name.
-        """
-
+        """Get a registered record channel by its name."""
         try:
             return self._channels[name]
         except KeyError as error:
@@ -122,18 +116,14 @@ class RecordIndex:
         epoch: int,
         batch: int | None = None,
     ) -> None:
-        """
-        Create and add a new record for the specified channel.
-        """
-
+        """Create and add a new record for the specified channel."""
         self.register(channel)
         self._records.append(
             Record(session, group, epoch, batch, channel.name, value)
         )
 
     def select(self, **fields: Any) -> RecordIndex:
-        """
-        Select records with matching metadata.
+        """Select records with matching metadata.
 
         Keyword arguments to this method can be any key-value pair expected of
         ``Records``. The ``channel`` attribute can be either its registered
@@ -142,7 +132,6 @@ class RecordIndex:
 
         Note: ``batch=None`` selects epoch events.
         """
-
         # check provided fields against those of the records
         unknown = fields.keys() - self._fields
         if unknown:
@@ -174,7 +163,6 @@ class RecordIndex:
 
     def group_by(self, *fields: str) -> dict[tuple[Any, ...], RecordIndex]:
         """Group metadata, preserving first-seen group and event order."""
-
         if not fields or set(fields) - self._fields:
             raise ValueError(
                 "Provide one or more valid record metadata fields"
@@ -192,15 +180,13 @@ class RecordIndex:
     def values[V](
         self, channel: type[Channel[V, Any]], **fields: Any
     ) -> tuple[V, ...]:
-        """
-        Get values from a provided channel, optionally filtered by metadata.
+        """Get values from a provided channel, optionally filtered by metadata.
 
         Note: this can be recovered by a simple select operation, but
         specifically factoring out the ``channel`` attribute is an attempt to
         provide a idiomatic API for grabbing record values from channels. For
         more general queries, just use ``select``.
         """
-
         if "channel" in fields:
             raise ValueError("Select the channel with the typed method arg")
 
@@ -211,10 +197,7 @@ class RecordIndex:
     def reduce[V, R](
         self, channel: type[ReducableChannel[V, Any, R]], **fields: Any
     ) -> R:
-        """
-        Apply reduction operation to records in a filtered channel.
-        """
-
+        """Apply reduction operation to records in a filtered channel."""
         if not isinstance(channel, type) or not issubclass(channel, Channel):
             raise TypeError("Reduce a registered ReducableChannel class")
         if not issubclass(channel, ReducableChannel):
@@ -227,8 +210,7 @@ class RecordIndex:
         return channel.reduce(values)
 
     def summaries(self, *fields: str) -> dict[tuple[Any, ...], dict[str, Any]]:
-        """
-        Reduce groups of records.
+        """Reduce groups of records.
 
         This method performs a group-by on the provided fields, then factors
         out the channel from each. The channel-wise reduction operation is then
@@ -291,7 +273,6 @@ class RecordIndex:
                 ...
             }
         """
-
         result = {}
         for key, group in self.group_by(*fields).items():
             reduced = {}
@@ -306,8 +287,7 @@ class RecordIndex:
 
 
 class RecordProcessor:
-    """
-    Generic record processing for tables and figures.
+    """Generic record processing for tables and figures.
 
     This class is built around a provided ``RecordIndex``
     """
@@ -325,8 +305,7 @@ class RecordProcessor:
         *,
         groups: Sequence[str] | None = None,
     ) -> dict[str, dict[str, float]]:
-        """
-        Reduce a single recorded snapshot to group/metric scores.
+        """Reduce a single recorded snapshot to group/metric scores.
 
         Note: this method should only be called after filtering down records by
         channel or epoch. Involved records should only be those taken from a
@@ -394,7 +373,6 @@ class RecordProcessor:
                 },
             }
         """
-
         metrics = self.metric_groups(session)
 
         # use groups to filter keys, otherwise take all keys from `metrics`
@@ -425,8 +403,7 @@ class RecordProcessor:
         self,
         session: str | None = None,
     ) -> dict[str, dict[str, dict[int, float]]]:
-        """
-        Report channel-qualified columns per group/epoch using each reducer.
+        """Report channel-qualified columns per group/epoch using each reducer.
 
         The most recent session is used by default, and only
         ``ReportableChannel`` classes contribute columns in the output.
@@ -463,7 +440,6 @@ class RecordProcessor:
         Parameters:
             session: name of the training session to process
         """
-
         # if session not provided, attempt to infer based on most recent record
         if session is None:
             if not len(self.record_index):

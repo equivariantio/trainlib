@@ -11,9 +11,10 @@ _estimators: list[type[Estimator]] = [
     ConvGRU,
 ]
 estimator_map = ClassRegistry(
-    "trainlib.estimators", Estimator,
+    "trainlib.estimators",
+    Estimator,
     {
         camel_to_snake(_estimator.__name__): _estimator
         for _estimator in _estimators
-    }
+    },
 )

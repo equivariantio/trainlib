@@ -1,6 +1,4 @@
-"""
-Artifact utilities and explicit JSON codecs for recorded observations
-"""
+"""Artifact utilities and explicit JSON codecs for recorded observations."""
 
 import os
 import json
@@ -15,10 +13,7 @@ from trainlib.channel import Channel
 
 
 def write_bytes(path: str | Path, content: bytes) -> None:
-    """
-    Byte content writing helper.
-    """
-
+    """Byte content writing helper."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
@@ -45,10 +40,7 @@ def read_json(path: str | Path) -> Any:
 
 @contextmanager
 def exclusive_directory(path: Path) -> Generator[None]:
-    """
-    Directory-level write lock.
-    """
-
+    """Directory-level write lock."""
     path.mkdir(parents=True, exist_ok=True)
     lock = path / ".experiment.lock"
 
@@ -65,10 +57,7 @@ def write_records(
     path: Path,
     records: RecordIndex,
 ) -> None:
-    """
-    Write event records as JSON.
-    """
-
+    """Write event records as JSON."""
     rows = [
         {
             "session": record.session,
@@ -95,10 +84,7 @@ def read_records(
     record_path: Path,
     channels: Iterable[type[Channel[Any, Any]]],
 ) -> RecordIndex:
-    """
-    Restore JSON-encoded records from disk using the provided channels.
-    """
-
+    """Restore JSON-encoded records from disk using the provided channels."""
     payload = read_json(record_path)
     if payload.get("schema") != 2:
         raise ValueError("Unknown record schema")

@@ -1,6 +1,4 @@
-"""
-Shared construction of run components from registered configuration objects
-"""
+"""Shared construction of run components from registered config objects."""
 
 import json
 from math import isclose, isfinite
@@ -16,8 +14,8 @@ from trainlib.reporters import reporter_map
 from trainlib.estimators import estimator_map
 from trainlib.optimizers import optimizer_map
 from trainlib.dataloaders import dataloader_map
-from trainlib.utils.session import seed_all_backends
 from trainlib.utils.config import merge_config
+from trainlib.utils.session import seed_all_backends
 from trainlib.components.loss import loss_comp_map
 from trainlib.components.optimizer import optimizer_comp_map
 
@@ -27,10 +25,7 @@ def get_cls_from_map(
     object_name: str,
     object_str: str,
 ) -> type[Any]:
-    """
-    Look up a registered class and report issues on key failures.
-    """
-
+    """Look up a registered class and report issues on key failures."""
     try:
         return object_map[object_name]
     except KeyError as error:
@@ -45,8 +40,7 @@ def resolve_components(
     component_map: Mapping[str, type[Any]],
     component_kind: str,
 ) -> Any:
-    """
-    Replace recognized config strings recursively with component classes.
+    """Replace recognized config strings recursively with component classes.
 
     This method vastly simplifies construction when we need to refer to many
     object names in a nested config, at the risk of possibly clashing arguments
@@ -55,7 +49,6 @@ def resolve_components(
     possible ``value`` contents. Strings and values that don't match registry
     items are left as they are.
     """
-
     if isinstance(value, str) and value in component_map:
         return get_cls_from_map(component_map, value, component_kind)
 
@@ -79,10 +72,7 @@ def _prepare_component(
     registry: Mapping[str, type[Any]],
     kind: str,
 ) -> None:
-    """
-    Validate and prepare a component config and fill its optional kwargs.
-    """
-
+    """Validate and prepare a component config and fill its optional kwargs."""
     if not isinstance(description, dict) or not isinstance(
         description.get("name"), str
     ):
@@ -99,15 +89,13 @@ def _prepare_component(
 
 
 def _prepare_data(data: DataConfig | None) -> list[str]:
-    """
-    Validate and prepare data-specific config.
+    """Validate and prepare data-specific config.
 
     This is factored out due to the marginally more involved composite data
     piece of the config. All other items are mostly plainly specified directly
     with their expected constructor args, but we also want to handle actions
     *outside* the constructor scope for datasets/dataloaders (like splitting).
     """
-
     if (
         not isinstance(data, dict)
         or data.keys() - DataConfig.__annotations__.keys()
@@ -201,14 +189,12 @@ def _prepare_data(data: DataConfig | None) -> list[str]:
 
 
 def prepare_train_run(run: TrainRun) -> TrainRun:
-    """
-    Fill and check a complete run config object.
+    """Fill and check a complete run config object.
 
-    The provided ``TrainRun`` instance should include all desired components for the
-    run instance in question. This function then extends that object with
-    default settings and performs consistency checks on key attributes.
+    The provided ``TrainRun`` instance should include all desired components
+    for the run instance in question. This function then extends that object
+    with default settings and performs consistency checks on key attributes.
     """
-
     run = merge_config({}, run)
     if not isinstance(run, dict):
         raise ValueError("TrainRun must resolve to a mapping")
@@ -312,10 +298,7 @@ def construct_component(
     component_map: Mapping[str, type[Any]] | None = None,
     **extra: Any,
 ) -> Any:
-    """
-    Instantiate a registered component with optional dependencies.
-    """
-
+    """Instantiate a registered component with optional dependencies."""
     cls = get_cls_from_map(registry, component["name"], kind)
     kwargs = component.get("kwargs", {})
     if component_map is not None:
@@ -327,17 +310,15 @@ def construct_component(
 def construct_train_run(
     run: TrainRun,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """
-    Construct Trainer/train arguments, including named evaluation loaders.
+    """Construct Trainer/train arguments, including named evaluation loaders.
 
-    The expected input is a complete run output from a call to ``prepare_train_run``,
-    which produces a self-consistent, ready-to-go TrainRun config (which is
-    serializable). This function *builds* the actual component objects using
-    using that prepared spec, and readies them in the form expected by
-    ``Trainer`` construction (the ``trainer_args``) and by the loop
-    ``Trainer.train(...)`` (the ``train_args``).
+    The expected input is a complete run output from a call to
+    ``prepare_train_run``, which produces a self-consistent, ready-to-go
+    TrainRun config (which is serializable). This function *builds* the actual
+    component objects using using that prepared spec, and readies them in the
+    form expected by ``Trainer`` construction (the ``trainer_args``) and by the
+    loop ``Trainer.train(...)`` (the ``train_args``).
     """
-
     # apply seed prior to any initialization
     seed_all_backends(run["seed"])
 

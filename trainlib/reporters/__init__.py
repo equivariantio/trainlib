@@ -1,4 +1,5 @@
-"""
+"""Reporter registry.
+
 Note: as is, this map is vacuous containing just the single base Reporter. We
 nevertheless observe the usual subpackage registry pattern for the sake of
 consistency (and future Reporter extensions).

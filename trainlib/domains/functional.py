@@ -4,8 +4,7 @@ from trainlib.domain import Domain
 
 
 class SimulatorDomain[P, R](Domain[int, R]):
-    """
-    Base simulator domain, generic to arbitrary callables.
+    """Base simulator domain, generic to arbitrary callables.
 
     Note: we don't store simulation results here; that's left to a downstream
     object, like a ``BatchedDataset``, to cache if needed. We also don't

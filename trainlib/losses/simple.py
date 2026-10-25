@@ -13,8 +13,10 @@ from trainlib.utils.type import LossComp, LossKwargs
 
 
 class SimpleLoss[D: UnsupervisedObjectiveData](Loss[D]):
-    """
-    A simple ``Loss`` constructing a PyTorch criterion from its class and kwargs.
+    """Simple ``Loss`` constructing a PyTorch criterion.
+
+    This is just a simple passthrough wrapper than instantiates a ``torch``
+    loss component when provided its class and kwargs directly.
     """
 
     def __init__(
@@ -32,8 +34,7 @@ class UnsupervisedLoss[D: UnsupervisedObjectiveData[Tensor]](SimpleLoss[D]):
     def reporting_statistics(
         self, value: Tensor, term: int, data: D
     ) -> tuple[float, float]:
-        """
-        Unsupervised loss value standardization for reporting.
+        """Unsupervised loss value standardization for reporting.
 
         Note that this default implementation is built around the assumption
         that loss components operate element-wise on *one produced scalar* for
@@ -56,7 +57,6 @@ class UnsupervisedLoss[D: UnsupervisedObjectiveData[Tensor]](SimpleLoss[D]):
                 tailoring specific reporting stats if individually yielded
                 loss terms have varying reduction strategies.
         """
-
         # simple losses yield only one term
         del term
 
@@ -89,9 +89,10 @@ class SupervisedLoss[D: SupervisedObjectiveData[Tensor, Tensor]](
     def reporting_statistics(
         self, value: Tensor, term: int, data: D
     ) -> tuple[float, float]:
-        """
-        This default implementation is built around an assumption that loss
-        components operate element-wise.
+        """Supervised loss reporting statistics.
+
+        Note: this default implementation is built around an assumption that
+        loss components operate element-wise.
 
         With element-wise comparisons, the number of label items governs the
         total terms involved in any loss component reduction strategy. This
@@ -105,7 +106,6 @@ class SupervisedLoss[D: SupervisedObjectiveData[Tensor, Tensor]](
                 tailoring specific reporting stats if individually yielded
                 loss terms have varying reduction strategies.
         """
-
         # simple losses yield only one term
         del term
 
