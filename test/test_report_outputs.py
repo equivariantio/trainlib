@@ -6,7 +6,7 @@ from trainlib.experiment import Experiment
 
 
 class ReportExperiment(Experiment[Run]):
-    def _execute(self, spec, directory, *, progress, console):
+    def _execute(self, spec, directory, *, progress, console, output):
         self.runstore.save(directory, RecordIndex(), {"test": {"mse": 1.0}})
 
 

@@ -10,12 +10,12 @@ from trainlib.plotters import plotter_map
 from trainlib.cli.config import add_parameters, read_parameters
 from trainlib.experiment import AnalysisKwargs
 from trainlib.tabulators import tabulator_map
-from trainlib.construction import get_cls_from_map
 from trainlib.experiments import experiment_map
+from trainlib.construction import get_cls_from_map
 
 
 class ExperimentConfig[R: Run](RunExpansion[R], total=False):
-    """Named run configurations with shared execution and reporting settings."""
+    """Run configurations with shared execution and reporting settings."""
 
     experiment: str
     output: str
@@ -35,12 +35,14 @@ def run(
     analyze_only: bool = False,
     continue_on_error: bool = False,
     quiet: bool = False,
+    display: str = "auto",
+    width: int | None = None,
+    preview: int = 7,
 ) -> dict[str, Any]:
-    """Execute named runs, or regenerate analysis without constructing models.
+    """Execute named runs or statically regenerate run analyses.
 
-    Common fields and each run are merged by Experiment; no JSON-specific
-    build step is needed. All reportable final scores are persisted; summary
-    options filter saved results and configure aggregate outputs.
+    This function expands run groups over factors and merges in any common
+    config options, ultimately passing those to a wrapper ``Experiment``.
     """
     unknown = config.keys() - ExperimentConfig.__annotations__.keys()
     if unknown:
@@ -76,12 +78,14 @@ def run(
             or not isinstance(component.get("kwargs", {}), dict)
         ):
             raise ValueError(f"{kind} requires name and optional kwargs")
+
         reports[kind] = get_cls_from_map(registry, component["name"], kind)
         reports[f"{kind}_kwargs"] = component.get("kwargs", {})
 
     name = config.get("experiment", "train")
     if not isinstance(name, str) or not name:
         raise ValueError("experiment must name a registered Experiment class")
+
     cls = get_cls_from_map(experiment_map, name, "experiment")
     experiment = cls(
         directory,
@@ -101,6 +105,9 @@ def run(
         analyze=False,
         progress=not quiet,
         console=not quiet,
+        display=display,
+        width=width,
+        preview=preview,
     )
 
     if result["completed"] and any(
@@ -113,6 +120,7 @@ def run(
                 **summary,
             }
         )
+
     return result
 
 
@@ -125,8 +133,12 @@ def run_from_json(
     analyze_only: bool = False,
     continue_on_error: bool = False,
     quiet: bool = False,
+    display: str = "auto",
+    width: int | None = None,
+    preview: int = 7,
 ) -> dict[str, Any]:
     config = read_parameters(parameters_json, parameters_file)
+
     return run(
         config,
         output=output,
@@ -134,6 +146,9 @@ def run_from_json(
         analyze_only=analyze_only,
         continue_on_error=continue_on_error,
         quiet=quiet,
+        display=display,
+        width=width,
+        preview=preview,
     )
 
 
@@ -146,6 +161,9 @@ def handle_experiment(args: argparse.Namespace) -> None:
         analyze_only=args.analyze,
         continue_on_error=args.continue_on_error,
         quiet=args.quiet,
+        display=args.display,
+        width=args.width,
+        preview=args.preview,
     )
 
 
@@ -170,4 +188,9 @@ def register_parser(subparsers: _SubParsersAction) -> None:
     parser.add_argument(
         "--quiet", action="store_true", help="Hide progress and console tables"
     )
+    parser.add_argument(
+        "--display", choices=("auto", "live", "plain"), default="auto"
+    )
+    parser.add_argument("--width", type=int)
+    parser.add_argument("--preview", type=int, default=7)
     parser.set_defaults(func=handle_experiment)

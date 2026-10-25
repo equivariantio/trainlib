@@ -1,6 +1,4 @@
-"""
-Lightweight orchestration of independent model evaluation/update runs
-"""
+"""Lightweight orchestration of independent model evaluation/update runs."""
 
 import json
 from abc import ABC, abstractmethod
@@ -8,16 +6,15 @@ from typing import Any, cast, TypedDict
 from pathlib import Path
 from collections.abc import Mapping, Callable, Iterable, Sequence
 
-from tqdm import tqdm
-
 from trainlib.run import Run, RunStore
 from trainlib.record import RecordIndex
 from trainlib.channel import Channel
 from trainlib.plotter import Plotter, RecordFigure
 from trainlib.tabulator import Tabulator
 from trainlib.utils.plot import use_style, save_figure
-from trainlib.utils.session import seed_all_backends
 from trainlib.utils.config import merge_config
+from trainlib.utils.console import ConsoleDisplay
+from trainlib.utils.session import seed_all_backends
 from trainlib.utils.statistics import (
     summarize,
     paired_differences,
@@ -26,9 +23,7 @@ from trainlib.utils.statistics import (
 
 
 class AnalysisKwargs(TypedDict, total=False):
-    """
-    Selections and output options for analyzing saved experiment scores.
-    """
+    """Selections and output options for analyzing saved experiment scores."""
 
     run_groups: Sequence[str] | None
     seeds: Sequence[int] | None
@@ -44,8 +39,7 @@ class AnalysisKwargs(TypedDict, total=False):
 
 
 class Experiment[R: Run](ABC):
-    """
-    Execution manager for model evaluation/update experiments.
+    """Execution manager for model evaluation/update experiments.
 
     Experiments are generic in their supported run configuration. Concrete
     subclasses prepare those configurations and execute attempts; the base owns
@@ -118,9 +112,7 @@ class Experiment[R: Run](ABC):
             if not isinstance(name, str) or not name:
                 raise ValueError("Run names must be non-empty strings")
 
-            fields = cast(
-                R, merge_config(common or {}, partial)
-            )
+            fields = cast(R, merge_config(common or {}, partial))
             if not isinstance(fields, dict):
                 raise ValueError("Run must resolve to a mapping")
             fields["name"] = name
@@ -163,13 +155,10 @@ class Experiment[R: Run](ABC):
         self.channels = definitions.channels
 
     def prepare(self, spec: R) -> R:
-        """
-        Validate spec structure with a few value checks.
-        """
-
-        values = json.loads(json.dumps(
-            {"seed": 0, **merge_config({}, spec)}, allow_nan=False
-        ))
+        """Validate spec structure with a few value checks."""
+        values = json.loads(
+            json.dumps({"seed": 0, **merge_config({}, spec)}, allow_nan=False)
+        )
         for key in ("name", "group"):
             if key in values and (
                 not isinstance(values[key], str) or not values[key]
@@ -183,10 +172,7 @@ class Experiment[R: Run](ABC):
         return cast(R, values)
 
     def run_channels(self, spec: R) -> Iterable[type[Channel[Any, Any]]]:
-        """
-        Channels required to reload this run's records without execution.
-        """
-
+        """Channels required to reload this run's records without execution."""
         return ()
 
     def run(
@@ -197,9 +183,11 @@ class Experiment[R: Run](ABC):
         analyze: bool = True,
         progress: bool = True,
         console: bool = True,
+        display: str = "auto",
+        width: int | None = None,
+        preview: int = 7,
     ) -> dict[str, Any]:
-        """
-        Iterate over the named run configs and perform training/evaluation.
+        """Iterate over the named run configs and perform training/evaluation.
 
         A ``RunStore.session`` facilitates safe, consistent interaction with
         experiment directories (e.g., with write locks, erroring if the
@@ -217,29 +205,34 @@ class Experiment[R: Run](ABC):
         left off and only continue forward, but ``resume=True`` will retry
         previously failed configurations.
         """
-
         specs = list(self.runs.values())
         completed, failures = [], {}
 
         with (
             self.runstore.session(specs, resume=resume),
-            tqdm(
-                total=len(specs),
-                desc="Experiment",
-                unit="run",
-                disable=not progress,
-            ) as bar,
+            ConsoleDisplay(
+                mode=display,
+                width=width,
+                enabled=progress or console,
+                preview=preview,
+            ) as output,
         ):
+            output.set_runs(specs)
+            output.show_progress = progress
+            output.show_metrics = console
             for spec in specs:
                 run_key = self.runstore.run_key(spec)
-                bar.set_postfix(run=spec["name"], seed=spec["seed"])
 
                 # skip the run config if it's already been completed
                 if self.runstore.result(spec) is not None:
                     completed.append(run_key)
-                    bar.update(1)
+                    output.completed_scores(
+                        spec["name"], self.runstore.result(spec) or {}
+                    )
+                    output.status(spec["name"], "done")
                     continue
 
+                output.status(spec["name"], "running")
                 try:
                     with self.runstore.attempt(spec) as directory:
                         seed_all_backends(spec["seed"])
@@ -248,20 +241,25 @@ class Experiment[R: Run](ABC):
                             directory,
                             progress=progress,
                             console=console,
+                            output=output,
                         )
                 except Exception as error:
                     failures[run_key] = str(error)
+                    output.status(spec["name"], "failed")
 
                     if console:
                         err_str = f"{spec['name']}: {error}"
-                        tqdm.write(err_str)
+                        output.message(err_str)
 
                     if not continue_on_error:
                         raise
                 else:
                     completed.append(run_key)
 
-                bar.update(1)
+                    output.completed_scores(
+                        spec["name"], self.runstore.result(spec) or {}
+                    )
+                    output.status(spec["name"], "done")
 
             result = {"completed": completed, "failures": failures}
 
@@ -279,22 +277,23 @@ class Experiment[R: Run](ABC):
 
     @abstractmethod
     def _execute(
-        self, spec: R, directory: Path, *, progress: bool, console: bool
+        self,
+        spec: R,
+        directory: Path,
+        *,
+        progress: bool,
+        console: bool,
+        output: ConsoleDisplay,
     ) -> None:
-        """
-        Execute an attempt and save its records/scores through RunStore.
+        """Execute an attempt and save its records/scores through RunStore.
 
         The run seed is applied before entry. Exceptions fail this attempt.
         Subclasses own construction, execution, and optional state artifacts.
         """
-
         ...
 
     def records(self, name: str) -> RecordIndex:
-        """
-        Passthrough record accessor for the provided run name.
-        """
-
+        """Passthrough record accessor for the provided run name."""
         return self.runstore.records(
             self.runstore.spec(name),
             channels=self.channels,
@@ -303,8 +302,7 @@ class Experiment[R: Run](ABC):
     def write_run(
         self, records: RecordIndex, output: Path, *, plots: bool = True
     ) -> None:
-        """
-        Write standard run artifacts and optional custom figures.
+        """Write standard run artifacts and optional custom figures.
 
         In short, this method stores all epoch-wise training records as a
         history trace of the main session, and the final eval session (single
@@ -312,7 +310,6 @@ class Experiment[R: Run](ABC):
         selection) is represented across several formats, including a final TeX
         summary table.
         """
-
         self.tabulator(
             record_index=records, **self.tabulator_kwargs
         ).write_run(output)
@@ -344,8 +341,7 @@ class Experiment[R: Run](ABC):
         plots: bool = True,
         regenerate_runs: bool = True,
     ) -> dict[str, Any]:
-        """
-        Summarize completed runs.
+        """Summarize completed runs.
 
         If there are incomplete runs in the experiment and ``allow_partial`` is
         not enabled, this will error, requiring either 1) you set that flag,
@@ -356,7 +352,6 @@ class Experiment[R: Run](ABC):
         On resampling:
 
         """
-
         self.runstore.verify(self.runs.values())
 
         specs = self.runstore.select(groups=run_groups, seeds=seeds)

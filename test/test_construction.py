@@ -98,7 +98,9 @@ def test_construction_seeds_fresh_objects_and_keeps_eval_tail(
         torch.testing.assert_close(left["labels"], right["labels"])
 
 
-def test_prepare_train_run_rejects_missing_measure_channel(recipe: TrainRun) -> None:
+def test_prepare_train_run_rejects_missing_measure_channel(
+    recipe: TrainRun,
+) -> None:
     del recipe["measure_channel"]
 
     with pytest.raises(ValueError, match="measure and measure_channel"):

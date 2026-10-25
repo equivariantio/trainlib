@@ -1,6 +1,4 @@
-"""
-Canonical Trainer-based experiment execution.
-"""
+"""Canonical Trainer-based experiment execution."""
 
 from copy import deepcopy
 from typing import Any
@@ -15,12 +13,21 @@ from trainlib.channels import channel_map, LossChannel, DurationChannel
 from trainlib.objective import ObjectiveData
 from trainlib.experiment import Experiment
 from trainlib.construction import prepare_train_run, construct_train_run
+from trainlib.utils.console import ConsoleDisplay
 from trainlib.utils.artifacts import write_json
 
 
 class TrainExperiment[D: ObjectiveData, O](Experiment[TrainRun]):
-    """
-    Construct Trainers, train/select models, and save final evaluation records.
+    """Construct Trainers, train/select models, and save final records.
+    
+    Development note: this was once the base ``Experiment`` object prior to
+    generalizing behavior around specific ``Run`` types. The ``Experiment``
+    class is now aimed at supporting pretty ad hoc workflows for plugin-style
+    packages that may not strictly want to run the standard ``Trainer.train()``
+    loop in order to perform model updates or evaluation. The ``TrainRun`` type
+    preserves this standard workflow spec, though, and that's used here to
+    specialize an experiment type around the "standard" ``trainlib`` model
+    optimization flow.
     """
 
     def prepare(self, spec: TrainRun) -> TrainRun:
@@ -39,15 +46,13 @@ class TrainExperiment[D: ObjectiveData, O](Experiment[TrainRun]):
     def construct(
         self, spec: TrainRun, directory: Path
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        """
-        Construct the components and loaders for this training attempt.
+        """Construct the components and loaders for this training attempt.
 
         Return Trainer constructor arguments and Trainer.train arguments.
         Subclasses can extend construction and save provenance in directory.
         The supplied spec includes the attempt's execution paths; custom
         Python construction is not serialized into runtime.json.
         """
-
         return construct_train_run(spec)
 
     def _execute(
@@ -57,11 +62,9 @@ class TrainExperiment[D: ObjectiveData, O](Experiment[TrainRun]):
         *,
         progress: bool,
         console: bool,
+        output: ConsoleDisplay,
     ) -> None:
-        """
-        Build components and execute the provided run spec.
-        """
-
+        """Build components and execute the provided run spec."""
         execution = deepcopy(spec)
         execution["chkpt_dir"] = str(directory / "checkpoints")
         execution["tblog_dir"] = str(directory / "tensorboard")
@@ -70,7 +73,6 @@ class TrainExperiment[D: ObjectiveData, O](Experiment[TrainRun]):
         reporting = execution["reporter"].setdefault("kwargs", {})
         reporting.update(
             run_label=spec["name"],
-            progress_position=1,
             progress=progress and reporting.get("progress", True),
             console=console and reporting.get("console", True),
             metadata={**(reporting.get("metadata") or {}), "run": spec},
@@ -80,6 +82,7 @@ class TrainExperiment[D: ObjectiveData, O](Experiment[TrainRun]):
         write_json(directory / "runtime.json", execution)
 
         trainer_args, train_args = self.construct(execution, directory)
+        trainer_args["reporter"].output = output
         trainer = Trainer(**trainer_args)
 
         # run training session

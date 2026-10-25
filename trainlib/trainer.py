@@ -1,6 +1,4 @@
-"""
-Core interface for training ``Estimators`` with ``Datasets``
-"""
+"""Core interface for training ``Estimators`` with ``Datasets``."""
 
 import os
 import math
@@ -36,8 +34,7 @@ logger: logging.Logger = logging.getLogger(__name__)
 
 
 class Trainer[I, D: ObjectiveData, O]:
-    """
-    Training interface for optimizing parameters of ``Estimators``.
+    """Training interface for optimizing parameters of ``Estimators``.
 
     The ``Trainer`` primarily servers as a *generic orchestrator of
     objectives*. Compatible objective-wise constructs like ``Estimator``,
@@ -73,7 +70,8 @@ class Trainer[I, D: ObjectiveData, O]:
         *,
         measure_channel: type[Channel[O, Any]] | None = None,
     ) -> None:
-        """
+        """Initialize Trainer instance.
+
         Parameters:
             estimator: ``Estimator`` model object
             optimizer: ``Optimizer`` policy
@@ -90,7 +88,6 @@ class Trainer[I, D: ObjectiveData, O]:
             tblog_dir: TensorBoard directory for the default Reporter
             trace_graph: whether the default Reporter traces model output
         """
-
         if (measure is None) != (measure_channel is None):
             raise ValueError("Provide measure and measure_channel together")
         if not isinstance(device, str) or not device:
@@ -169,8 +166,7 @@ class Trainer[I, D: ObjectiveData, O]:
         self.reset()
 
     def reset(self, keep_history: bool = False) -> None:
-        """
-        Reset tracking parameters for the primary training loop.
+        """Reset tracking parameters for the primary training loop.
 
         Parameters:
             keep_history: whether to preserve core state variables tracking
@@ -188,7 +184,6 @@ class Trainer[I, D: ObjectiveData, O]:
                 tolerance for unchanging model performance without wiping
                 session history.
         """
-
         self._stagnant_epochs = 0
 
         if not keep_history:
@@ -206,8 +201,7 @@ class Trainer[I, D: ObjectiveData, O]:
         term_idx: int,
         batch_kwargs: D,
     ) -> tuple[float, float]:
-        """
-        Collect and check a loss term's reporting statistics.
+        """Collect and check a loss term's reporting statistics.
 
         This method just invokes ``.reporting_statistics()`` for the provided
         ``Loss``, which returns an aggregate value and a normalization factor
@@ -215,7 +209,6 @@ class Trainer[I, D: ObjectiveData, O]:
         values) are performed on these values before returning to the outer
         training loop (where this gets called).
         """
-
         if (
             not isinstance(value, Tensor)
             or value.ndim != 0
@@ -243,10 +236,7 @@ class Trainer[I, D: ObjectiveData, O]:
         loader: DataLoader[Any, D],
         reporting: ReportingSession[D, O] | None = None,
     ) -> list[float]:
-        """
-        Train the estimator for a single epoch.
-        """
-
+        """Train the estimator for a single epoch."""
         loss_sums = []
         loss_weights = []
 
@@ -315,8 +305,7 @@ class Trainer[I, D: ObjectiveData, O]:
         session: str | None = None,
         epoch: int | None = None,
     ) -> tuple[float, ...]:
-        """
-        Evaluate the estimator over a single epoch.
+        """Evaluate the estimator over a single epoch.
 
         This method is the evaluation analog to ``_train_epoch()``. While both
         methods share the same core loss computation flow, this method does not
@@ -328,7 +317,6 @@ class Trainer[I, D: ObjectiveData, O]:
         their ``.reporting_statistics()``. The corresponding weighted ratio is
         used for epoch losses and scalar records.
         """
-
         loss_sums = []
         loss_weights = []
 
@@ -424,8 +412,7 @@ class Trainer[I, D: ObjectiveData, O]:
         tuple[float, ...] | None,
         Mapping[str, tuple[float, ...]] | None,
     ]:
-        """
-        Evaluate estimator over each provided dataloader.
+        """Evaluate estimator over each provided dataloader.
 
         This method records evaluated losses and Measure observations for
         train/validation/auxiliary data inside ``train()``. Live output logging
@@ -449,7 +436,6 @@ class Trainer[I, D: ObjectiveData, O]:
             instance, so it's useful to spell out the approach clearly
             somewhere given the many possible design choices here.)
         """
-
         train_loss = self._eval_epoch(train_loader, "train", reporting)
 
         val_loss = None
@@ -480,8 +466,7 @@ class Trainer[I, D: ObjectiveData, O]:
         summary_writer: SummaryWriter | None = None,
         restore_best: bool = True,
     ) -> Estimator[D]:
-        """
-        Run the training pipeline.
+        """Run the training pipeline.
 
         .. admonition:: On session management
 
@@ -545,7 +530,6 @@ class Trainer[I, D: ObjectiveData, O]:
                 "convergence loss" is the validation loss when one is
                 specified, otherwise the training loss is used).
         """
-
         if (
             max_epochs < 0
             or stop_after_epochs < 1
@@ -592,7 +576,14 @@ class Trainer[I, D: ObjectiveData, O]:
             summary_writer=summary_writer,
             summarize_every=summarize_every,
             start_position=len(self.record_index),
+            final_report=not bool(final_loaders),
         ) as reporting:
+            reporting.training_started(
+                self._epoch,
+                max_epochs,
+                stop_after_epochs,
+                self._stagnant_epochs,
+            )
             # evaluate model on dataloaders once before training starts
             train_loss, val_loss, *_ = self._eval_loaders(
                 train_loader, val_loader, aux_loaders, reporting
@@ -622,7 +613,9 @@ class Trainer[I, D: ObjectiveData, O]:
                 self._conv_loss = sum(conv_loss) / len(conv_loss)
                 converged = self._converged(stop_after_epochs)
 
-                reporting.epoch_completed(self._epoch, self.record_index)
+                reporting.epoch_completed(
+                    self._epoch, self.record_index, self._stagnant_epochs
+                )
                 if self._epoch % chkpt_every == 0:
                     self.save_state()
 
@@ -658,8 +651,7 @@ class Trainer[I, D: ObjectiveData, O]:
     def _converged(
         self, stop_after_epochs: int, *, count_stagnancy: bool = True
     ) -> bool:
-        """
-        Check if the estimator has converged.
+        """Check if the estimator has converged.
 
         This method looks at the current "convergence loss" (validation-based
         if a val set is provided to ``train()``, otherwise the training loss is
@@ -687,7 +679,6 @@ class Trainer[I, D: ObjectiveData, O]:
             count and have events logged under a new session heading when data
             change.
         """
-
         converged = False
         if not math.isfinite(self._conv_loss):
             raise ValueError("Convergence loss must be finite")
@@ -716,10 +707,7 @@ class Trainer[I, D: ObjectiveData, O]:
         session: str | None = None,
         epoch: int | None = None,
     ) -> None:
-        """
-        Record a channel value at the current or supplied session/epoch.
-        """
-
+        """Record a channel value at the current or supplied session/epoch."""
         self.record_index.add(
             channel,
             value,
@@ -730,10 +718,7 @@ class Trainer[I, D: ObjectiveData, O]:
         )
 
     def _capture_torch_state(self) -> dict[str, Any]:
-        """
-        Collect state from PyTorch-specific components.
-        """
-
+        """Collect state from PyTorch-specific components."""
         return {
             "estimator": self.estimator.state_dict(),
             "loss": self.loss.modules.state_dict(),
@@ -746,10 +731,7 @@ class Trainer[I, D: ObjectiveData, O]:
         }
 
     def _restore_torch_state(self, state: dict[str, Any]) -> None:
-        """
-        Restore state to PyTorch-specific components.
-        """
-
+        """Restore state to PyTorch-specific components."""
         if state["shared_val_loss"] != (self.val_loss is self.loss):
             raise ValueError(
                 "Checkpoint validation-loss sharing differs from Trainer"
@@ -777,10 +759,7 @@ class Trainer[I, D: ObjectiveData, O]:
             optimizer.load_state_dict(saved)
 
     def save_state(self, path: str | Path | None = None) -> Path:
-        """
-        Checkpoint full objective state and return its path.
-        """
-
+        """Checkpoint full objective state and return its path."""
         checkpoint = {
             "schema": 1,
             "state": self._capture_torch_state(),
@@ -809,8 +788,7 @@ class Trainer[I, D: ObjectiveData, O]:
     def load_state(
         self, chkpt_dir: str | Path, epoch: int | None = None
     ) -> None:
-        """
-        Restore a full checkpoint into already constructed compatible objects.
+        """Restore a checkpoint into already constructed compatible objects.
 
         When ``epoch`` is omitted, ``chkpt_dir`` is used as the checkpoint
         *file* itself.
@@ -818,7 +796,6 @@ class Trainer[I, D: ObjectiveData, O]:
         Note: reporting history is not captured or restored as part of
         checkpoint management.
         """
-
         model_class = self.estimator.__class__.__name__
         chkpt_path = (
             Path(chkpt_dir)

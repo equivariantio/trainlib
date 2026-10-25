@@ -1,6 +1,4 @@
-"""
-Textual and tabular reports from recorded observations.
-"""
+"""Textual and tabular reports from recorded observations."""
 
 import sys
 from typing import Any, TextIO
@@ -8,6 +6,7 @@ from pathlib import Path
 from collections.abc import Mapping
 
 import pandas as pd
+from rich.console import Console
 
 from trainlib.record import RecordProcessor
 from trainlib.utils.tables import (
@@ -15,12 +14,12 @@ from trainlib.utils.tables import (
     write_summary,
     write_publication_table,
 )
+from trainlib.utils.console import compact_table
 from trainlib.utils.artifacts import write_bytes
 
 
 class Tabulator(RecordProcessor):
-    """
-    The textual/tabular counterpart to Plotter.
+    """The textual/tabular counterpart to Plotter.
 
     This class can be used live (during training as records are being written)
     or entirely for post-processing after a run has completed.
@@ -38,12 +37,10 @@ class Tabulator(RecordProcessor):
         *,
         epoch: int | None = None,
     ) -> dict[str, pd.DataFrame]:
-        """
-        Produce an epoch-indexed DataFrame per group, with metrics as columns.
+        """Produce an epoch-indexed DataFrame per group with metric columns.
 
         Each metric follows its channel's reduction/reporting rules.
         """
-
         tables = {}
         for group, metrics in self.metric_groups(session).items():
             table = pd.DataFrame(metrics).sort_index().rename_axis("epoch")
@@ -57,10 +54,7 @@ class Tabulator(RecordProcessor):
         return tables
 
     def write_run(self, output: str | Path) -> None:
-        """
-        Write the standard training history and final-evaluation tables.
-        """
-
+        """Write the standard training history and final-evaluation tables."""
         output = Path(output)
         if len(self.record_index.select(session="train")):
             self.write(output / "history.csv", session="train")
@@ -72,19 +66,35 @@ class Tabulator(RecordProcessor):
     def write_summary(
         self, summary: Mapping[str, Any], output: str | Path
     ) -> None:
-        """
-        Write an aggregated experiment summary.
-        """
-
+        """Write an aggregated experiment summary."""
         write_summary(summary, Path(output))
+
+    @staticmethod
+    def print_summary(
+        summary: Mapping[str, Any], *, width: int | None = None
+    ) -> None:
+        """Print compact run-group means from an aggregated summary."""
+        rows = pd.DataFrame(summary.get("rows", []))
+        if rows.empty:
+            return
+        console = Console(width=width)
+        for scope, frame in rows.groupby("scope", sort=False):
+            table = frame.pivot(
+                index="variant", columns="metric", values="mean"
+            )
+            table.index.name = "group"
+            console.print(
+                compact_table(
+                    table,
+                    console.width,
+                    title=f"Final metrics · {scope} (means)",
+                )
+            )
 
     def write_publication(
         self, summary: Mapping[str, Any], output: str | Path, **kwargs: Any
     ) -> None:
-        """
-        Write publication tables from an explicit aggregated summary.
-        """
-
+        """Write publication tables from an explicit aggregated summary."""
         write_publication_table(summary, Path(output), **kwargs)
 
     def text(
@@ -94,10 +104,7 @@ class Tabulator(RecordProcessor):
         epoch: int | None = None,
         precision: int = 4,
     ) -> str:
-        """
-        Format group tables.
-        """
-
+        """Format group tables."""
         if precision < 0:
             raise ValueError("precision must be nonnegative")
 
@@ -114,14 +121,20 @@ class Tabulator(RecordProcessor):
         epoch: int | None = None,
         precision: int = 4,
         file: TextIO | None = None,
+        width: int | None = None,
     ) -> None:
-        """
-        Print a report to a stream (stdout by default).
-        """
-
-        text = self.text(session, epoch=epoch, precision=precision)
-        if text:
-            print(text, file=sys.stdout if file is None else file)
+        """Print a report to a stream (stdout by default)."""
+        if precision < 0:
+            raise ValueError("precision must be nonnegative")
+        console = Console(
+            file=sys.stdout if file is None else file, width=width
+        )
+        for group, table in self.tables(session, epoch=epoch).items():
+            console.print(
+                compact_table(
+                    table, console.width, title=str(group), precision=precision
+                )
+            )
 
     def write(
         self,
@@ -131,8 +144,7 @@ class Tabulator(RecordProcessor):
         epoch: int | None = None,
         precision: int = 4,
     ) -> Path:
-        """
-        Write .txt, .csv, or booktabs .tex table fragment.
+        """Write .txt, .csv, or booktabs .tex table fragment.
 
         Note the tabular format to write is inferred from the file extension in
         the provided path.
@@ -140,7 +152,6 @@ class Tabulator(RecordProcessor):
         CSV records numeric precision and uses group/epoch headers. The TeX
         option emits one table per group.
         """
-
         path = Path(path)
 
         if precision < 0:

@@ -1,6 +1,4 @@
-"""
-Shared orchestration does not require a training configuration.
-"""
+"""Shared orchestration does not require a training configuration."""
 
 import random
 from pathlib import Path
@@ -17,14 +15,17 @@ class ValueRun(Run, total=False):
 
 
 class ValueExperiment(Experiment[ValueRun]):
-    def _execute(self, spec, directory, *, progress, console) -> None:
+    def _execute(self, spec, directory, *, progress, console, output) -> None:
         self.runstore.save(
-            directory, RecordIndex(),
+            directory,
+            RecordIndex(),
             {"test": {"value": spec["value"], "draw": random.random()}},
         )
 
 
-def test_common_merge_is_resolved_before_build_and_persistence(tmp_path) -> None:
+def test_common_merge_is_resolved_before_build_and_persistence(
+    tmp_path,
+) -> None:
     def build(run):
         assert run["settings"] == {"width": 8, "enabled": True}
         return {**run, "settings": {"$replace": {"width": 16}}}
@@ -40,7 +41,8 @@ def test_common_merge_is_resolved_before_build_and_persistence(tmp_path) -> None
 
 def test_non_training_run_and_resume(tmp_path) -> None:
     experiment = ValueExperiment(
-        tmp_path / "runs", {"first": {"value": 2.0}, "second": {"value": 3.0}},
+        tmp_path / "runs",
+        {"first": {"value": 2.0}, "second": {"value": 3.0}},
         common={"seed": 7},
     )
 
@@ -53,7 +55,10 @@ def test_non_training_run_and_resume(tmp_path) -> None:
 
     attempt = experiment.runstore.attempt_directory(experiment.runs["first"])
     experiment.run(resume=True, analyze=False, progress=False, console=False)
-    assert experiment.runstore.attempt_directory(experiment.runs["first"]) == attempt
+    assert (
+        experiment.runstore.attempt_directory(experiment.runs["first"])
+        == attempt
+    )
 
 
 def test_base_requires_execution(tmp_path) -> None:
@@ -62,16 +67,17 @@ def test_base_requires_execution(tmp_path) -> None:
 
 
 @pytest.mark.parametrize(
-    "artifact", ["config.json", "result.json", "records.json"],
+    "artifact",
+    ["config.json", "result.json", "records.json"],
 )
 def test_completed_run_requires_core_artifacts(
-    tmp_path: Path, artifact: str,
+    tmp_path: Path,
+    artifact: str,
 ) -> None:
     store = RunStore(tmp_path / "runs")
     spec = {"name": "one", "seed": 0}
-    with store.session([spec]):
-        with store.attempt(spec) as directory:
-            store.save(directory, RecordIndex(), {"test": {"value": 1.0}})
+    with store.session([spec]), store.attempt(spec) as directory:
+        store.save(directory, RecordIndex(), {"test": {"value": 1.0}})
 
     (directory / artifact).unlink()
 

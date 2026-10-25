@@ -1,6 +1,4 @@
-"""
-Training session management and scoped resources
-"""
+"""Training session management and scoped resources."""
 
 from __future__ import annotations
 
@@ -10,7 +8,6 @@ from pathlib import Path
 from contextlib import ExitStack, contextmanager
 from collections.abc import Mapping, Generator
 
-from tqdm import tqdm
 from torch.utils.tensorboard import SummaryWriter
 
 from trainlib.record import RecordIndex
@@ -18,6 +15,7 @@ from trainlib.estimator import Estimator
 from trainlib.objective import ObjectiveData
 from trainlib.tabulator import Tabulator
 from trainlib.utils.module import ModelWrapper
+from trainlib.utils.console import ConsoleDisplay
 
 
 class ReporterKwargs(TypedDict, total=False):
@@ -28,13 +26,13 @@ class ReporterKwargs(TypedDict, total=False):
     trace_graph: bool
     tabulator_type: type[Tabulator]
     run_label: str
-    progress_position: int
+    display: str
+    width: int | None
     metadata: Mapping[str, Any] | None
 
 
 class Reporter[D: ObjectiveData, O]:
-    """
-    Console, progress bar, and TensorBoard outputs for a Trainer.
+    """Console, progress bar, and TensorBoard outputs for a Trainer.
 
     Reportable channels provide console/TensorBoard columns automatically.
     ``write_records`` can be overridden for additional live output formats.
@@ -50,11 +48,15 @@ class Reporter[D: ObjectiveData, O]:
         trace_graph: bool = False,
         tabulator_type: type[Tabulator] = Tabulator,
         run_label: str = "",
-        progress_position: int = 0,
+        display: str = "auto",
+        width: int | None = None,
+        output: ConsoleDisplay | None = None,
         metadata: Mapping[str, Any] | None = None,
     ) -> None:
         self.run_label = run_label
-        self.progress_position = progress_position
+        self.display = display
+        self.width = width
+        self.output = output
         self.metadata = dict(metadata or {})
         self.progress = progress
         self.console = console
@@ -71,9 +73,9 @@ class Reporter[D: ObjectiveData, O]:
         summary_writer: SummaryWriter | None = None,
         summarize_every: int = 1,
         start_position: int = 0,
+        final_report: bool = True,
     ) -> Generator[ReportingSession[D, O], None, None]:
-        """
-        Provide live resources for one training session.
+        """Provide live resources for a training session.
 
         Supplied writers are borrowed and flushed on exit whereas created
         writers are closed. Providing an explicit writer enables TensorBoard
@@ -82,7 +84,6 @@ class Reporter[D: ObjectiveData, O]:
         before this session begins; the index itself is supplied at reporting
         calls and remains owned by the caller.
         """
-
         if summarize_every < 1:
             raise ValueError("summarize_every must be positive")
         if start_position < 0:
@@ -105,19 +106,19 @@ class Reporter[D: ObjectiveData, O]:
                     0,
                 )
 
-            bar = None
-            if self.progress:
-                bar = resources.enter_context(
-                    tqdm(
-                        total=None,
-                        unit="batch",
-                        position=self.progress_position,
-                        leave=False,
+            output = self.output
+            if output is None:
+                output = resources.enter_context(
+                    ConsoleDisplay(
+                        mode=self.display,
+                        width=self.width,
+                        enabled=self.progress or self.console,
+                        final_report=final_report,
                     )
                 )
 
             yield ReportingSession(
-                self, name, writer, bar, summarize_every, start_position
+                self, name, writer, output, summarize_every, start_position
             )
 
     def write_records(
@@ -127,17 +128,17 @@ class Reporter[D: ObjectiveData, O]:
         session: str,
         epoch: int,
         writer: SummaryWriter | None,
+        output: ConsoleDisplay | None = None,
     ) -> None:
-        """
-        Export numeric columns from all reportable channels.
-        """
-
+        """Export numeric columns from all reportable channels."""
         report = self.tabulator_type(records)
         if self.console:
-            text = report.text(session, epoch=epoch)
-            if text:
-                title = "Final evaluation" if session == "final" else "Epoch"
-                tqdm.write(f"==== {title} [{epoch}] summary ====\n{text}")
+            title = "Final evaluation" if session == "final" else "Epoch"
+            target = output or ConsoleDisplay(mode="plain", width=self.width)
+            target.summary(
+                report.tables(session, epoch=epoch),
+                f"{self.run_label} | {title} {epoch}",
+            )
 
         if writer is not None:
             for group, table in report.tables(session).items():
@@ -150,8 +151,7 @@ class Reporter[D: ObjectiveData, O]:
 
 
 class ReportingSession[D: ObjectiveData, O]:
-    """
-    Transient output state for reporting sessions.
+    """Transient output state for reporting sessions.
 
     Handles key reporting objects like TensorBoard writers, progress bars in
     the console, summary outputs, etc.
@@ -165,36 +165,32 @@ class ReportingSession[D: ObjectiveData, O]:
         reporter: Reporter[D, O],
         name: str,
         writer: SummaryWriter | None,
-        bar: tqdm | None,
+        output: ConsoleDisplay,
         summarize_every: int,
         start_position: int = 0,
     ) -> None:
         self.reporter = reporter
         self.name = name
         self.writer = writer
-        self.bar = bar
+        self.output = output
         self.summarize_every = summarize_every
         self._position = start_position
         self._graph_written = False
+        self.max_epochs = 0
 
     def start_phase(
         self, mode: str, group: str, epoch: int, total: int | None = None
     ) -> None:
-        if self.bar is not None:
-            desc_str = (
-                f"{self.reporter.run_label} | Epoch {epoch} | {mode} | {group}"
+        if self.reporter.progress:
+            self.output.start_phase(
+                f"{mode} | {group}",
+                total,
+                name=self.reporter.run_label,
             )
-            self.bar.set_postfix_str("", refresh=False)
-            self.bar.set_description(
-                desc_str.lstrip(" |"),
-                refresh=False,
-            )
-            self.bar.reset(total=total)
 
     def advance(self, loss: float) -> None:
-        if self.bar is not None:
-            self.bar.set_postfix(loss=f"{loss:.4g}", refresh=False)
-            self.bar.update(1)
+        if self.reporter.progress:
+            self.output.advance(loss, name=self.reporter.run_label)
 
     def trace(self, estimator: Estimator[D], batch: D) -> None:
         if self.writer is None:
@@ -204,7 +200,32 @@ class ReportingSession[D: ObjectiveData, O]:
             self.writer.add_graph(ModelWrapper(estimator), (batch,))
             self._graph_written = True
 
-    def epoch_completed(self, epoch: int, records: RecordIndex) -> None:
+    def training_started(
+        self,
+        epoch: int,
+        max_epochs: int,
+        patience: int | None = None,
+        stagnant: int = 0,
+    ) -> None:
+        """Set the epoch budget for the run-level progress display."""
+        self.max_epochs = max_epochs
+        self.patience = patience
+        if self.reporter.progress:
+            self.output.training_progress(
+                self.reporter.run_label, epoch, max_epochs, patience, stagnant
+            )
+
+    def epoch_completed(
+        self, epoch: int, records: RecordIndex, stagnant: int = 0
+    ) -> None:
+        if self.reporter.progress:
+            self.output.training_progress(
+                self.reporter.run_label,
+                epoch,
+                self.max_epochs,
+                getattr(self, "patience", None),
+                stagnant,
+            )
         if epoch % self.summarize_every == 0:
             self.summarize(epoch, records)
 
@@ -221,6 +242,7 @@ class ReportingSession[D: ObjectiveData, O]:
             session=self.name,
             epoch=epoch,
             writer=self.writer,
+            output=self.output,
         )
 
         if self.writer is not None:
