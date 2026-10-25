@@ -58,6 +58,8 @@ walls," and in the particular case of ``_process_batch_data()``, it feels much
 better when it's on the inside.)
 """
 
+from __future__ import annotations
+
 import math
 import random
 import logging
@@ -67,14 +69,16 @@ from bisect import bisect
 from typing import Unpack, TypedDict
 from functools import lru_cache
 from collections import defaultdict
-from collections.abc import Callable, Iterator
+from collections.abc import Mapping, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 
+from torch import Tensor
 from torch.utils.data import Dataset
 
 from trainlib.utils import job
 from trainlib.domain import Domain, SequenceDomain
 from trainlib.transform import Transform
+from trainlib.utils.allocation import allocate_counts
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -375,10 +379,12 @@ class BatchedDataset[U, R, I](Dataset):
     def split(
         self,
         fracs: list[float],
-        dataset: "BatchedDataset | None" = None,
+        dataset: BatchedDataset | None = None,
         by_attr: str | list[str | None] | None = None,
         shuffle_strata: bool = True,
-    ) -> list["BatchedDataset"]:
+        require_each: bool = False,
+        stratify_by: str | None = None,
+    ) -> list[BatchedDataset]:
         """Split dataset into fractional pieces by data attribute.
 
         If ``by_attr`` is None, recovers typical fractional splitting of
@@ -416,12 +422,29 @@ class BatchedDataset[U, R, I](Dataset):
             by_attr: attribute or attributes to use when grouping strata for
                 dataset splits. Defaults to ``None``, which will use item
                 indices.
+            require_each: require every positive-fraction split to receive a
+                bucket within each stratum, using largest-remainder rounding.
+                An error is raised when the requested allocation leaves one (or
+                more) empty.
+            stratify_by: shorthand for ``by_attr=[attribute, None]``,
+                convenient for formats without null array values (such as
+                TOML).
             shuffle_strata: shuffle the strata order before split is drawn. We
                 parameterize this because a Dataloader-level shuffle operation
                 will only change the order of the indices in the resulting
                 splits; only a shuffle of the strata order can change the
                 actual content of the splits themselves.
         """
+        if stratify_by is not None:
+            by_attr_provided = by_attr is not None
+            stratify_not_str = not isinstance(stratify_by, str)
+            stratify_empty = not stratify_by
+            if by_attr_provided or stratify_not_str or stratify_empty:
+                raise ValueError(
+                    "Use stratify_by with a nonempty attribute and no by_attr"
+                )
+            by_attr = [stratify_by, None]
+
         if by_attr == []:
             raise ValueError("Cannot parse empty value list")
 
@@ -441,15 +464,18 @@ class BatchedDataset[U, R, I](Dataset):
         # group samples by specified attr
         attr_dict = defaultdict(list)
         attr_key, by_attr = by_attr[0], by_attr[1:]
-        # for i in range(len(dataset)):
         for i, item in enumerate(dataset.items()):
-            # item = dataset[i]
             if attr_key is None:
                 attr_val = i
-            elif attr_key in item:
+            elif isinstance(item, Mapping) and attr_key in item:
                 attr_val = item[attr_key]
             else:
                 raise IndexError(f"Attribute {attr_key} not in dataset item")
+
+            if isinstance(attr_val, Tensor):
+                if attr_val.ndim != 0:
+                    raise ValueError("Split attributes must be scalar values")
+                attr_val = attr_val.item()
             attr_dict[attr_val].append(i)
 
         if by_attr == []:
@@ -465,13 +491,24 @@ class BatchedDataset[U, R, I](Dataset):
             #     random.shuffle(attr_vals)
 
             # fractionally split over attribute keys
+            counts = None
+            if require_each:
+                counts = allocate_counts(
+                    len(attr_keys), fracs, require_each=True
+                )
+
             offset, splits = 0, []
-            for frac in fracs[:-1]:
+            for split_index, frac in enumerate(fracs[:-1]):
                 frac_indices = []
-                frac_size = int(frac * len(attr_keys))
+                if counts is not None:
+                    frac_size = counts[split_index]
+                else:
+                    frac_size = int(frac * len(attr_keys))
+
                 for j in range(offset, offset + frac_size):
                     j_indices = attr_dict.pop(attr_keys[j])
                     frac_indices.extend(j_indices)
+
                 offset += frac_size
                 splits.append(frac_indices)
 
@@ -494,7 +531,7 @@ class BatchedDataset[U, R, I](Dataset):
                 subset = copy(dataset)
                 subset.indices = index_split
                 subset_splits = self.split(
-                    fracs, subset, by_attr, shuffle_strata
+                    fracs, subset, by_attr, shuffle_strata, require_each
                 )
 
                 # unpack stratified splits
@@ -522,7 +559,7 @@ class BatchedDataset[U, R, I](Dataset):
 
     def balance(
         self,
-        dataset: "BatchedSubset[U, R, I] | None" = None,
+        dataset: BatchedSubset[U, R, I] | None = None,
         by_attr: str | list[str | None] | None = None,
         split_min_sizes: list[int] | None = None,
         split_max_sizes: list[int] | None = None,
@@ -562,7 +599,7 @@ class BatchedDataset[U, R, I](Dataset):
 
     def _balance(
         self,
-        dataset: "BatchedSubset[U, R, I] | None" = None,
+        dataset: BatchedSubset[U, R, I] | None = None,
         by_attr: str | list[str | None] | None = None,
         split_min_sizes: list[int] | None = None,
         split_max_sizes: list[int] | None = None,
@@ -613,7 +650,7 @@ class BatchedDataset[U, R, I](Dataset):
             item = dataset[i]
             if attr_key is None:
                 attr_val = i
-            elif attr_key in item:
+            elif isinstance(item, Mapping) and attr_key in item:
                 attr_val = getattr(item, attr_key)
             else:
                 raise IndexError(f"Attribute {attr_key} not in dataset item")
@@ -683,12 +720,11 @@ class BatchedDataset[U, R, I](Dataset):
         Parameters:
             indices: list of indices to set
         """
-        # manually set new size
-        self._dataset_len = len(indices)
-
         # note: this is a little tricky and compact; follow what happens when
         # _indices aren't already set
-        self._indices = [self.indices[index] for index in indices]
+        selected = [self.indices[index] for index in indices]
+        self._indices = selected
+        self._dataset_len = len(selected)
 
     def reset_indices(self) -> None:
         self._indices = None
@@ -855,6 +891,33 @@ class CompositeBatchedDataset[U, R, I](BatchedDataset[U, R, I]):
 
 
 class BatchedSubset[U, R, I](BatchedDataset[U, R, I]):
+    """Simple wrapper for re-indexing items in another dataset.
+
+    Given an underlying dataset and a set of indices, this simply behaves like
+    a shell dataset that remaps the provided indices onto the existing item
+    set. For instance, if provided indices point to every 10th item:
+
+    New index || Source index
+           0  ->  0
+           1  ->  9
+           2  ->  19
+           3  ->  29
+           ...
+
+    Under such a subset, index ``2`` will point to the item at index ``19`` in
+    the origin dataset. ``_get_item``, and anything that depends on it (like
+    item iterators), play along with this remapped access scheme.
+
+    Note that this class is also purposefully made (pseudo-)concrete by
+    overwriting abstract methods of ``BatchedDataset``, but they simply throw
+    ``NotImplementedErrors`` if invoked. This makes clear its expected role
+    purely as a "shell" dataset while allowing it be instantiated directly
+    without itself being specialized. (This is arguably a bit improper, or
+    smelly at the very least; its usage, primarily in dataset
+    splitting/balancing operations, should perhaps be reconsidered and
+    eventually refactored.)
+    """
+
     def __init__(
         self,
         dataset: BatchedDataset[U, R, I],
@@ -874,6 +937,23 @@ class BatchedSubset[U, R, I](BatchedDataset[U, R, I]):
 
     def _get_dataset_len(self) -> int:
         return len(self.indices)
+
+    def _get_batch_for_item(self, item_index: int) -> tuple[int, int]:
+        raise NotImplementedError
+
+    def _process_batch_data(
+        self,
+        batch_data: R,
+        batch_index: int,
+    ) -> list[I]:
+        raise NotImplementedError
+
+    def _process_item_data(
+        self,
+        item_data: I,
+        item_index: int,
+    ) -> I:
+        raise NotImplementedError
 
 
 class HomogeneousDataset[U, R, I](BatchedDataset[U, R, I]):

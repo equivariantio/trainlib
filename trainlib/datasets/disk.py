@@ -114,7 +114,7 @@ class PackedDataset(DiskDataset):
         Returns:
             iterable of (partial) item tuples w/ data content
         """
-        raise NotImplementedError
+        ...
 
     @abstractmethod
     def _unpack_meta(self, batch_meta_bytes: bytes) -> list[tuple[Any, ...]]:
@@ -129,7 +129,7 @@ class PackedDataset(DiskDataset):
         Returns:
             iterable of (partial) item tuples w/ meta content
         """
-        raise NotImplementedError
+        ...
 
 
 class ZippedDataset(DiskDataset):
