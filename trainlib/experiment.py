@@ -15,6 +15,7 @@ from trainlib.utils.plot import use_style, save_figure
 from trainlib.utils.config import merge_config
 from trainlib.utils.console import ConsoleDisplay
 from trainlib.utils.session import seed_all_backends
+from trainlib.utils.artifacts import read_json, write_json
 from trainlib.utils.statistics import (
     summarize,
     paired_differences,
@@ -229,7 +230,29 @@ class Experiment[R: Run](ABC):
                     output.completed_scores(
                         spec["name"], self.runstore.result(spec) or {}
                     )
-                    output.status(spec["name"], "done")
+                    directory = self.runstore.attempt_directory(spec)
+
+                    # run result available so attempt directory must exist
+                    assert directory is not None
+
+                    metadata_path = directory / "progress.json"
+                    if metadata_path.exists():
+                        metadata = read_json(metadata_path)
+                    else:
+                        records_json = read_json(directory / "records.json")
+                        records = records_json["records"]
+                        epochs = [
+                            r["epoch"]
+                            for r in records
+                            if r["session"] != "final"
+                        ]
+                        metadata = {"epochs": max(epochs, default=0)}
+
+                    output.restore_run(
+                        spec["name"],
+                        metadata["epochs"],
+                        metadata.get("seconds"),
+                    )
                     continue
 
                 output.status(spec["name"], "running")
@@ -242,6 +265,24 @@ class Experiment[R: Run](ABC):
                             progress=progress,
                             console=console,
                             output=output,
+                        )
+
+                        # read records back in after run execution
+                        records_json = read_json(directory / "records.json")
+                        records = records_json["records"]
+                        epoch_list = [
+                            r["epoch"]
+                            for r in records
+                            if r["session"] != "final"
+                        ]
+                        epochs = max(epoch_list, default=0)
+
+                        write_json(
+                            directory / "progress.json",
+                            {
+                                "epochs": epochs,
+                                "seconds": output.run_seconds(spec["name"]),
+                            },
                         )
                 except Exception as error:
                     failures[run_key] = str(error)

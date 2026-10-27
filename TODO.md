@@ -12,3 +12,5 @@
 - ~~Implemented recursive common/run merging with sole-key `$replace` overrides;
   the JSON experiment example now shares its MLP constructor defaults.~~
 - Check `pueue` integration; can you pause a CLI run?
+- Consider allowing plugin modules to use some CLI output modules to supply
+  their own extra views in the existing region. should be limited 

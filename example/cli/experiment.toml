@@ -31,18 +31,21 @@ name = "reporter"
 kwargs.console = true
 
 [common.data]
-dataset.name = "random_xy_dataset"
-dataset.kwargs.num_samples = 2048
-dataset.kwargs.input_dim = 4
-dataset.kwargs.output_dim = 2
+[common.data.dataset]
+name = "random_xy_dataset"
+kwargs.num_samples = 2048
+kwargs.input_dim = 4
+kwargs.output_dim = 2
 
-dataloader.name = "supervised_data_loader"
-dataloader.kwargs.batch_size = 64
-dataloader.kwargs.shuffle = true
+[common.data.dataloader]
+name = "supervised_data_loader"
+kwargs.batch_size = 64
+kwargs.shuffle = true
 
-split.fracs.train = 0.5
-split.fracs.val = 0.25
-split.fracs.test = 0.25
+[common.data.split]
+fracs.train = 0.5
+fracs.val = 0.25
+fracs.test = 0.25
 
 [common.estimator]
 name = "mlp"

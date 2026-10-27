@@ -3,6 +3,7 @@
 from io import StringIO
 
 import pandas as pd
+import pytest
 from rich.console import Console
 
 from trainlib.utils.console import compact_table, ConsoleDisplay
@@ -99,3 +100,45 @@ def test_run_counter_is_not_ellipsized():
         display.console.print(display.run_view())
     assert "100 / 107" in capture.get()
     assert "eval | val" in capture.get()
+
+
+@pytest.mark.parametrize("width", [60, 120])
+def test_restore_completed_run_and_fixed_timer(monkeypatch, width):
+    import trainlib.utils.console as console_module
+
+    now = [100.0]
+    monkeypatch.setattr(console_module, "monotonic", lambda: now[0])
+    display = ConsoleDisplay(
+        mode="plain", console=Console(file=StringIO(), width=width)
+    )
+    display.set_runs([{"name": "past", "group": "model"}])
+    display.restore_run("past", 37, 65.0)
+    now[0] += 20.0
+    assert display.epochs["past"] == (37, 37)
+    assert display.run_seconds("past") == 65.0
+    with display.console.capture() as capture:
+        display.console.print(display.run_view())
+    text = capture.get()
+    assert "37 / 37 (completed)" in text
+    assert "1m 5s" in text
+
+
+def test_run_timer_stops_on_completion(monkeypatch):
+    import trainlib.utils.console as console_module
+
+    now = [10.0]
+    monkeypatch.setattr(console_module, "monotonic", lambda: now[0])
+    display = ConsoleDisplay(enabled=False)
+    display.set_runs([{"name": "a"}])
+    display.status("a", "running")
+    now[0] = 14.0
+    assert display.run_seconds("a") == 4.0
+    display.status("a", "done")
+    now[0] = 20.0
+    assert display.run_seconds("a") == 4.0
+
+
+def test_human_readable_timers():
+    for seconds, expected in [(0, "0s"), (20, "20s"), (925, "15m 25s"),
+                              (4800, "1h 20m"), (3600, "1h")]:
+        assert ConsoleDisplay._timer(seconds, True).plain == expected

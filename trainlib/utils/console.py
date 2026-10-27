@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 import pandas as pd
 from rich.live import Live
 from rich.text import Text
+from rich.align import Align
 from rich.table import Table
 from rich.console import Group, Console
 
@@ -108,8 +109,13 @@ class ConsoleDisplay:
             and mode != "plain"
             and (mode == "live" or self.console.is_terminal)
         )
-        self.preview = preview
-        self.runs = {}
+        self.preview: int = preview
+        self.runs: dict[str, tuple[str, str, float]] = {}
+        self.started = {}
+        self.elapsed = {}
+        self.restored = set()
+        self.session_started = monotonic()
+        self.session_elapsed = None
         self.details = {}
         self.results = {}
         self.metric_frames = {}
@@ -128,6 +134,7 @@ class ConsoleDisplay:
         self.live = None
 
     def __enter__(self):
+        self.session_started = monotonic()
         if self.interactive:
             self.live = Live(
                 console=self.console,
@@ -141,6 +148,9 @@ class ConsoleDisplay:
         return self
 
     def __exit__(self, *exc):
+        self.session_elapsed = monotonic() - self.session_started
+        for name in list(self.started):
+            self.elapsed[name] = monotonic() - self.started.pop(name)
         if self.live is not None:
             self.live.stop()
             self.live = None
@@ -156,7 +166,12 @@ class ConsoleDisplay:
                         else "Experiment interrupted"
                     )
                 )
-                self.console.print(self._counts(counts))
+                self.console.print(
+                    Group(
+                        self._counts(counts),
+                        self._timer(self.session_elapsed, False),
+                    )
+                )
                 self.console.print(self.group_view(final=True))
 
                 if self.show_metrics:
@@ -166,7 +181,7 @@ class ConsoleDisplay:
 
     def set_runs(self, specs: Sequence[Mapping[str, Any]]) -> None:
         self.runs = {
-            s["name"]: [s.get("group", s["name"]), "queued", 0.0]
+            s["name"]: (s.get("group", s["name"]), "queued", 0.0)
             for s in specs
         }
 
@@ -178,7 +193,13 @@ class ConsoleDisplay:
             )
 
     def status(self, name: str, status: str) -> None:
-        self.runs[name][1:] = [status, monotonic()]
+        now = monotonic()
+        self.runs[name] = (self.runs[name][0], status, now)
+        if status == "running":
+            self.started[name] = now
+        elif name in self.started:
+            self.elapsed[name] = now - self.started.pop(name)
+
         if status == "running":
             self.run_name = name
             self.tables = {}
@@ -187,9 +208,42 @@ class ConsoleDisplay:
         if self.enabled and not self.interactive:
             self.console.print(Text(f"{name}: {status}"))
 
+    def restore_run(
+        self, name: str, epochs: int, seconds: float | None
+    ) -> None:
+        """Restore a completed run attempt."""
+        self.epochs[name] = (epochs, epochs)
+        self.horizons[name] = epochs
+        self.elapsed[name] = seconds
+        self.restored.add(name)
+        self.status(name, "done")
+
+    def run_seconds(self, name: str) -> float | None:
+        if name in self.started:
+            return monotonic() - self.started[name]
+        return self.elapsed.get(name)
+
+    @staticmethod
+    def _timer(seconds: float | None, active: bool) -> Text:
+        if seconds is None:
+            return Text("—", style="dim")
+        hours, remainder = divmod(max(0, int(seconds)), 3600)
+        minutes, secs = divmod(remainder, 60)
+        if hours:
+            label = f"{hours}h" + (f" {minutes}m" if minutes else "")
+        elif minutes:
+            label = f"{minutes}m" + (f" {secs}s" if secs else "")
+        else:
+            label = f"{secs}s"
+        return Text(label, style="" if active else "dim")
+
     def start_phase(
         self, label: str, total: int | None, *, name: str = ""
     ) -> None:
+        if not self.runs:
+            self.started.setdefault(
+                name or self.run_name or "run", monotonic()
+            )
         self.phase, self.total, self.count, self.loss = label, total, 0, None
         self.details[name or self.run_name or "run"] = [label, 0, total]
 
@@ -223,8 +277,16 @@ class ConsoleDisplay:
 
     def _run_rows(self):
         """Select the bounded experiment queue surrounding the active run."""
+        return self._preview_rows(
+            [(name, row[1]) for name, row in self.runs.items()]
+        )
+
+    def _preview_rows(
+        self, rows: Sequence[tuple[str, str]]
+    ) -> list[tuple[str, str]]:
+        """Center active items and borrow spare slots from either side."""
         active, completed, queued = [], [], []
-        for name, (_, status, _) in self.runs.items():
+        for name, status in rows:
             if status == "running":
                 active.append((name, status))
             elif status == "queued":
@@ -246,22 +308,60 @@ class ConsoleDisplay:
         for group, status, _ in self.runs.values():
             groups.setdefault(group, Counter())[status] += 1
 
-        names = list(groups)
-        focus = next(
-            (i for i, g in enumerate(names) if groups[g]["running"]), 0
-        )
-        start = max(
-            0, min(focus - self.preview // 2, len(names) - self.preview)
-        )
-        visible = names if final else names[start : start + self.preview]
+        rows = [
+            (
+                name,
+                "running"
+                if counts["running"]
+                else "queued"
+                if counts["queued"]
+                else "failed"
+                if counts["failed"]
+                else "done",
+            )
+            for name, counts in groups.items()
+        ]
+        visible = [
+            name for name, _ in (rows if final else self._preview_rows(rows))
+        ]
+
         group_table = self._tracker("Groups", visible)
         for name in visible:
             self._aggregate_row(group_table, name, groups[name])
 
-        if not final and len(names) > self.preview:
-            group_table.caption = f"{len(names) - self.preview} other groups"
+        return self._preview_block(group_table, rows, visible, "groups")
 
-        return group_table
+    def _preview_block(self, table, rows, visible, noun: str) -> Group:
+        """Place omitted completed items above and pending items below."""
+        hidden = Counter(
+            status for name, status in rows if name not in visible
+        )
+        completed = hidden["done"] + hidden["failed"]
+        width = min(self.console.width, sum(self._dimensions()) + 17)
+        heading = table.columns[0].header
+        table.show_header = False
+        parts = [Text(f" {heading}", style="bold")]
+        if completed:
+            parts.append(
+                Align.center(
+                    Text(f"{completed} completed {noun}", style="dim italic"),
+                    width=width,
+                )
+            )
+
+        parts.append(table)
+        if hidden["queued"]:
+            parts.append(
+                Align.center(
+                    Text(
+                        f"{hidden['queued']} pending {noun}",
+                        style="dim italic",
+                    ),
+                    width=width,
+                )
+            )
+
+        return Group(*parts)
 
     def _tracker(self, heading: str, names: Sequence[str]) -> Table:
         """Label/bar/count layout for each tracking level.
@@ -288,6 +388,7 @@ class ConsoleDisplay:
             overflow="fold",
         )
 
+        table.add_column("", width=9, justify="right", no_wrap=True)
         return table
 
     def _dimensions(self) -> tuple[int, int, int]:
@@ -298,13 +399,16 @@ class ConsoleDisplay:
         counts = Counter(row[1] for row in self.runs.values())
         counters = [len(self._counts(counts).plain)]
         for name, (epoch, total) in self.epochs.items():
-            counters.append(len(f"{epoch} / {self.horizons.get(name, total)}"))
+            label = f"{epoch} / {self.horizons.get(name, total)}"
+            if name in self.restored:
+                label += " (completed)"
+            counters.append(len(label))
 
         count_width = max(counters)
         if self.details:
             count_width = max(count_width, min(38, self.console.width // 2))
 
-        available = max(3, self.console.width - count_width - 6)
+        available = max(3, self.console.width - count_width - 17)
         label_width = min(
             max(Text(n).cell_len for n in names), max(1, available // 2)
         )
@@ -349,7 +453,22 @@ class ConsoleDisplay:
         states = [
             status for group, status, _ in self.runs.values() if group == name
         ]
-        table.add_row(Text(name), self._dots(states), self._counts(counts))
+        members = [n for n, row in self.runs.items() if row[0] == name]
+        times = [self.run_seconds(n) for n in members]
+        known = [value for value in times if value is not None]
+        unknown_past = any(
+            n in self.restored and self.run_seconds(n) is None for n in members
+        )
+        seconds = sum(known) if known and not unknown_past else None
+        table.add_row(
+            Text(name),
+            self._dots(states),
+            self._counts(counts),
+            self._timer(seconds, bool(counts["running"])),
+            style="dim italic"
+            if not counts["running"] and not counts["queued"]
+            else None,
+        )
 
     def training_progress(
         self,
@@ -405,12 +524,20 @@ class ConsoleDisplay:
                     Text(name),
                     self._dots(states),
                     self._run_detail(name, completed, horizon),
+                    self._timer(self.run_seconds(name), status == "running"),
+                    style="dim italic"
+                    if status in {"done", "failed"}
+                    else None,
                 )
 
-            if len(self.runs) > len(rows):
-                runs.caption = f"{len(self.runs) - len(rows)} other runs"
-
-            parts.append(runs)
+            parts.append(
+                self._preview_block(
+                    runs,
+                    [(name, row[1]) for name, row in self.runs.items()],
+                    {name for name, _ in rows},
+                    "runs",
+                )
+            )
 
         if not self.runs and self.tables:
             parts.extend((Text(""), self.metric_view()))
@@ -419,6 +546,11 @@ class ConsoleDisplay:
 
     def _run_detail(self, name: str, epoch: int, horizon: int) -> Text:
         text = Text(f"{epoch} / {horizon}")
+        if name in self.restored:
+            text.append(" (completed)")
+            text.stylize("dim")
+            return text
+
         if name in self.details:
             phase, batch, total = self.details[name]
             text.append(f" · {phase} · batch {batch}")
@@ -461,7 +593,7 @@ class ConsoleDisplay:
 
         self.metric_frames = frames
 
-    def experiment_metrics(self):
+    def experiment_metrics(self) -> Group | Text:
         """Render cached means with completion and activity color styles."""
         groups = list(dict.fromkeys(row[0] for row in self.runs.values()))
         styles, labels = {}, {}
@@ -493,7 +625,7 @@ class ConsoleDisplay:
             else Text("Awaiting completed run metrics", style="dim")
         )
 
-    def render(self):
+    def render(self) -> Group:
         parts = []
         if self.runs and self.show_progress:
             counts = Counter(row[1] for row in self.runs.values())
@@ -516,6 +648,15 @@ class ConsoleDisplay:
                 Text("Experiment"),
                 self._dots(states),
                 self._counts(Counter(states)),
+                self._timer(
+                    self.session_elapsed
+                    if self.session_elapsed is not None
+                    else monotonic() - self.session_started,
+                    self.session_elapsed is None,
+                ),
+                style="dim italic"
+                if all(s in {"done", "failed"} for s in states)
+                else None,
             )
             parts.extend((experiment, Text(""), self.group_view(), Text("")))
 
