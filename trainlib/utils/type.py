@@ -4,10 +4,9 @@ from collections.abc import Callable, Iterable, Sequence
 import numpy as np
 from torch import Tensor
 from torch.optim import Optimizer as TorchOptimizer
+from domainlib.dataset import BatchedDataset
 from torch.nn.modules.loss import _Loss as TorchLoss
 from torch.utils.data.sampler import Sampler
-
-from trainlib.dataset import BatchedDataset
 
 type LossComp = TorchLoss
 type OptimizerComp = TorchOptimizer

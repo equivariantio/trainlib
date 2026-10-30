@@ -1,4 +1,5 @@
-from trainlib.dataset import BatchedDataset
+from domainlib.dataset import BatchedDataset
+
 from trainlib.registry import ClassRegistry
 from trainlib.utils.text import camel_to_snake
 from trainlib.datasets.memory import RandomXYDataset

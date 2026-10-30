@@ -3,14 +3,6 @@
 Development note: recall that ``DataLoaders`` are generic in two type
 variables: ``B`` their batch type, and ``D`` their objective attribute
 structure they yield during iteration.
-
-class UnsupervisedDataLoader[I](
-    DataLoader[Sequence[object], UnsupervisedObjectiveData[I]]
-):
-
-class SupervisedDataLoader[I, L](
-    DataLoader[Sequence[object], SupervisedObjectiveData[I, L]]
-):
 """
 
 from typing import cast

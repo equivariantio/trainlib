@@ -32,8 +32,8 @@ from typing import Unpack
 from collections.abc import Iterator
 
 from torch.utils.data import DataLoader as TorchDataLoader
+from domainlib.dataset import BatchedDataset
 
-from trainlib.dataset import BatchedDataset
 from trainlib.objective import ObjectiveData
 from trainlib.utils.type import LoaderKwargs
 
@@ -95,7 +95,7 @@ class DataLoader[B, D: ObjectiveData](ABC):
 
     @abstractmethod
     def batch_to_objective(self, batch_data: B) -> D:
-        """Batch processing.
+        """Batch processing for objective-aware transformations.
 
         .. note::
 
