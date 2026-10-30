@@ -3,9 +3,14 @@ from trainlib.estimator import Estimator
 from trainlib.utils.text import camel_to_snake
 from trainlib.estimators.mlp import MLP
 from trainlib.estimators.rnn import LSTM, ConvGRU, MultiheadLSTM
+from trainlib.estimators.transformer import (
+    SequenceTransformer,
+    SequenceObjectiveData,
+)
 
 _estimators: list[type[Estimator]] = [
     MLP,
+    SequenceTransformer,
     LSTM,
     MultiheadLSTM,
     ConvGRU,

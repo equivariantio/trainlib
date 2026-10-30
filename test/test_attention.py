@@ -1,8 +1,9 @@
 """Cross-attention masking and residual module contracts."""
 
-import pytest
 import torch
-from trainlib.components import CrossAttentionBlock
+import pytest
+
+from trainlib.estimators.modules import CrossAttentionBlock
 
 
 def test_masked_context_matches_removed_tokens():
@@ -18,8 +19,11 @@ def test_masked_context_matches_removed_tokens():
 def test_all_absent_context_is_rejected():
     block = CrossAttentionBlock(8, 2)
     with pytest.raises(ValueError, match="valid context"):
-        block(torch.randn(2, 3, 8), torch.randn(2, 4, 8),
-              torch.zeros(2, 4, dtype=torch.bool))
+        block(
+            torch.randn(2, 3, 8),
+            torch.randn(2, 4, 8),
+            torch.zeros(2, 4, dtype=torch.bool),
+        )
 
 
 def test_gradients_reach_both_streams():

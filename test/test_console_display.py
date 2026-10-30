@@ -139,6 +139,11 @@ def test_run_timer_stops_on_completion(monkeypatch):
 
 
 def test_human_readable_timers():
-    for seconds, expected in [(0, "0s"), (20, "20s"), (925, "15m 25s"),
-                              (4800, "1h 20m"), (3600, "1h")]:
+    for seconds, expected in [
+        (0, "0s"),
+        (20, "20s"),
+        (925, "15m 25s"),
+        (4800, "1h 20m"),
+        (3600, "1h"),
+    ]:
         assert ConsoleDisplay._timer(seconds, True).plain == expected

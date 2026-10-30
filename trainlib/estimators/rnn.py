@@ -12,7 +12,7 @@ from trainlib.estimator import SupervisedEstimator
 from trainlib.objective import SupervisedObjectiveData
 from trainlib.utils.type import OptimizerKwargs
 from trainlib.utils.module import get_grad_norm
-from trainlib.estimators.tdnn import TDNNLayer
+from trainlib.estimators.modules.tdnn import TDNNLayer
 
 logger: logging.Logger = logging.getLogger(__name__)
 
