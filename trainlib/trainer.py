@@ -719,15 +719,18 @@ class Trainer[I, D: ObjectiveData, O]:
 
     def _capture_torch_state(self) -> dict[str, Any]:
         """Collect state from PyTorch-specific components."""
+        measure_state = None
+        if isinstance(self.measure, TorchMeasure):
+            measure_state = self.measure.modules.state_dict()
+        optimizer_state = [o.state_dict() for o in self.optimizer.components]
+
         return {
             "estimator": self.estimator.state_dict(),
             "loss": self.loss.modules.state_dict(),
             "val_loss": self.val_loss.modules.state_dict(),
             "shared_val_loss": self.val_loss is self.loss,
-            "measure": self.measure.modules.state_dict()
-            if isinstance(self.measure, TorchMeasure)
-            else None,
-            "optimizers": [o.state_dict() for o in self.optimizer.components],
+            "measure": measure_state,
+            "optimizers": optimizer_state,
         }
 
     def _restore_torch_state(self, state: dict[str, Any]) -> None:
@@ -736,12 +739,13 @@ class Trainer[I, D: ObjectiveData, O]:
             raise ValueError(
                 "Checkpoint validation-loss sharing differs from Trainer"
             )
-        if (state["measure"] is not None) != isinstance(
-            self.measure, TorchMeasure
-        ):
+
+        is_torch_measure = state["measure"] is not None
+        if is_torch_measure != isinstance(self.measure, TorchMeasure):
             raise ValueError(
                 "Checkpoint TorchMeasure configuration differs from Trainer"
             )
+
         if len(state["optimizers"]) != len(self.optimizer.components):
             raise ValueError("Checkpoint optimizer count differs from Trainer")
 

@@ -1,20 +1,26 @@
-"""Canonical Trainer-based experiment execution."""
+"""Canonical Trainer-based experiment execution.
+
+This module effectively provides a clear in-package example for how one can
+specialize ``Run`` config classes and the execution strategy in corresponding
+``Experiment``. These definitions embody the fairly standard, expected training
+flow for estimators, as implemented (and documented) by the ``Trainer``.
+"""
 
 from copy import deepcopy
 from typing import Any
 from pathlib import Path
 from collections.abc import Iterable
 
-from trainlib.run import TrainRun
 from trainlib.record import RecordProcessor
 from trainlib.channel import Channel
 from trainlib.trainer import Trainer
 from trainlib.channels import channel_map, LossChannel, DurationChannel
 from trainlib.objective import ObjectiveData
 from trainlib.experiment import Experiment
-from trainlib.construction import prepare_train_run, construct_train_run
+from trainlib.runs.train import TrainRun
 from trainlib.utils.console import ConsoleDisplay
 from trainlib.utils.artifacts import write_json
+from trainlib.constructions.train import prepare_train_run, construct_train_run
 
 
 class TrainExperiment[D: ObjectiveData, O](Experiment[TrainRun]):
@@ -48,10 +54,7 @@ class TrainExperiment[D: ObjectiveData, O](Experiment[TrainRun]):
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Construct the components and loaders for this training attempt.
 
-        Return Trainer constructor arguments and Trainer.train arguments.
-        Subclasses can extend construction and save provenance in directory.
-        The supplied spec includes the attempt's execution paths; custom
-        Python construction is not serialized into runtime.json.
+        Returns ``Trainer`` constructor and ``Trainer.train()`` arguments.
         """
         return construct_train_run(spec)
 

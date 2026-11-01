@@ -52,6 +52,7 @@ class Measure[D: ObjectiveData, V](ABC):
             raise ValueError(
                 "Measure is already bound to a different estimator"
             )
+
         self._estimator = estimator
         return self
 

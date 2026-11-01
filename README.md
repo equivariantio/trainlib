@@ -60,22 +60,20 @@ pip install trainlib
       def __init__(self, *args: P.args, **kwargs: P.kwargs) -> None:
           self._args = args
           self._kwargs = kwargs
-  
+
       def apply[R](self, func: Callable[P, R]) -> R:
           return func(*self._args, **self._kwargs)
-  
-  
+
+
   class BatchedDataset[U, R, I, **P](Dataset):
       @abstractmethod
       def _process_item_data(
           self,
           item_data: I,
           item_index: int,
-      ) -> PackedItem[P]:
-          ...
-  
-      def __iter__(self) -> Iterator[PackedItem[P]]:
-          ...
+      ) -> PackedItem[P]: ...
+
+      def __iter__(self) -> Iterator[PackedItem[P]]: ...
   ```
 
   Meaningfully shaping those signatures is what remains, but you can't really
@@ -83,11 +81,10 @@ pip install trainlib
   trying to appropriately type my base `TupleDataset`:
 
   ```py
-  class SequenceDataset[I, **P](HomogenousDataset[int, I, I, P]):
-      ...
-  
-  class TupleDataset[I](SequenceDataset[tuple[I, ...], "?"]):
-      ...
+  class SequenceDataset[I, **P](HomogenousDataset[int, I, I, P]): ...
+
+
+  class TupleDataset[I](SequenceDataset[tuple[I, ...], "?"]): ...
   ```
 
   Here there's no way for me to shape a `ParamSpec` to indicate arbitrarily
@@ -116,7 +113,9 @@ Python version bumps and type system changes:
   ```py
   def forward(self, batch: BatchKwargs): ...
 
+
   # or
+
 
   def forward(self, **kwargs: Unpack[Batchwargs]): ...
   ```
@@ -129,12 +128,15 @@ Python version bumps and type system changes:
   class BatchKwargs(TypedDict):
       inputs: Tensor
 
+
   class ExtraBatchKwargs(BatchKwargs):
       inputs: Tensor
       labels: Tensor
 
+
   class A(Estimator):
       def forward(self, batch: BatchKwargs): ...
+
 
   # want to require Estimator subclass handles both inputs and labels
   class B(A):
@@ -158,6 +160,7 @@ Python version bumps and type system changes:
   class A[Kw: BatchKwargs](Estimator):
       def forward(self, batch: Kw): ...
 
+
   class B[Kw: ExtraBatchKwargs](A[Kw]):
       def forward(self, batch: Kw): ...
   ```
@@ -171,6 +174,7 @@ Python version bumps and type system changes:
   ```py
   class A[Kw: BatchKwargs](Estimator):
       def forward(self, **kwargs: Unpack[Kw]): ...
+
 
   class B[Kw: ExtraBatchKwargs](A[Kw]):
       def forward(self, **kwargs: Unpack[Kw]): ...
@@ -197,8 +201,10 @@ Python version bumps and type system changes:
       @overload
       def __getitem__(self, key: slice) -> "RecordIndex": ...
 
+
   # but
   from __future__ import annotations
+
 
   class RecordIndex:
       @overload

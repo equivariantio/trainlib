@@ -27,10 +27,13 @@ type ContextFn = Callable[[plt.Axes, str], None]
 class Plotter[D: ObjectiveData, O](RecordProcessor):
     """Manager class for generating record plots.
 
-    Workflow subclasses specialize O and interpret ``records`` for plots.
-    History plots can take a RecordIndex alone, including saved run records.
-    Prediction plots accept saved prediction_data or a Trainer, loaders and
-    kw_to_actual. Channels supply history metrics for both live/offline use.
+    Workflow subclasses specialize the observation type ``O`` and interpret
+    ``records`` for plots.
+
+    History plots can take a RecordIndex alone,
+    including saved run records. Prediction plots accept saved prediction_data
+    or a Trainer, loaders and kw_to_actual. Channels supply history metrics for
+    both live/offline use.
 
     TODOs:
 
@@ -81,7 +84,7 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
         if prediction_data is not None:
             if trainer is not None or self.dataloaders:
                 raise ValueError(
-                    "Use saved predictions or live inference, not both"
+                    "Use either saved predictions or live inference"
                 )
             if not prediction_data:
                 raise ValueError("Provide nonempty saved prediction groups")
@@ -116,7 +119,7 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
     def write_summary(
         self, summary: Mapping[str, Any], output: str | Path
     ) -> None:
-        """Plot aggregated run performance from an explicit summary."""
+        """Plot aggregated run performance for the provided summary."""
         plot_run_summary(summary, Path(output) / "performance.pdf")
 
     def write_diagnostics(
@@ -133,7 +136,14 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
 
     @property
     def data_tuples(self) -> list[tuple[Tensor, Tensor, str]]:
-        """Produce data items."""
+        """Prepare and return coupled prediction-target tuples.
+
+        This method iterates over attached dataloaders, collects predictions
+        from the ``Trainer's`` estimator for each batch, and bundles them with
+        expected outputs (labels). The resulting set of tuples are set
+        internally as well as returned, serving as the base for many of the
+        plot variations that reveal model performance.
+        """
         if self._data_tuples is not None:
             return self._data_tuples
 
@@ -284,12 +294,15 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
             Later: multi-trial error bars, or at least the ability to pass that
             downstream
 
-        Parameters:
+        Args:
             row_size:
             col_size:
             figure_kwargs:
             subplot_kwargs:
             gof_kwargs:
+
+        Returns:
+            matplotlib figure, array of subplot axes
         """
         ndims = self.data_tuples[0][0].size(-1)
         fig, axes = self._create_subplots(
@@ -336,12 +349,6 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
                     break
 
         return fig, axes
-
-    # def plot_ordered(...): ...
-    #     """
-    #     Simple ordered view of output dimensions, with actual and output
-    #     overlaid.
-    #     """
 
     def plot_actual_output(
         self,

@@ -22,13 +22,13 @@ class Tabulator(RecordProcessor):
     """The textual/tabular counterpart to Plotter.
 
     This class can be used live (during training as records are being written)
-    or entirely for post-processing after a run has completed.
+    or entirely for post-processing after a run has completed. In experiment
+    contexts, multi-run summaries are passed to ``write_summary`` and
+    ``write_publication``, which by default pass through to the corresponding
+    table utilities.
 
-    Channels define reduction and report columns without subclassing.
-    Override ``tables()`` only for a different layout. Text and file
-    rendering use those same tables, so custom observations need no live
-    Trainer/session. Multi-run summaries are passed explicitly to write_summary
-    and write_publication; their rendering delegates to the table utilities.
+    Subclasses can override ``tables()`` to supply a different layout strategy
+    (e.g., changing the reported DataFrame columns/row/labels).
     """
 
     def tables(
@@ -94,7 +94,7 @@ class Tabulator(RecordProcessor):
     def write_publication(
         self, summary: Mapping[str, Any], output: str | Path, **kwargs: Any
     ) -> None:
-        """Write publication tables from an explicit aggregated summary."""
+        """Write publication tables for the provided aggregated summary."""
         write_publication_table(summary, Path(output), **kwargs)
 
     def text(
@@ -126,9 +126,10 @@ class Tabulator(RecordProcessor):
         """Print a report to a stream (stdout by default)."""
         if precision < 0:
             raise ValueError("precision must be nonnegative")
-        console = Console(
-            file=sys.stdout if file is None else file, width=width
-        )
+
+        file = sys.stdout if file is None else file
+        console = Console(file=file, width=width)
+
         for group, table in self.tables(session, epoch=epoch).items():
             console.print(
                 compact_table(
@@ -146,11 +147,10 @@ class Tabulator(RecordProcessor):
     ) -> Path:
         """Write .txt, .csv, or booktabs .tex table fragment.
 
-        Note the tabular format to write is inferred from the file extension in
-        the provided path.
-
-        CSV records numeric precision and uses group/epoch headers. The TeX
-        option emits one table per group.
+        The tabular format to use is inferred from the file extension in the
+        provided path. CSV has numerical precision controlled by ``precision``
+        and has headers for groups and epochs. For TeX formats, one table per
+        group is written.
         """
         path = Path(path)
 
@@ -183,7 +183,6 @@ class Tabulator(RecordProcessor):
 
                 for index, row in table.iterrows():
                     cells = [tex_escape(index)]
-
                     for value in row:
                         if pd.isna(value):
                             cells.append("---")

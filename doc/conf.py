@@ -7,7 +7,7 @@
 # -- Styling: type hints ------------------------------------------------------
 # There are several possible style combinations for rendering types, none of
 # which are optimal in my view. The main switches are:
-# 
+#
 # - Parameter type hints in the signature vs in the separate parameter list
 # - Show type hints as plaintext vs rendered HTML elements
 #
@@ -41,20 +41,15 @@ author = "Sam Griesemer"
 
 extensions = [
     "sphinx.ext.autodoc",
-
     # enables a directive to be specified manually that gathers module/object
     # summary details in a table
     "sphinx.ext.autosummary",
-
     # allow viewing source in the HTML pages
     "sphinx.ext.viewcode",
-
     # only really applies to manual docs; docstrings still need RST-like
     "myst_parser",
-
     # enables Google-style docstring formats
     "sphinx.ext.napoleon",
-
     # external extension that allows arg types to be inferred by type hints;
     # without this, type hints show up inside method signatures as plaintext,
     # but when enabled they are pulled into the parameter/description block and

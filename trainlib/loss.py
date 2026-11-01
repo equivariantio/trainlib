@@ -89,8 +89,8 @@ class Loss[D: ObjectiveData](TorchMeasure[D, Generator[Tensor, None, None]]):
         - The outputs yielded by the core ``Loss.__call__`` generator are
           generally referred to "loss terms"
 
-        Loss "components" and "terms" are not strictly aligned; each term
-        need not originate from a dedicated component.
+        Loss "components" and "terms" are not strictly aligned; each term need
+        not originate from a dedicated component.
     """
 
     @abstractmethod
@@ -124,11 +124,11 @@ class Loss[D: ObjectiveData](TorchMeasure[D, Generator[Tensor, None, None]]):
 
         Parameters:
             value: raw yielded loss tensor
-            term: integer order of the yielded loss term (e.g., if the
-                ``Loss`` generator yields 3 terms and ``value`` is the 2nd
-                yielded value, we should have ``term=1``). This allows
-                tailoring specific reporting stats if individually yielded
-                loss terms have varying reduction strategies.
+            term: integer order of the yielded loss term (e.g., if the ``Loss``
+                generator yields 3 terms and ``value`` is the 2nd yielded
+                value, we should have ``term=1``). This allows tailoring
+                specific reporting stats if individually yielded loss terms
+                have varying reduction strategies.
         """
         ...
 

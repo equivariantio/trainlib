@@ -34,7 +34,7 @@ class ReporterKwargs(TypedDict, total=False):
 class Reporter[D: ObjectiveData, O]:
     """Console, progress bar, and TensorBoard outputs for a Trainer.
 
-    Reportable channels provide console/TensorBoard columns automatically.
+    Reportable channels provide columns for console and TensorBoard outputs.
     ``write_records`` can be overridden for additional live output formats.
     """
 
@@ -77,12 +77,18 @@ class Reporter[D: ObjectiveData, O]:
     ) -> Generator[ReportingSession[D, O], None, None]:
         """Provide live resources for a training session.
 
-        Supplied writers are borrowed and flushed on exit whereas created
-        writers are closed. Providing an explicit writer enables TensorBoard
-        even when automatic creation is disabled with ``tensorboard=False``.
+        This method is the entry point for working with properly
+        context-wrapped state writers and readers during training (namely
+        ``Trainer.train()``).
+
+        Any supplied writers are borrowed and flushed on exit, whereas writers
+        explicitly created here are simply closed. If an explicit writer is
+        provided, TensorBoard recording will be enabled even if automatic
+        creation is disabled with ``tensorboard=False``.
+
         ``start_position`` skips records already present in the caller's index
-        before this session begins; the index itself is supplied at reporting
-        calls and remains owned by the caller.
+        before the session begins (e.g., to facilitate more accurate reporting
+        when continuing a previous training session).
         """
         if summarize_every < 1:
             raise ValueError("summarize_every must be positive")
@@ -153,11 +159,11 @@ class Reporter[D: ObjectiveData, O]:
 class ReportingSession[D: ObjectiveData, O]:
     """Transient output state for reporting sessions.
 
-    Handles key reporting objects like TensorBoard writers, progress bars in
-    the console, summary outputs, etc.
-
-    Record indices are supplied explicitly for summaries. The session retains
-    only its position in the caller's append-only index.
+    This class handles key reporting objects like TensorBoard writers, progress
+    bars in the console, summary outputs, etc in a session. A
+    ``ReportingSession`` instance is supplied by ``Reporter.session()`` for use
+    in ``with`` contexts, providing handles for state changes in reporting
+    phases.
     """
 
     def __init__(

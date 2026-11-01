@@ -42,17 +42,16 @@ class AnalysisKwargs(TypedDict, total=False):
 class Experiment[R: Run](ABC):
     """Execution manager for model evaluation/update experiments.
 
-    Experiments are generic in their supported run configuration. Concrete
-    subclasses prepare those configurations and execute attempts; the base owns
-    run storage, lifecycle, and record-based analysis.
+    Experiments are generic in their supported run configuration through the
+    type bound ``R``. In effect, an ``Experiment`` fixes the objective and
+    shape of measurements to record (through the expected ``Run`` structure),
+    then iterates over the run variations (model/seed/etc settings), indexing
+    those measurements for each model/eval setup.
 
-    An optional ``build`` function completes each named ``Run`` after common
-    fields are merged. It returns configuration descriptions before any live
-    components are constructed. In effect, an ``Experiment`` fixes the
-    objective and shape of measurements to record, then iterates over the
-    provided model/seed/etc settings, indexing those measurements for each
-    model/eval setup. Builders may be functions or callable objects returning
-    Runs.
+    Final run configs are constructed from both a specified ``common`` base and
+    the variants in ``runs``, after which an optional ``build`` function is
+    invoked for each (to handle any ad hoc structural adjustments one may want
+    to supply at runtime).
 
     Other involved constructs:
 
@@ -116,6 +115,7 @@ class Experiment[R: Run](ABC):
             fields = cast(R, merge_config(common or {}, partial))
             if not isinstance(fields, dict):
                 raise ValueError("Run must resolve to a mapping")
+
             fields["name"] = name
             completed = fields if build is None else build(fields)
             completed = merge_config({}, completed)
@@ -326,10 +326,28 @@ class Experiment[R: Run](ABC):
         console: bool,
         output: ConsoleDisplay,
     ) -> None:
-        """Execute an attempt and save its records/scores through RunStore.
+        """Execute an attempt and save its records/scores in the run store.
 
-        The run seed is applied before entry. Exceptions fail this attempt.
-        Subclasses own construction, execution, and optional state artifacts.
+        This is the primary entry point for downstream specialization of run
+        execution. The Experiment base class here is fully independent of any
+        concrete execution machinery, leaving it entirely to paradigm-specific
+        setups, including settings that don't strictly need to use ``trainlib``
+        constructs for training or evaluation.
+
+        For example, a plugin package may want to hook into the ``Experiment``
+        ecosystem to manage automatically seeded run variations and perform
+        default analyses/tabulation, but bring its own pre-trained model and
+        evaluation strategy. While it may be pertinent to wrap such a model as
+        an ``Estimator``, it's not strictly required, and clearly such a case
+        would not require a ``Trainer.train()`` call to facilitate
+        optimization. So we don't presuppose any structure here given the
+        ``Experiment's`` general positioning, but an otherwise canonical,
+        concrete in-package definition is provided with the ``TrainExperiment``
+        subclass.
+
+        Note that the run seed is applied before this method is invoked in
+        ``run()``, and any thrown exceptions will be caught, written to disk as
+        a failure in the run's status file, and re-raised.
         """
         ...
 

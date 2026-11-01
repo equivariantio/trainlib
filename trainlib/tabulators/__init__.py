@@ -3,6 +3,10 @@
 from trainlib.registry import ClassRegistry
 from trainlib.tabulator import Tabulator
 
-tabulator_map = ClassRegistry("trainlib.tabulators", Tabulator, {
-    "tabulator": Tabulator,
-})
+tabulator_map = ClassRegistry(
+    "trainlib.tabulators",
+    Tabulator,
+    {
+        "tabulator": Tabulator,
+    },
+)

@@ -11,13 +11,13 @@ from trainlib.channels.regression import (
 )
 
 _channels: list[type[Channel[Any, Any]]] = [
-    LossChannel, DurationChannel, RegressionChannel,
+    LossChannel,
+    DurationChannel,
+    RegressionChannel,
 ]
 
 channel_map = ClassRegistry(
-    "trainlib.channels", Channel,
-    {
-        camel_to_snake(_channel.__name__): _channel
-        for _channel in _channels
-    }
+    "trainlib.channels",
+    Channel,
+    {camel_to_snake(_channel.__name__): _channel for _channel in _channels},
 )

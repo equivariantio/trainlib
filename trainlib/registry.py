@@ -1,4 +1,12 @@
-"""Named classes supplied by trainlib and installed extension packages."""
+"""Registry for named in-package classes and installed extension packages.
+
+The class registry facilitates indexing objects by a string label for reference
+by config files (JSON and TOML). As ``Run`` specs are read and translated into
+runtime objects, the registered classes are the visible options for each
+parameterizable construct. Generally speaking, registry takes place at the
+subpackage level where base constructs are specialized and labels are the snake
+case translation of the class' ``__name__`` attribute.
+"""
 
 from inspect import isabstract
 from functools import cached_property
@@ -7,7 +15,9 @@ from importlib.metadata import EntryPoint, entry_points
 
 
 class ClassRegistry[T](MutableMapping[str, type[T]]):
-    """Class mapping with lazy loading from a Python entry-point group.
+    """String-to-class mapping with lazy loading from an entry-point group.
+
+    Note that class dependencies are loaded lazily upon access
 
     Metadata is discovered on first access; only requested classes are loaded.
     Names must be unique across local definitions and installed distributions.

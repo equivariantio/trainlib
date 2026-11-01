@@ -3,9 +3,9 @@ from copy import deepcopy
 import torch
 import pytest
 
-from trainlib.run import TrainRun
 from trainlib.channels import RegressionChannel
-from trainlib.construction import prepare_train_run, construct_train_run
+from trainlib.runs.train import TrainRun
+from trainlib.constructions.train import prepare_train_run, construct_train_run
 
 
 @pytest.fixture

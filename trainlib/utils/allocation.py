@@ -79,7 +79,7 @@ def allocate_counts(
     order = sorted(
         range(len(counts)), key=lambda i: (-(targets[i] - counts[i]), i)
     )
-    for i in order[:(count - sum(counts))]:
+    for i in order[: (count - sum(counts))]:
         counts[i] += 1
 
     if require_each and any(

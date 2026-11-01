@@ -24,7 +24,7 @@ def merge_config(base: Any, override: Any) -> Any:
         # base
         {
             "scalar": 1,
-            "list": [1,2,3],
+            "list": [1, 2, 3],
             "mapping": {
                 "a": 1,
                 "b": 2,
@@ -34,7 +34,7 @@ def merge_config(base: Any, override: Any) -> Any:
         # override
         {
             "scalar": 10,
-            "list": [10,20],
+            "list": [10, 20],
             "mapping": {
                 "a": 10,
             },
@@ -43,7 +43,7 @@ def merge_config(base: Any, override: Any) -> Any:
         # merge produces
         {
             "scalar": 10,
-            "list": [10,20],
+            "list": [10, 20],
             "mapping": {
                 "a": 10,
                 "b": 2,

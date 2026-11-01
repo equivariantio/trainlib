@@ -6,16 +6,16 @@ import numpy as np
 import torch
 import matplotlib.pyplot as plt
 from torch import nn, Tensor
+from domainlib.domain import SequenceDomain
+from domainlib.dataset import TupleDataset
 
-from trainlib.run import TrainRun
-from trainlib.domain import SequenceDomain
-from trainlib.dataset import TupleDataset
 from trainlib.channels import RegressionChannel
 from trainlib.datasets import dataset_map
 from trainlib.cli.train import run_from_json
 from trainlib.estimator import Estimator
 from trainlib.objective import SupervisedObjectiveData
 from trainlib.estimators import estimator_map
+from trainlib.runs.train import TrainRun
 from trainlib.experiments import RegressionExperiment
 
 type D = SupervisedObjectiveData[Tensor, Tensor]

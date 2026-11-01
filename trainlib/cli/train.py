@@ -2,12 +2,12 @@ import argparse
 from pathlib import Path
 from argparse import _SubParsersAction
 
-from trainlib.run import TrainRun
 from trainlib.trainer import Trainer
 from trainlib.estimator import Estimator
 from trainlib.cli.config import add_parameters, read_parameters
-from trainlib.construction import prepare_train_run, construct_train_run
+from trainlib.runs.train import TrainRun
 from trainlib.utils.artifacts import write_json
+from trainlib.constructions.train import prepare_train_run, construct_train_run
 
 
 def run(

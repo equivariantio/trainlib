@@ -2,6 +2,8 @@
 __pycache__/
 *.egg-info/
 .python-version
+.venv/
+.ruff_cache/
 
 # package-specific
 .ipynb_checkpoints/
@@ -19,3 +21,4 @@ doc/_build/
 notebooks/
 .stignore
 .stfolder/
+.DS_Store

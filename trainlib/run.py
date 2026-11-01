@@ -38,7 +38,7 @@ class DataSplit(TypedDict):
 
 
 class DataConfig(TypedDict, total=False):
-    """Config for supported data config, including splits or named datasets."""
+    """Supported data config, including splits or named datasets."""
 
     dataset: Component
     datasets: dict[str, Component]
@@ -49,8 +49,8 @@ class DataConfig(TypedDict, total=False):
 class Run(TypedDict, total=False):
     """Serializable identity shared by model evaluation/update runs.
 
-    Specialized run types define their own components and execution settings.
-    Experiment supplies name; preparation defaults seed when omitted.
+    This class can be inherited to produce specialized run types with
+    setting-specific components or execution defaults.
     """
 
     name: str
@@ -59,11 +59,7 @@ class Run(TypedDict, total=False):
 
 
 class RunExpansion[R: Run](TypedDict, total=False):
-    """Explicit runs or named group templates expanded across seeds.
-
-    Common fields remain the Experiment's responsibility; expansion overrides
-    template group/seed fields without recursive merging.
-    """
+    """Explicit runs or named group templates expanded across seeds."""
 
     runs: dict[str, R]
     groups: dict[str, R]
@@ -113,7 +109,7 @@ def expand_runs[R: Run](config: RunExpansion[R]) -> dict[str, R]:
     for group, template in templates.items():
         for seed in seeds:
             run = deepcopy(template)
-            # Keep replacement directives intact until common is merged.
+
             fields = run["$replace"] if set(run) == {"$replace"} else run
             if not isinstance(fields, dict):
                 raise ValueError(
@@ -121,41 +117,8 @@ def expand_runs[R: Run](config: RunExpansion[R]) -> dict[str, R]:
                 )
             fields.update(group=group, seed=seed)
             expanded[f"{group}-{seed}"] = run
+
     return expanded
-
-
-class TrainRun(Run, total=False):
-    """Configuration for constructing a Trainer and calling its train method.
-
-    Component descriptions and settings can be supplied partially. Common
-    fields are merged before construction; the completed configuration is
-    also the standalone CLI input. Dataset splits provide training,
-    validation and additional named evaluation loaders.
-
-    name uniquely identifies a run; group labels comparable repetitions and
-    defaults to name during analysis. It does not select an estimator.
-    """
-
-    estimator: Component
-    optimizer: Component
-    loss: Component
-    val_loss: Component | None
-    measure: Component | None
-    measure_channel: str | None
-    reporter: Component
-    data: DataConfig
-    auxiliary_splits: list[str]
-    final_splits: list[str]
-    device: str
-    chkpt_dir: str
-    tblog_dir: str
-    trace_graph: bool
-    max_epochs: int
-    stop_after_epochs: int
-    summarize_every: int
-    chkpt_every: int
-    session_name: str
-    restore_best: bool
 
 
 class RunStore[R: Run]:
@@ -267,7 +230,6 @@ class RunStore[R: Run]:
         the context of the experiment path, i.e.,
 
         <experiment-name> / runs / <run-key>
-
         """
         run_key = self.run_key(spec)
         run_dir = self.output / "runs" / run_key
@@ -547,7 +509,7 @@ class RunStore[R: Run]:
         throw errors if there are unreconcilable issues with the provided
         scores mapping.
 
-        Note that Scores are shaped like
+        Note that ``Scores`` are shaped like
 
         {
             "group": {
