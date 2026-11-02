@@ -70,6 +70,7 @@ class ClassRegistry[T](MutableMapping[str, type[T]]):
                 raise ImportError(
                     f"Cannot load {self.group} plugin {name!r} ({entry.value})"
                 ) from error
+
             self._validate(cls)
             self._loaded[name] = cls
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trainlib"
-version = "0.7.2"
+version = "0.7.4"
 description = "Minimal framework for ML modeling. Supports advanced dataset operations and streamlined training."
 requires-python = ">=3.12"
 authors = []
@@ -92,9 +92,6 @@ convention = "google"
 [tool.setuptools.package-data]
 "trainlib.utils" = ["custom.mplstyle"]
 
-[tool.uv.sources]
-torch = { index = "pytorch" }
-
 [[tool.uv.index]]
 name = "pytorch"
 url = "https://download.pytorch.org/whl/cu128"
@@ -102,6 +99,10 @@ explicit = true
 
 [[tool.uv.index]]
 name = "ord"
-url = "https://git.ord.sh/api/packages/eqv/pypi/simple/"
-publish-url = "https://git.ord.sh/api/packages/eqv/pypi"
+url = "https://git.ord.sh/api/packages/eqv-pkg/pypi/simple/"
+publish-url = "https://git.ord.sh/api/packages/eqv-pkg/pypi"
 explicit = true
+authenticate = "always"
+
+[tool.uv.sources]
+torch = { index = "pytorch" }
