@@ -381,17 +381,17 @@ wheels = [
 
 [[package]]
 name = "domainlib"
-version = "0.1.1"
-source = { registry = "https://pypi.org/simple" }
+version = "0.2.1"
+source = { registry = "https://git.ord.sh/api/packages/eqv-pkg/pypi/simple/" }
 dependencies = [
     { name = "colorama" },
     { name = "numpy" },
     { name = "torch" },
     { name = "tqdm" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/cf/80/791f853cca93f7ad03a7badec7b70806ecd0310df101124bdf0726d06ed4/domainlib-0.1.1.tar.gz", hash = "sha256:f7e4fab59482333c3b5a0a73ada945ec4277c56d72324206dded0ca37cfd7412", size = 25267, upload-time = "2026-10-29T17:12:40.373Z" }
+sdist = { url = "https://git.ord.sh/api/packages/eqv-pkg/pypi/files/domainlib/0.2.1/domainlib-0.2.1.tar.gz", hash = "sha256:0efd56a36ad3a452b8b7ba40fa68593cbd2428ff81ad26278a6111d259046d44" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b6/b5/4fcaf14cc4a5a007e79dab69054a43b7da71d7edcfb34803a41928bbf115/domainlib-0.1.1-py3-none-any.whl", hash = "sha256:04a2d971333b4bf02eee8d12621970111eb05cfe3439589c0b1598736f1802d4", size = 28813, upload-time = "2026-10-29T17:12:39.11Z" },
+    { url = "https://git.ord.sh/api/packages/eqv-pkg/pypi/files/domainlib/0.2.1/domainlib-0.2.1-py3-none-any.whl", hash = "sha256:50d5f862b7fc9210977f83c9edfe9a5c832776a07bb3eb3919b0acea225255ca" },
 ]
 
 [[package]]
@@ -1892,7 +1892,7 @@ wheels = [
 
 [[package]]
 name = "trainlib"
-version = "0.7.4"
+version = "0.7.5"
 source = { editable = "." }
 dependencies = [
     { name = "colorama" },
@@ -1925,7 +1925,7 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "colorama", specifier = ">=0.4.6" },
-    { name = "domainlib" },
+    { name = "domainlib", index = "https://git.ord.sh/api/packages/eqv-pkg/pypi/simple/" },
     { name = "furo", marker = "extra == 'doc'" },
     { name = "ipykernel", marker = "extra == 'dev'" },
     { name = "matplotlib", specifier = ">=3.10.8" },

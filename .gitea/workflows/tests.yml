@@ -21,6 +21,9 @@ jobs:
         run: uv python install 3.12
 
       - name: Sync dependencies
+        env:
+          UV_INDEX_ORD_USERNAME: ${{ secrets.PACKAGE_USERNAME }}
+          UV_INDEX_ORD_PASSWORD: ${{ secrets.PACKAGE_TOKEN }}
         run: uv sync --extra test --no-sources-package torch --python 3.12
 
       - name: Run pytest
