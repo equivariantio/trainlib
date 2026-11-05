@@ -1,3 +1,5 @@
+"""Registered losses."""
+
 from trainlib.loss import Loss
 from trainlib.registry import ClassRegistry
 from trainlib.utils.text import camel_to_snake

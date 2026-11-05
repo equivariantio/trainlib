@@ -2,16 +2,18 @@
 
 import json
 import hashlib
-from copy import deepcopy
+from abc import ABC, abstractmethod
 from math import isfinite
 from uuid import uuid4
-from typing import Any, TypedDict, NotRequired
+from typing import Any, cast, TypedDict, NotRequired
 from pathlib import Path
 from contextlib import contextmanager
 from collections.abc import Mapping, Iterable, Sequence, Generator
 
 from trainlib.record import RecordIndex
 from trainlib.channel import Channel
+from trainlib.utils.config import merge_config
+from trainlib.utils.console import ConsoleDisplay
 from trainlib.utils.artifacts import (
     read_json,
     write_json,
@@ -46,82 +48,94 @@ class DataConfig(TypedDict, total=False):
     dataloader: Component
 
 
-class Run(TypedDict, total=False):
-    """Serializable identity shared by model evaluation/update runs.
-
-    This class can be inherited to produce specialized run types with
-    setting-specific components or execution defaults.
-    """
+class RunConfig(TypedDict, total=False):
+    """Serializable identity of a single independently reportable trial."""
 
     name: str
-    group: str
+    run_group: str
+    variant: str
     seed: int
+    run_type: str
 
 
-class RunExpansion[R: Run](TypedDict, total=False):
-    """Explicit runs or named group templates expanded across seeds."""
+class Run[C: RunConfig](ABC):
+    """A seeded unit of work representing an evaluation process.
 
-    runs: dict[str, R]
-    groups: dict[str, R]
-    seeds: list[int]
+    Runs are considered "atomic" in that they should embody an individual
+    element of a RunGroup. It's at this level that individual seeds are made
+    concrete, so Runs shouldn't attempt to do anything beyond the scope of an
+    identifiable trial
 
+    Initialization prepares serializable configuration only. Component and
+    dataset creation belongs in execute (or a construction method it calls).
+    RunGroup applies the seed before execution; returned records and scores
+    are persisted by the group, independently of the execution strategy.
+    """
 
-def expand_runs[R: Run](config: RunExpansion[R]) -> dict[str, R]:
-    """Read explicit runs or expand group templates across a seed list."""
-    if ("runs" in config) == ("groups" in config):
-        raise ValueError("Provide exactly one of runs or groups")
+    def __init__(self, config: C) -> None:
+        self.config = self.prepare(config)
 
-    field = "groups" if "groups" in config else "runs"
-    templates = config["groups"] if field == "groups" else config["runs"]
-    if (
-        not isinstance(templates, dict)
-        or not templates
-        or any(
-            not isinstance(name, str) or not name or not isinstance(run, dict)
-            for name, run in templates.items()
-        )
-    ):
-        raise ValueError(
-            f"Experiment {field} must be a nonempty named mapping"
-        )
-
-    if field == "runs":
-        if "seeds" in config:
-            raise ValueError(
-                "seeds requires groups; explicit runs set seed individually"
+    def prepare(self, config: C) -> C:
+        """Validate spec structure with value checks."""
+        values = json.loads(
+            json.dumps(
+                {"name": "run", "seed": 0, **merge_config({}, config)},
+                allow_nan=False,
             )
-        return deepcopy(templates)
-
-    seeds = config.get("seeds")
-    if (
-        not isinstance(seeds, list)
-        or not seeds
-        or any(
-            type(seed) is not int or not 0 <= seed < 2**32 for seed in seeds
         )
-        or len(seeds) != len(set(seeds))
-    ):
-        raise ValueError(
-            "Provide nonempty, distinct integer seeds in [0, 2**32)"
-        )
+        for key in ("name", "run_group", "variant"):
+            if key in values and (
+                not isinstance(values[key], str) or not values[key]
+            ):
+                raise ValueError(f"Run {key} must be a non-empty string")
 
-    expanded = {}
-    for group, template in templates.items():
-        for seed in seeds:
-            run = deepcopy(template)
+        seed = values["seed"]
+        if type(seed) is not int or not 0 <= seed < 2**32:
+            raise ValueError("Seed must be an integer in [0, 2**32)")
 
-            fields = run["$replace"] if set(run) == {"$replace"} else run
-            if not isinstance(fields, dict):
-                raise ValueError(
-                    "A group template must resolve to a run mapping"
-                )
-            fields.update(group=group, seed=seed)
-            expanded[f"{group}-{seed}"] = run
+        identity = f"{type(self).__module__}:{type(self).__qualname__}"
+        if values.get("run_type", identity) != identity:
+            raise ValueError("Run type differs from the configured executor")
 
-    return expanded
+        values["run_type"] = identity
+        return cast(C, values)
+
+    def channels(self) -> Iterable[type[Channel[Any, Any]]]:
+        """Channels required to reload this run's records without execution."""
+        return ()
+
+    @abstractmethod
+    def execute(
+        self,
+        directory: Path,
+        *,
+        progress: bool,
+        console: bool,
+        output: ConsoleDisplay,
+    ) -> tuple[RecordIndex, Scores]:
+        """Construct and execute the trial, returning records and final scores.
+
+        This is the primary entry point for downstream specialization of run
+        execution. The base class here is fully independent of any concrete
+        execution machinery, leaving it entirely to paradigm-specific setups,
+        including settings that don't strictly need to use ``trainlib``
+        constructs for training or evaluation.
+
+        For example, a plugin package may want to hook into the ``Experiment``
+        ecosystem to manage automatically seeded run variations and perform
+        default analyses/tabulation, but bring its own pre-trained model and
+        evaluation strategy. While it may be pertinent to wrap such a model as
+        an ``Estimator``, it's not strictly required, and clearly such a case
+        would not require a ``Trainer.train()`` call to facilitate
+        optimization. So we don't presuppose any structure here given the
+        ``Run's`` general positioning, but an otherwise canonical, concrete
+        in-package definition is provided with the ``TrainRun``
+        subclass.
+        """
+        ...
 
 
-class RunStore[R: Run]:
+class RunStore[R: RunConfig]:
     """Centralized manager for run manifests, checkpoints, and saved results.
 
     Run stores are built around a central path, where all experiment and run
@@ -290,7 +304,6 @@ class RunStore[R: Run]:
 
         # verify all key artifacts are present and consistent in the attempt
         self.check(attempt_dir, spec)
-
         return attempt_dir
 
     def check(self, attempt_dir: Path, spec: R) -> None:
@@ -380,7 +393,7 @@ class RunStore[R: Run]:
 
     @contextmanager
     def attempt(self, spec: R) -> Generator[Path, None, None]:
-        """Record attempt status and commit after required outputs exist."""
+        """Record attempt status and commit after checking outputs exist."""
         # verify spec in manifest and is not yet complete
         self.verify([spec])
         if self.result(spec) is not None:
@@ -421,30 +434,38 @@ class RunStore[R: Run]:
     def select(
         self,
         *,
-        groups: Sequence[str] | None = None,
+        variants: Sequence[str] | None = None,
+        run_groups: Sequence[str] | None = None,
         seeds: Sequence[int] | None = None,
     ) -> list[R]:
-        """Select registered runs by group and seed.
+        """Select registered runs by variant, execution group, and seed.
 
         This just grabs all run specs found in the manifest and filters by the
         provided groups and/or seeds.
         """
         specs = list(self.manifest["runs"].values())
-        available = {spec.get("group", spec["name"]) for spec in specs}
-        selected = available if groups is None else set(groups)
+        available = {spec.get("variant", spec["name"]) for spec in specs}
+        selected = available if variants is None else set(variants)
 
         if not selected or selected - available:
-            raise ValueError("Select known, nonempty run groups")
+            raise ValueError("Select known, nonempty variants")
+
+        if run_groups is not None and (
+            not run_groups
+            or set(run_groups) - {spec.get("run_group") for spec in specs}
+        ):
+            raise ValueError("Select known, nonempty execution groups")
 
         result = [
             spec
             for spec in specs
-            if spec.get("group", spec["name"]) in selected
+            if spec.get("variant", spec["name"]) in selected
+            and (run_groups is None or spec.get("run_group") in run_groups)
             and (seeds is None or spec["seed"] in seeds)
         ]
 
         if not result:
-            raise ValueError("Select seeds don't overlap with any runs")
+            raise ValueError("No runs match the selected groups and seeds")
 
         return result
 
@@ -538,12 +559,12 @@ class RunStore[R: Run]:
         return result
 
     @staticmethod
-    def _spec_data(spec: Run) -> dict[str, Any]:
+    def _spec_data(spec: RunConfig) -> dict[str, Any]:
         """Normalize a run spec to its representation as a JSON artifact."""
         return json.loads(json.dumps(spec, allow_nan=False))
 
     @staticmethod
-    def run_key(spec: Run) -> str:
+    def run_key(spec: RunConfig) -> str:
         """Stable directory key for a run's name."""
         name = spec.get("name")
         if not isinstance(name, str) or not name:

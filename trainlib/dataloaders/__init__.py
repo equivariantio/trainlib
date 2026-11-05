@@ -1,3 +1,5 @@
+"""Registered dataloaders."""
+
 from trainlib.registry import ClassRegistry
 from trainlib.dataloader import DataLoader
 from trainlib.utils.text import camel_to_snake

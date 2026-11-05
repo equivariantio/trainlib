@@ -4,12 +4,11 @@ import torch
 import pytest
 
 from trainlib.channels import RegressionChannel
-from trainlib.runs.train import TrainRun
-from trainlib.constructions.train import prepare_train_run, construct_train_run
+from trainlib.runs.train import TrainRun, TrainRunConfig
 
 
 @pytest.fixture
-def recipe() -> TrainRun:
+def recipe() -> TrainRunConfig:
     return {
         "seed": 7,
         "estimator": {
@@ -47,10 +46,12 @@ def recipe() -> TrainRun:
     }
 
 
-def test_prepare_train_run_does_not_mutate_recipe(recipe: TrainRun) -> None:
+def test_prepare_train_run_does_not_mutate_recipe(
+    recipe: TrainRunConfig,
+) -> None:
     original = deepcopy(recipe)
 
-    prepared = prepare_train_run(recipe)
+    prepared = TrainRun(recipe).config
 
     assert prepared["measure"] == {"name": "regression_measure", "kwargs": {}}
     assert prepared["restore_best"] is True
@@ -59,22 +60,24 @@ def test_prepare_train_run_does_not_mutate_recipe(recipe: TrainRun) -> None:
     assert recipe == original
 
 
-def test_prepare_train_run_resolves_replacements(recipe: TrainRun) -> None:
+def test_prepare_train_run_resolves_replacements(
+    recipe: TrainRunConfig,
+) -> None:
     original = deepcopy(recipe)
     recipe["estimator"] = {"$replace": original["estimator"]}
     recipe["auxiliary_splits"] = {"$replace": []}
-    prepared = prepare_train_run(recipe)
+    prepared = TrainRun(recipe).config
     assert prepared["estimator"] == original["estimator"]
     assert prepared["auxiliary_splits"] == []
     assert "$replace" in recipe["estimator"]
 
 
 def test_construction_seeds_fresh_objects_and_keeps_eval_tail(
-    recipe: TrainRun,
+    recipe: TrainRunConfig,
 ) -> None:
-    prepared = prepare_train_run(recipe)
-    first, training = construct_train_run(prepared)
-    second, repeated_training = construct_train_run(prepared)
+    prepared = TrainRun(recipe).config
+    first, training = TrainRun(prepared).construct()
+    second, repeated_training = TrainRun(prepared).construct()
 
     assert first["estimator"] is not second["estimator"]
     for left, right in zip(
@@ -99,22 +102,22 @@ def test_construction_seeds_fresh_objects_and_keeps_eval_tail(
 
 
 def test_prepare_train_run_rejects_missing_measure_channel(
-    recipe: TrainRun,
+    recipe: TrainRunConfig,
 ) -> None:
     del recipe["measure_channel"]
 
     with pytest.raises(ValueError, match="measure and measure_channel"):
-        prepare_train_run(recipe)
+        TrainRun(recipe).config
 
 
 def test_construction_preserves_named_auxiliary_and_final_splits(
-    recipe: TrainRun,
+    recipe: TrainRunConfig,
 ) -> None:
     recipe["data"]["split"]["fracs"] = {"train": 0.4, "val": 0.3, "test": 0.3}
     recipe["auxiliary_splits"] = ["test"]
     recipe["final_splits"] = ["val", "test"]
 
-    _, training = construct_train_run(prepare_train_run(recipe))
+    _, training = TrainRun(recipe).construct()
 
     assert set(training["aux_loaders"]) == {"test"}
     assert set(training["final_loaders"]) == {"val", "test"}
@@ -124,7 +127,7 @@ def test_construction_preserves_named_auxiliary_and_final_splits(
 
 @pytest.mark.parametrize("named", [False, True])
 def test_as_is_datasets_never_split(
-    recipe: TrainRun,
+    recipe: TrainRunConfig,
     monkeypatch: pytest.MonkeyPatch,
     named: bool,
 ) -> None:
@@ -142,7 +145,7 @@ def test_as_is_datasets_never_split(
         heldout = deepcopy(source)
         heldout["kwargs"]["num_samples"] = 3
         data["datasets"] = {"test": heldout, "train": source}
-    _, training = construct_train_run(prepare_train_run(recipe))
+    _, training = TrainRun(recipe).construct()
     train_batches = list(training["train_loader"])
     final_batches = list(training["final_loaders"]["train"])
     assert sum(len(batch["inputs"]) for batch in train_batches) == 10
@@ -177,7 +180,7 @@ def test_invalid_data_modes_are_rejected(recipe, problem):
     else:
         data["split"]["kwargs"] = {"fracs": [1.0]}
     with pytest.raises(ValueError):
-        prepare_train_run(recipe)
+        TrainRun(recipe).config
 
 
 def test_named_dataset_order_is_canonical(recipe):
@@ -186,6 +189,6 @@ def test_named_dataset_order_is_canonical(recipe):
     recipe["data"]["datasets"] = {
         name: deepcopy(source) for name in ("test", "val", "train")
     }
-    prepared = prepare_train_run(recipe)
+    prepared = TrainRun(recipe).config
     assert list(prepared["data"]["datasets"]) == ["train", "val", "test"]
     assert prepared["final_splits"] == ["train", "val", "test"]

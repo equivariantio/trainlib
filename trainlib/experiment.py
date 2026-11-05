@@ -1,21 +1,20 @@
-"""Lightweight orchestration of independent model evaluation/update runs."""
+"""Lightweight orchestration of independent model evaluation/update runs.
 
-import json
-from abc import ABC, abstractmethod
-from typing import Any, cast, TypedDict
+Experiments coordinate registered Run types through RunGroups.
+"""
+
+from typing import Any, TypedDict
 from pathlib import Path
-from collections.abc import Mapping, Callable, Iterable, Sequence
+from collections.abc import Mapping, Iterable, Sequence
 
-from trainlib.run import Run, RunStore
+from trainlib.run import RunStore, RunConfig
 from trainlib.record import RecordIndex
 from trainlib.channel import Channel
 from trainlib.plotter import Plotter, RecordFigure
+from trainlib.run_group import RunGroup
 from trainlib.tabulator import Tabulator
 from trainlib.utils.plot import use_style, save_figure
-from trainlib.utils.config import merge_config
 from trainlib.utils.console import ConsoleDisplay
-from trainlib.utils.session import seed_all_backends
-from trainlib.utils.artifacts import read_json, write_json
 from trainlib.utils.statistics import (
     summarize,
     paired_differences,
@@ -27,6 +26,7 @@ class AnalysisKwargs(TypedDict, total=False):
     """Selections and output options for analyzing saved experiment scores."""
 
     run_groups: Sequence[str] | None
+    variants: Sequence[str] | None
     seeds: Sequence[int] | None
     groups: Sequence[str] | None
     metrics: Sequence[str] | None
@@ -39,19 +39,12 @@ class AnalysisKwargs(TypedDict, total=False):
     regenerate_runs: bool
 
 
-class Experiment[R: Run](ABC):
+class Experiment:
     """Execution manager for model evaluation/update experiments.
 
-    Experiments are generic in their supported run configuration through the
-    type bound ``R``. In effect, an ``Experiment`` fixes the objective and
-    shape of measurements to record (through the expected ``Run`` structure),
-    then iterates over the run variations (model/seed/etc settings), indexing
-    those measurements for each model/eval setup.
-
-    Final run configs are constructed from both a specified ``common`` base and
-    the variants in ``runs``, after which an optional ``build`` function is
-    invoked for each (to handle any ad hoc structural adjustments one may want
-    to supply at runtime).
+    Named RunGroups expand their variants across the experiment seed schedule.
+    Each Run owns its preparation and execution. Experiment supplies a common
+    store/display session and analyzes compatible recorded results across groups.
 
     Other involved constructs:
 
@@ -91,48 +84,44 @@ class Experiment[R: Run](ABC):
     def __init__(
         self,
         output: str | Path,
-        runs: Mapping[str, R],
+        groups: Mapping[str, RunGroup],
         *,
-        common: R | None = None,
-        build: Callable[[R], R] | None = None,
+        seeds: Sequence[int] = (0,),
         figures: Mapping[str, RecordFigure] | None = None,
         comparisons: Mapping[str, str] | None = None,
         metadata: Mapping[str, Any] | None = None,
         channels: Iterable[type[Channel[Any, Any]]] = (),
-        plotter: type[Plotter] = Plotter,
-        tabulator: type[Tabulator] = Tabulator,
+        plotter_cls: type[Plotter] = Plotter,
+        tabulator_cls: type[Tabulator] = Tabulator,
         plotter_kwargs: Mapping[str, Any] | None = None,
         tabulator_kwargs: Mapping[str, Any] | None = None,
     ) -> None:
-        if not runs:
-            raise ValueError("Provide named runs")
+        if not groups or any(
+            not isinstance(name, str)
+            or not name
+            or "/" in name
+            or not isinstance(group, RunGroup)
+            for name, group in groups.items()
+        ):
+            raise ValueError("Provide named RunGroups without '/' in names")
+        self.groups = dict(groups)
+        self.seeds = tuple(seeds)
+        self.group_runs = {
+            name: group.expand(name, self.seeds)
+            for name, group in self.groups.items()
+        }
+        self.runs = {
+            run.config["name"]: run.config
+            for runs in self.group_runs.values()
+            for run in runs
+        }
 
-        self.runs: dict[str, R] = {}
-        for name, partial in runs.items():
-            if not isinstance(name, str) or not name:
-                raise ValueError("Run names must be non-empty strings")
-
-            fields = cast(R, merge_config(common or {}, partial))
-            if not isinstance(fields, dict):
-                raise ValueError("Run must resolve to a mapping")
-
-            fields["name"] = name
-            completed = fields if build is None else build(fields)
-            completed = merge_config({}, completed)
-            if not isinstance(completed, dict):
-                raise ValueError("Built run must resolve to a mapping")
-
-            # run names are managed by the experiment
-            self.runs[name] = self.prepare(
-                cast(R, {**completed, "name": name})
-            )
-
-        for cls, base in ((plotter, Plotter), (tabulator, Tabulator)):
+        for cls, base in ((plotter_cls, Plotter), (tabulator_cls, Tabulator)):
             if not isinstance(cls, type) or not issubclass(cls, base):
                 raise TypeError(f"Provide a {base.__name__} subclass")
 
-        self.plotter = plotter
-        self.tabulator = tabulator
+        self.plotter_cls = plotter_cls
+        self.tabulator_cls = tabulator_cls
         self.plotter_kwargs = dict(plotter_kwargs or {})
         self.tabulator_kwargs = dict(tabulator_kwargs or {})
         for kwargs in (self.plotter_kwargs, self.tabulator_kwargs):
@@ -148,33 +137,13 @@ class Experiment[R: Run](ABC):
 
         self.figures = dict(figures or {})
         self.comparisons = dict(comparisons or {})
-        self.runstore = RunStore[R](output, metadata=metadata)
+        self.runstore = RunStore[RunConfig](output, metadata=metadata)
 
         definitions = RecordIndex(channels=channels)
-        for run in self.runs.values():
-            definitions.register(*self.run_channels(run))
+        for runs in self.group_runs.values():
+            for run in runs:
+                definitions.register(*run.channels())
         self.channels = definitions.channels
-
-    def prepare(self, spec: R) -> R:
-        """Validate spec structure with a few value checks."""
-        values = json.loads(
-            json.dumps({"seed": 0, **merge_config({}, spec)}, allow_nan=False)
-        )
-        for key in ("name", "group"):
-            if key in values and (
-                not isinstance(values[key], str) or not values[key]
-            ):
-                raise ValueError(f"Run {key} must be a non-empty string")
-
-        seed = values["seed"]
-        if type(seed) is not int or not 0 <= seed < 2**32:
-            raise ValueError("Seed must be an integer in [0, 2**32)")
-
-        return cast(R, values)
-
-    def run_channels(self, spec: R) -> Iterable[type[Channel[Any, Any]]]:
-        """Channels required to reload this run's records without execution."""
-        return ()
 
     def run(
         self,
@@ -221,86 +190,18 @@ class Experiment[R: Run](ABC):
             output.set_runs(specs)
             output.show_progress = progress
             output.show_metrics = console
-            for spec in specs:
-                run_key = self.runstore.run_key(spec)
-
-                # skip the run config if it's already been completed
-                if self.runstore.result(spec) is not None:
-                    completed.append(run_key)
-                    output.completed_scores(
-                        spec["name"], self.runstore.result(spec) or {}
-                    )
-                    directory = self.runstore.attempt_directory(spec)
-
-                    # run result available so attempt directory must exist
-                    assert directory is not None
-
-                    metadata_path = directory / "progress.json"
-                    if metadata_path.exists():
-                        metadata = read_json(metadata_path)
-                    else:
-                        records_json = read_json(directory / "records.json")
-                        records = records_json["records"]
-                        epochs = [
-                            r["epoch"]
-                            for r in records
-                            if r["session"] != "final"
-                        ]
-                        metadata = {"epochs": max(epochs, default=0)}
-
-                    output.restore_run(
-                        spec["name"],
-                        metadata["epochs"],
-                        metadata.get("seconds"),
-                    )
-                    continue
-
-                output.status(spec["name"], "running")
-                try:
-                    with self.runstore.attempt(spec) as directory:
-                        seed_all_backends(spec["seed"])
-                        self._execute(
-                            spec,
-                            directory,
-                            progress=progress,
-                            console=console,
-                            output=output,
-                        )
-
-                        # read records back in after run execution
-                        records_json = read_json(directory / "records.json")
-                        records = records_json["records"]
-                        epoch_list = [
-                            r["epoch"]
-                            for r in records
-                            if r["session"] != "final"
-                        ]
-                        epochs = max(epoch_list, default=0)
-
-                        write_json(
-                            directory / "progress.json",
-                            {
-                                "epochs": epochs,
-                                "seconds": output.run_seconds(spec["name"]),
-                            },
-                        )
-                except Exception as error:
-                    failures[run_key] = str(error)
-                    output.status(spec["name"], "failed")
-
-                    if console:
-                        err_str = f"{spec['name']}: {error}"
-                        output.message(err_str)
-
-                    if not continue_on_error:
-                        raise
-                else:
-                    completed.append(run_key)
-
-                    output.completed_scores(
-                        spec["name"], self.runstore.result(spec) or {}
-                    )
-                    output.status(spec["name"], "done")
+            for name, group in self.groups.items():
+                result = group.execute(
+                    self.group_runs[name],
+                    self.runstore,
+                    output=output,
+                    write_run=self.write_run,
+                    progress=progress,
+                    console=console,
+                    continue_on_error=continue_on_error,
+                )
+                completed.extend(result["completed"])
+                failures.update(result["failures"])
 
             result = {"completed": completed, "failures": failures}
 
@@ -315,41 +216,6 @@ class Experiment[R: Run](ABC):
             )
 
         return result
-
-    @abstractmethod
-    def _execute(
-        self,
-        spec: R,
-        directory: Path,
-        *,
-        progress: bool,
-        console: bool,
-        output: ConsoleDisplay,
-    ) -> None:
-        """Execute an attempt and save its records/scores in the run store.
-
-        This is the primary entry point for downstream specialization of run
-        execution. The Experiment base class here is fully independent of any
-        concrete execution machinery, leaving it entirely to paradigm-specific
-        setups, including settings that don't strictly need to use ``trainlib``
-        constructs for training or evaluation.
-
-        For example, a plugin package may want to hook into the ``Experiment``
-        ecosystem to manage automatically seeded run variations and perform
-        default analyses/tabulation, but bring its own pre-trained model and
-        evaluation strategy. While it may be pertinent to wrap such a model as
-        an ``Estimator``, it's not strictly required, and clearly such a case
-        would not require a ``Trainer.train()`` call to facilitate
-        optimization. So we don't presuppose any structure here given the
-        ``Experiment's`` general positioning, but an otherwise canonical,
-        concrete in-package definition is provided with the ``TrainExperiment``
-        subclass.
-
-        Note that the run seed is applied before this method is invoked in
-        ``run()``, and any thrown exceptions will be caught, written to disk as
-        a failure in the run's status file, and re-raised.
-        """
-        ...
 
     def records(self, name: str) -> RecordIndex:
         """Passthrough record accessor for the provided run name."""
@@ -369,16 +235,16 @@ class Experiment[R: Run](ABC):
         selection) is represented across several formats, including a final TeX
         summary table.
         """
-        self.tabulator(
+        tabulator = self.tabulator_cls(
             record_index=records, **self.tabulator_kwargs
-        ).write_run(output)
+        )
+        tabulator.write_run(output)
 
         if not plots:
             return
 
-        self.plotter(record_index=records, **self.plotter_kwargs).write_run(
-            output
-        )
+        plotter = self.plotter_cls(record_index=records, **self.plotter_kwargs)
+        plotter.write_run(output)
 
         # create and save any custom figures
         with use_style():
@@ -389,6 +255,7 @@ class Experiment[R: Run](ABC):
         self,
         *,
         run_groups: Sequence[str] | None = None,
+        variants: Sequence[str] | None = None,
         seeds: Sequence[int] | None = None,
         groups: Sequence[str] | None = None,
         metrics: Sequence[str] | None = None,
@@ -413,7 +280,9 @@ class Experiment[R: Run](ABC):
         """
         self.runstore.verify(self.runs.values())
 
-        specs = self.runstore.select(groups=run_groups, seeds=seeds)
+        specs = self.runstore.select(
+            run_groups=run_groups, variants=variants, seeds=seeds
+        )
         completed, results, missing = [], [], []
         for spec in specs:
             scores = self.runstore.result(spec)
@@ -422,7 +291,7 @@ class Experiment[R: Run](ABC):
             else:
                 completed.append(spec)
                 results.append(
-                    (spec.get("group", spec["name"]), spec["seed"], scores)
+                    (spec.get("variant", spec["name"]), spec["seed"], scores)
                 )
 
         if missing and not allow_partial:
@@ -445,7 +314,7 @@ class Experiment[R: Run](ABC):
         summary.update(metadata=self.runstore.metadata, missing_runs=missing)
         output = self.runstore.output / "analysis"
 
-        report = self.tabulator(
+        report = self.tabulator_cls(
             record_index=RecordIndex(channels=self.channels),
             **self.tabulator_kwargs,
         )
@@ -481,9 +350,10 @@ class Experiment[R: Run](ABC):
                 )
 
         if plots:
-            self.plotter(
+            plotter = self.plotter_cls(
                 record_index=RecordIndex(channels=self.channels),
                 **self.plotter_kwargs,
-            ).write_summary(summary, output)
+            )
+            plotter.write_summary(summary, output)
 
         return summary

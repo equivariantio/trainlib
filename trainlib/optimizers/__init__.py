@@ -1,3 +1,5 @@
+"""Registered optimizers."""
+
 from trainlib.registry import ClassRegistry
 from trainlib.optimizer import Optimizer
 from trainlib.utils.text import camel_to_snake

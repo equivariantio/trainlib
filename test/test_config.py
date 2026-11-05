@@ -2,7 +2,8 @@
 
 from copy import deepcopy
 
-from trainlib.run import expand_runs
+from trainlib.run import Run
+from trainlib.run_group import RunGroup
 from trainlib.utils.config import merge_config
 
 
@@ -36,17 +37,19 @@ def test_replacement_clears_and_resolves_without_inheritance() -> None:
 
 
 def test_seed_expansion_preserves_replacement_until_common_merge() -> None:
-    templates = {
-        "groups": {"small": {"model": {"$replace": {"name": "new"}}}},
-        "seeds": [1, 2],
-    }
-    expanded = expand_runs(templates)
+    class ExampleRun(Run):
+        def execute(self, directory, **kwargs):
+            raise NotImplementedError
+
+    variants = {"small": {"model": {"$replace": {"name": "new"}}}}
     common = {"model": {"name": "old", "kwargs": {"old_only": True}}}
-    assert merge_config(common, expanded["small-1"])["model"] == {
-        "name": "new"
-    }
-    expanded["small-1"]["model"]["$replace"]["name"] = "changed"
-    assert expanded["small-2"]["model"]["$replace"]["name"] == "new"
+    runs = RunGroup(ExampleRun, variants, common=common).expand(
+        "example", [1, 2]
+    )
+    assert runs[0].config["model"] == {"name": "new"}
+    runs[0].config["model"]["name"] = "changed"
+    assert runs[1].config["model"]["name"] == "new"
+    assert variants["small"]["model"]["$replace"]["name"] == "new"
 
 
 def test_none_directive_replaces_inherited_values() -> None:

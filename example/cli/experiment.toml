@@ -1,11 +1,14 @@
 output = "example/runs/mlp-experiment"
 seeds = [1, 2, 3]
 
+[groups.training]
+run = "train"
+
 [metadata]
 example = "mlp-json"
 version = 1
 
-[common]
+[groups.training.common]
 device = "cpu"
 measure_channel = "regression_channel"
 final_splits = ["train", "val", "test"]
@@ -13,58 +16,58 @@ trace_graph = true
 max_epochs = 100
 stop_after_epochs = 20
 
-[common.optimizer]
+[groups.training.common.optimizer]
 name = "simple_optimizer"
 kwargs.optimizer_comp = "adam"
 kwargs.optimizer_kwargs.lr = 0.001
 
-[common.loss]
+[groups.training.common.loss]
 name = "supervised_loss"
 kwargs.loss_comp = "mse_loss"
 kwargs.loss_kwargs.reduction = "mean"
 
-[common.measure]
+[groups.training.common.measure]
 name = "regression_measure"
 
-[common.reporter]
+[groups.training.common.reporter]
 name = "reporter"
 kwargs.console = true
 
-[common.data]
-[common.data.dataset]
+[groups.training.common.data]
+[groups.training.common.data.dataset]
 name = "random_xy_dataset"
 kwargs.num_samples = 2048
 kwargs.input_dim = 4
 kwargs.output_dim = 2
 
-[common.data.dataloader]
+[groups.training.common.data.dataloader]
 name = "supervised_data_loader"
 kwargs.batch_size = 64
 kwargs.shuffle = true
 
-[common.data.split]
+[groups.training.common.data.split]
 fracs.train = 0.5
 fracs.val = 0.25
 fracs.test = 0.25
 
-[common.estimator]
+[groups.training.common.estimator]
 name = "mlp"
 kwargs.input_dim = 4
 kwargs.output_dim = 2
 
 # group overrides
-[groups.mlp-small.estimator.kwargs]
+[groups.training.variants.mlp-small.estimator.kwargs]
 hidden_dims = [8]
 
-[groups.mlp-medium.estimator.kwargs]
+[groups.training.variants.mlp-medium.estimator.kwargs]
 hidden_dims = [32, 32]
 
-[groups.mlp-large.estimator.kwargs]
+[groups.training.variants.mlp-large.estimator.kwargs]
 hidden_dims = [64, 64, 32]
 
 [comparisons]
-mlp-medium = "mlp-small"
-mlp-large = "mlp-small"
+"training/mlp-medium" = "training/mlp-small"
+"training/mlp-large" = "training/mlp-small"
 
 [summary]
 groups = ["test"]

@@ -5,32 +5,33 @@ from pathlib import Path
 import pytest
 
 from trainlib.cli import train, experiment, create_parser
-from trainlib.run import expand_runs
 from trainlib.trainer import Trainer
-from trainlib.cli.experiment import ExperimentConfig
-from trainlib.experiments.train import TrainExperiment
+from trainlib.run_group import RunGroup
+from trainlib.experiment import Experiment
+from trainlib.runs.train import TrainRun
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "example" / "cli"
 
 
 def test_cli_dispatches_non_training_experiment(tmp_path, monkeypatch):
     from trainlib.run import Run
+    from trainlib.runs import run_map
     from trainlib.record import RecordIndex
-    from trainlib.experiment import Experiment
-    from trainlib.experiments import experiment_map
 
-    class Evaluation(Experiment[Run]):
-        def _execute(self, spec, directory, *, progress, console, output):
-            self.runstore.save(
-                directory, RecordIndex(), {"test": {"score": 1.0}}
-            )
+    class Evaluation(Run):
+        def execute(self, directory, *, progress, console, output):
+            return RecordIndex(), {"test": {"score": 1.0}}
 
-    monkeypatch.setitem(experiment_map, "test_evaluation", Evaluation)
+    monkeypatch.setitem(run_map, "test_evaluation", Evaluation)
     result = experiment.run(
         {
-            "experiment": "test_evaluation",
             "output": str(tmp_path / "eval"),
-            "groups": {"raw": {}},
+            "groups": {
+                "evaluation": {
+                    "run": "test_evaluation",
+                    "variants": {"raw": {}},
+                }
+            },
             "seeds": [7],
             "summary": {"plots": False, "resamples": 10},
         },
@@ -87,53 +88,38 @@ def test_group_seed_expansion_matches_explicit_runs_and_extends_stably(
 ) -> None:
     config = json.loads((EXAMPLES / "experiment.json").read_text())
     original = deepcopy(config)
-    runs = expand_runs(config)
-    assert len(runs) == 9
-    assert list(runs)[:3] == ["mlp-small-1", "mlp-small-2", "mlp-small-3"]
-    assert runs["mlp-medium-2"]["group"] == "mlp-medium"
-    assert runs["mlp-medium-2"]["seed"] == 2
-    assert config == original
-
-    initial = TrainExperiment(tmp_path, runs, common=config["common"])
-    assert expand_runs({"runs": runs}) == runs
-    config["seeds"].append(4)
-    extended = TrainExperiment(
-        tmp_path,
-        expand_runs(config),
-        common=config["common"],
+    group_config = config["groups"]["training"]
+    group = RunGroup(
+        TrainRun, group_config["variants"], common=group_config["common"]
     )
+    initial = Experiment(tmp_path, {"training": group}, seeds=config["seeds"])
+    assert len(initial.runs) == 9
+    assert (
+        initial.runs["training/mlp-medium-2"]["variant"]
+        == "training/mlp-medium"
+    )
+    assert config == original
+    extended = Experiment(tmp_path, {"training": group}, seeds=[1, 2, 3, 4])
     assert len(extended.runs) == 12
     for name, spec in initial.runs.items():
         assert extended.runs[name] == spec
 
-    runs["mlp-small-1"]["estimator"]["kwargs"]["hidden_dims"].append(99)
-    assert runs["mlp-small-2"]["estimator"]["kwargs"]["hidden_dims"] == [8]
-    assert original["groups"] == config["groups"]
 
-
-@pytest.mark.parametrize(
-    "config",
-    [
-        {"runs": {"one": {}}, "groups": {"one": {}}, "seeds": [1]},
-        {"groups": {"one": {}}},
-        {"groups": {"one": {}}, "seeds": [1, 1]},
-    ],
-)
-def test_experiment_rejects_ambiguous_or_incomplete_expansion(
-    config: ExperimentConfig,
-) -> None:
+@pytest.mark.parametrize("seeds", [[], [1, 1], [-1], [True]])
+def test_experiment_rejects_invalid_expansion(seeds):
     with pytest.raises(ValueError):
-        expand_runs(config)
+        RunGroup(TrainRun, {"one": {}}).expand("training", seeds)
 
 
 def test_compact_experiment_cli_writes_expanded_manifest_and_analysis(
     tmp_path: Path,
 ) -> None:
     config = json.loads((EXAMPLES / "experiment.json").read_text())
-    config["groups"] = {"small": config["groups"]["mlp-small"]}
+    group = config["groups"]["training"]
+    group["variants"] = {"small": group["variants"]["mlp-small"]}
     config["seeds"] = [1]
     config["comparisons"] = {}
-    common = config["common"]
+    common = group["common"]
     common["data"]["dataset"]["kwargs"]["num_samples"] = 12
     common["reporter"]["kwargs"].update(tensorboard=False)
     common.update(max_epochs=1, trace_graph=False)
@@ -153,8 +139,9 @@ def test_compact_experiment_cli_writes_expanded_manifest_and_analysis(
     assert result["summary"]["rows"]
     manifest = json.loads((output / "experiment.json").read_text())
     (spec,) = manifest["runs"].values()
-    assert spec["name"] == "small-1"
-    assert spec["group"] == "small"
+    assert spec["name"] == "training/small-1"
+    assert spec["variant"] == "training/small"
+    assert spec["run_group"] == "training"
     assert spec["seed"] == 1
     assert list(output.glob("runs/*/attempt-*/state.pt"))
     assert (output / "analysis" / "summary.json").is_file()

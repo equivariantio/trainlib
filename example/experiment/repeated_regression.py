@@ -11,12 +11,14 @@ from domainlib.dataset import TupleDataset
 
 from trainlib.channels import RegressionChannel
 from trainlib.datasets import dataset_map
+from trainlib.plotters import RegressionPlotter
 from trainlib.cli.train import run_from_json
 from trainlib.estimator import Estimator
 from trainlib.objective import SupervisedObjectiveData
+from trainlib.run_group import RunGroup
 from trainlib.estimators import estimator_map
+from trainlib.experiment import Experiment
 from trainlib.runs.train import TrainRun
-from trainlib.experiments import RegressionExperiment
 
 type D = SupervisedObjectiveData[Tensor, Tensor]
 
@@ -100,22 +102,19 @@ if __name__ == "__main__":
         "mlp-large": [64, 64, 32],
     }
 
-    runs: dict[str, TrainRun] = {
-        f"{name}-{seed}": {
-            "group": name,
-            "seed": seed,
+    variants = {
+        name: {
             "estimator": {
                 "name": "example_regressor",
                 "kwargs": {"widths": widths},
             },
         }
         for name, widths in configurations.items()
-        for seed in args.seeds
     }
 
-    experiment = RegressionExperiment(
-        args.output,
-        runs,
+    group = RunGroup(
+        TrainRun,
+        variants,
         common={
             "device": "cpu",
             "optimizer": {
@@ -164,8 +163,18 @@ if __name__ == "__main__":
             "stop_after_epochs": 8,
             "summarize_every": 5,
         },
+    )
+
+    experiment = Experiment(
+        args.output,
+        {"regression": group},
+        seeds=args.seeds,
+        plotter_cls=RegressionPlotter,
         figures={"response-recovery": response_recovery},
-        comparisons=dict.fromkeys(("mlp-medium", "mlp-large"), "mlp-small"),
+        comparisons=dict.fromkeys(
+            ("regression/mlp-medium", "regression/mlp-large"),
+            "regression/mlp-small",
+        ),
         metadata={"example_version": 8},
     )
 

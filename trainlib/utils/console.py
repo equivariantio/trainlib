@@ -181,7 +181,7 @@ class ConsoleDisplay:
 
     def set_runs(self, specs: Sequence[Mapping[str, Any]]) -> None:
         self.runs = {
-            s["name"]: (s.get("group", s["name"]), "queued", 0.0)
+            s["name"]: (s.get("variant", s["name"]), "queued", 0.0)
             for s in specs
         }
 

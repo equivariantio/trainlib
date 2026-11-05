@@ -1,3 +1,5 @@
+"""Specialized CLI group handlers."""
+
 import logging
 import argparse
 

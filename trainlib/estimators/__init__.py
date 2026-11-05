@@ -1,3 +1,5 @@
+"""Registered estimators."""
+
 from trainlib.registry import ClassRegistry
 from trainlib.estimator import Estimator
 from trainlib.utils.text import camel_to_snake

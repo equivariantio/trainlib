@@ -5,65 +5,86 @@ from pathlib import Path
 
 import pytest
 
-from trainlib.run import Run, RunStore
+from trainlib.run import Run, RunStore, RunConfig
 from trainlib.record import RecordIndex
+from trainlib.run_group import RunGroup
 from trainlib.experiment import Experiment
 
 
-class ValueRun(Run, total=False):
+class ValueConfig(RunConfig, total=False):
     value: float
 
 
-class ValueExperiment(Experiment[ValueRun]):
-    def _execute(self, spec, directory, *, progress, console, output) -> None:
-        self.runstore.save(
-            directory,
-            RecordIndex(),
-            {"test": {"value": spec["value"], "draw": random.random()}},
-        )
+class ValueRun(Run[ValueConfig]):
+    def execute(self, directory, *, progress, console, output):
+        return RecordIndex(), {
+            "test": {"value": self.config["value"], "draw": random.random()}
+        }
 
 
-def test_common_merge_is_resolved_before_build_and_persistence(
-    tmp_path,
-) -> None:
+class OffsetRun(ValueRun):
+    def execute(self, directory, **kwargs):
+        records, scores = super().execute(directory, **kwargs)
+        scores["test"]["value"] += 10
+        return records, scores
+
+
+def test_common_merge_is_resolved_before_build_and_persistence(tmp_path):
     def build(run):
         assert run["settings"] == {"width": 8, "enabled": True}
         return {**run, "settings": {"$replace": {"width": 16}}}
 
-    experiment = ValueExperiment(
-        tmp_path / "runs",
+    group = RunGroup(
+        ValueRun,
         {"first": {"value": 1.0, "settings": {"width": 8}}},
         common={"settings": {"width": 4, "enabled": True}},
         build=build,
     )
-    assert experiment.runs["first"]["settings"] == {"width": 16}
+    experiment = Experiment(tmp_path, {"values": group})
+    assert experiment.runs["values/first-0"]["settings"] == {"width": 16}
 
 
-def test_non_training_run_and_resume(tmp_path) -> None:
-    experiment = ValueExperiment(
+def test_mixed_execution_types_share_seeded_session_and_resume(tmp_path):
+    experiment = Experiment(
         tmp_path / "runs",
-        {"first": {"value": 2.0}, "second": {"value": 3.0}},
-        common={"seed": 7},
+        {
+            "plain": RunGroup(ValueRun, {"first": {"value": 2.0}}),
+            "offset": RunGroup(OffsetRun, {"first": {"value": 3.0}}),
+        },
+        seeds=[7],
     )
-
     result = experiment.run(analyze=False, progress=False, console=False)
     assert len(result["completed"]) == 2
-
-    first = experiment.runstore.result(experiment.runs["first"])
-    second = experiment.runstore.result(experiment.runs["second"])
+    first = experiment.runstore.result(experiment.runs["plain/first-7"])
+    second = experiment.runstore.result(experiment.runs["offset/first-7"])
     assert first["test"]["draw"] == second["test"]["draw"]
-
-    attempt = experiment.runstore.attempt_directory(experiment.runs["first"])
+    assert first["test"]["value"] == 2
+    assert second["test"]["value"] == 13
+    summary = experiment.analyze(plots=False, resamples=10)
+    assert {row["variant"] for row in summary["rows"]} == {
+        "plain/first",
+        "offset/first",
+    }
+    spec = experiment.runs["plain/first-7"]
+    attempt = experiment.runstore.attempt_directory(spec)
     experiment.run(resume=True, analyze=False, progress=False, console=False)
-    assert (
-        experiment.runstore.attempt_directory(experiment.runs["first"])
-        == attempt
+    assert experiment.runstore.attempt_directory(spec) == attempt
+
+
+def test_group_seed_override_and_invalid_seed(tmp_path):
+    experiment = Experiment(
+        tmp_path,
+        {"values": RunGroup(ValueRun, {"first": {"value": 1}}, seeds=[9])},
+        seeds=[1, 2],
     )
+    assert list(experiment.runs) == ["values/first-9"]
+    with pytest.raises(ValueError, match="seeds"):
+        RunGroup(ValueRun, {"first": {}}, seeds=[True]).expand("values", [0])
 
 
-def test_base_requires_execution(tmp_path) -> None:
+def test_base_requires_execution():
     with pytest.raises(TypeError):
-        Experiment(tmp_path, {"run": {}})
+        Run({})
 
 
 @pytest.mark.parametrize(

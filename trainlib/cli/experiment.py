@@ -1,25 +1,35 @@
-"""Configuration-driven execution of registered Experiment classes."""
+"""Configuration-driven coordination of registered Run types."""
 
 import argparse
-from typing import Any
+from typing import Any, TypedDict
 from pathlib import Path
 from argparse import _SubParsersAction
 
-from trainlib.run import Run, Component, expand_runs, RunExpansion
+from trainlib.run import Component, RunConfig
+from trainlib.runs import run_map
 from trainlib.plotters import plotter_map
+from trainlib.run_group import RunGroup
 from trainlib.cli.config import add_parameters, read_parameters
-from trainlib.experiment import AnalysisKwargs
+from trainlib.experiment import Experiment, AnalysisKwargs
 from trainlib.tabulators import tabulator_map
-from trainlib.experiments import experiment_map
 from trainlib.construction import get_cls_from_map
 
 
-class ExperimentConfig[R: Run](RunExpansion[R], total=False):
-    """Run configurations with shared execution and reporting settings."""
+class RunGroupConfig(TypedDict, total=False):
+    """One execution type with common configuration and named variants."""
 
-    experiment: str
+    run: str
+    common: RunConfig
+    variants: dict[str, RunConfig]
+    seeds: list[int]
+
+
+class ExperimentConfig(TypedDict, total=False):
+    """Named run groups sharing an output root and default seed schedule."""
+
     output: str
-    common: R
+    seeds: list[int]
+    groups: dict[str, RunGroupConfig]
     metadata: dict[str, Any]
     comparisons: dict[str, str]
     summary: AnalysisKwargs
@@ -28,7 +38,7 @@ class ExperimentConfig[R: Run](RunExpansion[R], total=False):
 
 
 def run(
-    config: ExperimentConfig[Run],
+    config: ExperimentConfig,
     *,
     output: str | Path | None = None,
     resume: bool = False,
@@ -48,9 +58,24 @@ def run(
     if unknown:
         raise ValueError(f"Unknown experiment fields: {sorted(unknown)}")
 
-    runs = expand_runs(config)
+    descriptions = config.get("groups")
+    if not isinstance(descriptions, dict) or not descriptions:
+        raise ValueError("Provide named run groups")
+    groups = {}
+    for name, description in descriptions.items():
+        if not isinstance(description, dict) or (
+            description.keys() - RunGroupConfig.__annotations__.keys()
+        ):
+            raise ValueError(f"Invalid run group configuration: {name}")
+        cls = get_cls_from_map(run_map, description.get("run", "train"), "run")
+        groups[name] = RunGroup(
+            cls,
+            description.get("variants", {"default": {}}),
+            common=description.get("common"),
+            seeds=description.get("seeds"),
+        )
 
-    for field in ("common", "metadata", "comparisons", "summary"):
+    for field in ("metadata", "comparisons", "summary"):
         if not isinstance(config.get(field, {}), dict):
             raise ValueError(f"Experiment {field} must be a JSON object")
 
@@ -79,18 +104,15 @@ def run(
         ):
             raise ValueError(f"{kind} requires name and optional kwargs")
 
-        reports[kind] = get_cls_from_map(registry, component["name"], kind)
+        reports[f"{kind}_cls"] = get_cls_from_map(
+            registry, component["name"], kind
+        )
         reports[f"{kind}_kwargs"] = component.get("kwargs", {})
 
-    name = config.get("experiment", "train")
-    if not isinstance(name, str) or not name:
-        raise ValueError("experiment must name a registered Experiment class")
-
-    cls = get_cls_from_map(experiment_map, name, "experiment")
-    experiment = cls(
+    experiment = Experiment(
         directory,
-        runs,
-        common=config.get("common"),
+        groups,
+        seeds=config.get("seeds", [0]),
         metadata=config.get("metadata"),
         comparisons=config.get("comparisons"),
         **reports,

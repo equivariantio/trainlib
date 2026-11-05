@@ -1,4 +1,4 @@
-"""Specialized plotting of recorded observations."""
+"""Registered plotters."""
 
 from trainlib.plotter import Plotter
 from trainlib.registry import ClassRegistry

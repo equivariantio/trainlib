@@ -1,3 +1,5 @@
+"""Registered channels."""
+
 from typing import Any
 
 from trainlib.channel import Channel

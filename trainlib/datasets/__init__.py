@@ -1,3 +1,5 @@
+"""Registered datasets."""
+
 from domainlib.dataset import BatchedDataset
 
 from trainlib.registry import ClassRegistry
