@@ -1,0 +1,6 @@
+# This toy source uses a registered dataset; domainlib environment configs can
+# instead supply an environment description for a plugin dataset to consume.
+[dataset]
+name = "random_xy_dataset"
+kwargs.input_dim = 4
+kwargs.output_dim = 2

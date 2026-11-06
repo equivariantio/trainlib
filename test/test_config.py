@@ -78,13 +78,60 @@ def test_toml_and_json_examples_match() -> None:
     from pathlib import Path
 
     from trainlib.cli.config import read_parameters
+    from trainlib.cli.experiment import resolve_config
 
     directory = Path(__file__).parents[1] / "example" / "cli"
-    for name in ("run", "experiment"):
+    for name in ("run", "experiment", "factored.experiment"):
         json_config = read_parameters(
             parameters_file=str(directory / f"{name}.json")
         )
         toml_config = read_parameters(
             parameters_file=str(directory / f"{name}.toml")
         )
-        assert merge_config({}, json_config) == merge_config({}, toml_config)
+        assert resolve_config(
+            json_config, base_dir=directory
+        ) == resolve_config(toml_config, base_dir=directory)
+
+
+def test_bound_inputs_overlay_common_and_allow_variant_overrides():
+    class ExampleRun(Run):
+        def execute(self, directory, **kwargs):
+            raise NotImplementedError
+
+    inputs = {
+        "domain": {"dataset": {"name": "example", "kwargs": {"width": 2}}},
+        "observations": {"count": 12},
+    }
+    original = deepcopy(inputs)
+    group = RunGroup(
+        ExampleRun,
+        {"normal": {}, "larger": {"data": {"kwargs": {"count": 24}}}},
+        common={"data": {"kwargs": {"count": 1, "cache": True}}},
+        bindings={
+            "data.kwargs.count": "observations.count",
+            "data": "domain.dataset",
+        },
+    )
+    first, second = group.expand("example", [1], inputs=inputs)
+    assert first.config["data"] == {
+        "name": "example",
+        "kwargs": {"width": 2, "count": 12, "cache": True},
+    }
+    assert second.config["data"]["kwargs"]["count"] == 24
+    first.config["data"]["kwargs"]["width"] = 8
+    assert second.config["data"]["kwargs"]["width"] == 2
+    assert inputs == original
+
+
+def test_bindings_reject_missing_sources_and_invalid_paths():
+    import pytest
+
+    from trainlib.utils.config import bind_config
+
+    with pytest.raises(ValueError, match="Missing experiment input"):
+        bind_config({"data": "domain.dataset"}, {"domain": {}})
+    for binding in ({"": "domain"}, {"data..x": "domain"}, {1: "domain"}):
+        with pytest.raises(ValueError, match="dotted mapping paths"):
+            bind_config(binding, {"domain": {}})
+    with pytest.raises(ValueError, match="Conflicting binding target"):
+        bind_config({"a": "x", "a.b": "x"}, {"x": 1})

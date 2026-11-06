@@ -1,0 +1,49 @@
+{
+    "output": "example/runs/factored-experiment",
+    "seeds": [
+        1,
+        2,
+        3
+    ],
+    "domain": {
+        "file": "domains/regression.json"
+    },
+    "observations": {
+        "num_samples": 2048,
+        "split": {
+            "fracs": {
+                "train": 0.5,
+                "val": 0.25,
+                "test": 0.25
+            }
+        }
+    },
+    "groups": {
+        "adam": {
+            "file": "groups/adam.json"
+        },
+        "sgd": {
+            "file": "groups/sgd.json"
+        }
+    },
+    "comparisons": {
+        "adam/mlp-medium": "adam/mlp-small",
+        "adam/mlp-large": "adam/mlp-small",
+        "sgd/mlp-medium": "adam/mlp-medium"
+    },
+    "summary": {
+        "groups": [
+            "test"
+        ],
+        "metrics": [
+            "regression.mse",
+            "regression.mae",
+            "regression.r2"
+        ],
+        "publication": {
+            "directions": {
+                "regression.r2": "max"
+            }
+        }
+    }
+}

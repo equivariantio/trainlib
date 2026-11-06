@@ -7,7 +7,7 @@ from collections.abc import Mapping, Callable, Sequence
 
 from trainlib.run import Run, RunStore, RunConfig
 from trainlib.record import RecordIndex
-from trainlib.utils.config import merge_config
+from trainlib.utils.config import bind_config, merge_config
 from trainlib.utils.console import ConsoleDisplay
 from trainlib.utils.session import seed_all_backends
 from trainlib.utils.artifacts import read_json, write_json
@@ -27,7 +27,7 @@ class RunGroup[C: RunConfig]:
     By default, the execution entry simply iterates over individuals runs and
     executes them serially. When appropriate, this method can implement key
     functionality relevant for joint run execution, e.g., managing shared
-    resources or parallelization. 
+    resources or parallelization.
     """
 
     def __init__(
@@ -37,6 +37,7 @@ class RunGroup[C: RunConfig]:
         *,
         common: C | None = None,
         seeds: Sequence[int] | None = None,
+        bindings: Mapping[str, str] | None = None,
         build: Callable[[C], C] | None = None,
     ) -> None:
         if not isinstance(run_cls, type) or not issubclass(run_cls, Run):
@@ -63,9 +64,20 @@ class RunGroup[C: RunConfig]:
         self.common = deepcopy(common or {})
         self.seeds = None if seeds is None else tuple(seeds)
         self.build = build
+        if bindings is not None and not isinstance(bindings, Mapping):
+            raise TypeError(
+                "Bindings must map run fields to experiment inputs"
+            )
+        self.bindings = dict(bindings or {})
 
-    def expand(self, name: str, seeds: Sequence[int]) -> list[Run[C]]:
-        """Create configured trials."""
+    def expand(
+        self,
+        name: str,
+        seeds: Sequence[int],
+        *,
+        inputs: Mapping[str, Any] | None = None,
+    ) -> list[Run[C]]:
+        """Create trials from common config, bound inputs, then variants."""
         if not isinstance(name, str) or not name or "/" in name:
             raise ValueError("Provide a group name without '/' in it")
 
@@ -80,10 +92,13 @@ class RunGroup[C: RunConfig]:
         ):
             raise ValueError("Provide distinct integer seeds in [0, 2**32)")
 
+        common = merge_config(
+            self.common, bind_config(self.bindings, inputs or {})
+        )
         runs = []
         for variant, partial in self.variants.items():
             for seed in seeds:
-                fields = merge_config(self.common, partial)
+                fields = merge_config(common, partial)
                 identity = {
                     "name": f"{name}/{variant}-{seed}",
                     "run_group": name,
@@ -115,7 +130,7 @@ class RunGroup[C: RunConfig]:
         continue_on_error: bool = False,
     ) -> dict[str, Any]:
         """Execute trials inside a supplied run store and display session.
-        
+
         ``Experiment`` will invoke this method for each supplied run group
         during their execution. The ``store`` and ``output`` arguments allow
         for such an outer scope to specify where results from individual runs

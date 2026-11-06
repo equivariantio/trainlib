@@ -12,7 +12,6 @@ from domainlib.dataset import TupleDataset
 from trainlib.channels import RegressionChannel
 from trainlib.datasets import dataset_map
 from trainlib.plotters import RegressionPlotter
-from trainlib.cli.train import run_from_json
 from trainlib.estimator import Estimator
 from trainlib.objective import SupervisedObjectiveData
 from trainlib.run_group import RunGroup
@@ -47,7 +46,7 @@ class RegressionDataset(TupleDataset):
         super().__init__(SequenceDomain(list(zip(x, y))))
 
 
-# Custom implementations must be registered before construction or replay.
+# Custom implementations must be registered before construction.
 estimator_map["example_regressor"] = Regressor
 dataset_map["example_regression"] = RegressionDataset
 
@@ -87,14 +86,7 @@ if __name__ == "__main__":
     parser.add_argument("--analyze", action="store_true")
     parser.add_argument("--quiet", action="store_true")
     parser.add_argument("--no-tensorboard", action="store_true")
-    parser.add_argument(
-        "--replay", help="Replay a saved run using this example's registry"
-    )
-
     args = parser.parse_args()
-    if args.replay:
-        run_from_json(parameters_file=args.replay, output=args.output)
-        raise SystemExit(0)
 
     configurations = {
         "mlp-small": [8],

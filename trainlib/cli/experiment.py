@@ -1,6 +1,7 @@
 """Configuration-driven coordination of registered Run types."""
 
 import argparse
+from copy import deepcopy
 from typing import Any, TypedDict
 from pathlib import Path
 from argparse import _SubParsersAction
@@ -9,7 +10,7 @@ from trainlib.run import Component, RunConfig
 from trainlib.runs import run_map
 from trainlib.plotters import plotter_map
 from trainlib.run_group import RunGroup
-from trainlib.cli.config import add_parameters, read_parameters
+from trainlib.cli.config import add_parameters, read_reference, read_parameters
 from trainlib.experiment import Experiment, AnalysisKwargs
 from trainlib.tabulators import tabulator_map
 from trainlib.construction import get_cls_from_map
@@ -22,6 +23,13 @@ class RunGroupConfig(TypedDict, total=False):
     common: RunConfig
     variants: dict[str, RunConfig]
     seeds: list[int]
+    bindings: dict[str, str]
+
+
+class FileReference(TypedDict):
+    """Path to a JSON/TOML document, relative to the containing file."""
+
+    file: str
 
 
 class ExperimentConfig(TypedDict, total=False):
@@ -29,7 +37,9 @@ class ExperimentConfig(TypedDict, total=False):
 
     output: str
     seeds: list[int]
-    groups: dict[str, RunGroupConfig]
+    groups: dict[str, RunGroupConfig | FileReference]
+    domain: dict[str, Any] | FileReference
+    observations: dict[str, Any]
     metadata: dict[str, Any]
     comparisons: dict[str, str]
     summary: AnalysisKwargs
@@ -37,10 +47,43 @@ class ExperimentConfig(TypedDict, total=False):
     tabulator: Component
 
 
+def resolve_config(
+    config: ExperimentConfig, *, base_dir: str | Path = "."
+) -> ExperimentConfig:
+    """Resolve group/domain file references as native config structure.
+
+    This function is an experiment-level handler for reading run group files,
+    calling the recursive ``read_reference`` resolver for any run group file
+    paths in ``config``.
+    """
+    config = deepcopy(config)
+    unknown = config.keys() - ExperimentConfig.__annotations__.keys()
+    if unknown:
+        raise ValueError(f"Unknown experiment fields: {sorted(unknown)}")
+
+    descriptions = config.get("groups")
+    if not isinstance(descriptions, dict) or not descriptions:
+        raise ValueError("Provide named run groups")
+
+    config["groups"] = {
+        name: read_reference(description, base_dir)
+        for name, description in descriptions.items()
+    }
+    if "domain" in config:
+        config["domain"] = read_reference(config["domain"], base_dir)
+
+    for name in ("domain", "observations"):
+        if not isinstance(config.get(name, {}), dict):
+            raise ValueError(f"Experiment {name} must be a mapping")
+
+    return config
+
+
 def run(
     config: ExperimentConfig,
     *,
     output: str | Path | None = None,
+    base_dir: str | Path = ".",
     resume: bool = False,
     analyze_only: bool = False,
     continue_on_error: bool = False,
@@ -54,13 +97,8 @@ def run(
     This function expands run groups over factors and merges in any common
     config options, ultimately passing those to a wrapper ``Experiment``.
     """
-    unknown = config.keys() - ExperimentConfig.__annotations__.keys()
-    if unknown:
-        raise ValueError(f"Unknown experiment fields: {sorted(unknown)}")
-
-    descriptions = config.get("groups")
-    if not isinstance(descriptions, dict) or not descriptions:
-        raise ValueError("Provide named run groups")
+    config = resolve_config(config, base_dir=base_dir)
+    descriptions = config["groups"]
     groups = {}
     for name, description in descriptions.items():
         if not isinstance(description, dict) or (
@@ -73,6 +111,7 @@ def run(
             description.get("variants", {"default": {}}),
             common=description.get("common"),
             seeds=description.get("seeds"),
+            bindings=description.get("bindings"),
         )
 
     for field in ("metadata", "comparisons", "summary"):
@@ -113,6 +152,8 @@ def run(
         directory,
         groups,
         seeds=config.get("seeds", [0]),
+        domain=config.get("domain"),
+        observations=config.get("observations"),
         metadata=config.get("metadata"),
         comparisons=config.get("comparisons"),
         **reports,
@@ -164,6 +205,11 @@ def run_from_json(
     return run(
         config,
         output=output,
+        base_dir=(
+            Path(parameters_file).resolve().parent
+            if parameters_file
+            else Path.cwd()
+        ),
         resume=resume,
         analyze_only=analyze_only,
         continue_on_error=continue_on_error,

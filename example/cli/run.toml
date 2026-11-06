@@ -1,8 +1,11 @@
-name = "mlp-sgd"
-seed = 42
+output = "example/runs/mlp-sgd"
+seeds = [42]
+
+[groups.training]
+run = "train"
+
+[groups.training.common]
 device = "cpu"
-chkpt_dir = "example/runs/mlp-sgd/checkpoints"
-tblog_dir = "example/runs/mlp-sgd/tensorboard"
 max_epochs = 300
 stop_after_epochs = 50
 summarize_every = 1
@@ -11,13 +14,13 @@ restore_best = true
 final_splits = ["train", "val", "test"]
 auxiliary_splits = ["test"]
 
-[estimator]
+[groups.training.common.estimator]
 name = "mlp"
 kwargs.input_dim = 2
 kwargs.output_dim = 2
 kwargs.hidden_dims = [32, 32]
 
-[optimizer]
+[groups.training.common.optimizer]
 name = "simple_optimizer"
 kwargs.optimizer_comp = "sgd"
 kwargs.max_grad_norm = 1.0
@@ -25,18 +28,18 @@ kwargs.optimizer_kwargs.lr = 0.01
 kwargs.optimizer_kwargs.momentum = 0.9
 kwargs.optimizer_kwargs.weight_decay = 0.0001
 
-[loss]
+[groups.training.common.loss]
 name = "supervised_loss"
 kwargs.loss_comp = "mse_loss"
 kwargs.loss_kwargs.reduction = "mean"
 
-[reporter]
+[groups.training.common.reporter]
 name = "reporter"
 kwargs.progress = true
 kwargs.console = true
 kwargs.tensorboard = true
 
-[data]
+[groups.training.common.data]
 dataset.name = "random_xy_dataset"
 dataset.kwargs.num_samples = 2048
 dataset.kwargs.input_dim = 2

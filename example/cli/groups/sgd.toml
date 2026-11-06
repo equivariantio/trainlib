@@ -1,0 +1,45 @@
+run = "train"
+
+[bindings]
+"data.dataset" = "domain.dataset"
+"data.dataset.kwargs.num_samples" = "observations.num_samples"
+"data.split" = "observations.split"
+"estimator.kwargs.input_dim" = "domain.dataset.kwargs.input_dim"
+"estimator.kwargs.output_dim" = "domain.dataset.kwargs.output_dim"
+
+[common]
+device = "cpu"
+measure_channel = "regression_channel"
+final_splits = ["train", "val", "test"]
+trace_graph = true
+max_epochs = 100
+stop_after_epochs = 20
+
+[common.optimizer]
+name = "simple_optimizer"
+kwargs.optimizer_comp = "sgd"
+kwargs.optimizer_kwargs.lr = 0.01
+kwargs.optimizer_kwargs.momentum = 0.9
+
+[common.loss]
+name = "supervised_loss"
+kwargs.loss_comp = "mse_loss"
+kwargs.loss_kwargs.reduction = "mean"
+
+[common.measure]
+name = "regression_measure"
+
+[common.reporter]
+name = "reporter"
+kwargs.console = true
+
+[common.data.dataloader]
+name = "supervised_data_loader"
+kwargs.batch_size = 64
+kwargs.shuffle = true
+
+[common.estimator]
+name = "mlp"
+
+[variants.mlp-medium.estimator.kwargs]
+hidden_dims = [32, 32]

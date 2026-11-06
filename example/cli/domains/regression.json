@@ -1,0 +1,9 @@
+{
+    "dataset": {
+        "name": "random_xy_dataset",
+        "kwargs": {
+            "input_dim": 4,
+            "output_dim": 2
+        }
+    }
+}

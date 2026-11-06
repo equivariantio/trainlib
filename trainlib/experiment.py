@@ -3,6 +3,7 @@
 Experiments coordinate registered Run types through RunGroups.
 """
 
+from copy import deepcopy
 from typing import Any, TypedDict
 from pathlib import Path
 from collections.abc import Mapping, Iterable, Sequence
@@ -45,6 +46,7 @@ class Experiment:
     Named RunGroups expand their variants across the experiment seed schedule.
     Each Run owns its preparation and execution. Experiment supplies a common
     store/display session and analyzes compatible recorded results across groups.
+    Domain and observation descriptions supply inputs for explicit group bindings.
 
     Other involved constructs:
 
@@ -87,6 +89,8 @@ class Experiment:
         groups: Mapping[str, RunGroup],
         *,
         seeds: Sequence[int] = (0,),
+        domain: Mapping[str, Any] | None = None,
+        observations: Mapping[str, Any] | None = None,
         figures: Mapping[str, RecordFigure] | None = None,
         comparisons: Mapping[str, str] | None = None,
         metadata: Mapping[str, Any] | None = None,
@@ -104,10 +108,25 @@ class Experiment:
             for name, group in groups.items()
         ):
             raise ValueError("Provide named RunGroups without '/' in names")
+        for label, value in (
+            ("domain", domain),
+            ("observations", observations),
+        ):
+            if value is not None and not isinstance(value, Mapping):
+                raise TypeError(f"Experiment {label} must be a mapping")
+        self.domain = deepcopy(dict(domain or {}))
+        self.observations = deepcopy(dict(observations or {}))
         self.groups = dict(groups)
         self.seeds = tuple(seeds)
         self.group_runs = {
-            name: group.expand(name, self.seeds)
+            name: group.expand(
+                name,
+                self.seeds,
+                inputs={
+                    "domain": self.domain,
+                    "observations": self.observations,
+                },
+            )
             for name, group in self.groups.items()
         }
         self.runs = {

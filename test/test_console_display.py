@@ -28,7 +28,7 @@ def test_run_preview_retains_global_counts():
         console=Console(file=stream, width=90),
     )
     display.set_runs(
-        [{"name": f"run-{i}", "group": "model"} for i in range(100)]
+        [{"name": f"run-{i}", "variant": "model"} for i in range(100)]
     )
     display.status("run-0", "done")
     display.status("run-1", "running")
@@ -57,7 +57,7 @@ def test_standalone_and_experiment_share_run_view():
     assert "." * 10 in standalone
     assert "Experiment" not in standalone
 
-    display.set_runs([{"name": "model-1", "group": "model"}])
+    display.set_runs([{"name": "model-1", "variant": "model"}])
     display.status("model-1", "running")
     display.training_progress("model-1", 5, 10)
     display.start_phase("Epoch 5 | eval | val", None)
@@ -78,12 +78,13 @@ def test_experiment_metrics_average_completed_runs():
         mode="plain", console=Console(file=StringIO(), width=100)
     )
     display.set_runs(
-        [{"name": "a", "group": "model"}, {"name": "b", "group": "model"}]
+        [{"name": "a", "variant": "model"}, {"name": "b", "variant": "model"}]
     )
     display.completed_scores("a", {"test": {"mse": 2.0}})
     display.status("a", "done")
     display.completed_scores("b", {"test": {"mse": 4.0}})
     display.status("b", "done")
+    assert display.metric_frames["test"].loc["model", "mse"] == 3.0
     with display.console.capture() as capture:
         display.console.print(display.experiment_metrics())
     assert "model" in capture.get()
@@ -111,7 +112,7 @@ def test_restore_completed_run_and_fixed_timer(monkeypatch, width):
     display = ConsoleDisplay(
         mode="plain", console=Console(file=StringIO(), width=width)
     )
-    display.set_runs([{"name": "past", "group": "model"}])
+    display.set_runs([{"name": "past", "variant": "model"}])
     display.restore_run("past", 37, 65.0)
     now[0] += 20.0
     assert display.epochs["past"] == (37, 37)

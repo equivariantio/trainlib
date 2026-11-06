@@ -1,0 +1,94 @@
+"""Factored experiment inputs remain portable and configuration-only."""
+
+import json
+from copy import deepcopy
+
+import pytest
+
+from trainlib.cli.config import read_reference, read_parameters
+from trainlib.cli.experiment import run_from_json, resolve_config
+
+
+def test_references_resolve_relative_to_containing_files(
+    tmp_path, monkeypatch
+):
+    configs = tmp_path / "configs"
+    nested = configs / "groups"
+    nested.mkdir(parents=True)
+    (nested / "alias.json").write_text('{"file": "train.toml"}')
+    (nested / "train.toml").write_text(
+        'run = "train"\n[common.options]\n"$replace" = {}\n'
+    )
+    (configs / "domain.json").write_text('{"environment": {"name": "sphere"}}')
+    path = configs / "experiment.toml"
+    path.write_text(
+        '[domain]\nfile = "domain.json"\n'
+        '[groups.a]\nfile = "groups/alias.json"\n'
+        '[groups.b]\nrun = "train"\n'
+        "[observations]\ncount = 12\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    config = read_parameters(parameters_file=str(path))
+    original = deepcopy(config)
+    resolved = resolve_config(config, base_dir=path.parent)
+    assert resolved["domain"]["environment"]["name"] == "sphere"
+    assert resolved["groups"]["a"]["common"]["options"] == {"$replace": {}}
+    assert resolved["groups"]["b"] == {"run": "train"}
+    assert resolved["observations"]["count"] == 12
+    assert config == original
+
+
+def test_invalid_and_cyclic_references_fail(tmp_path):
+    (tmp_path / "a.json").write_text('{"file": "b.toml"}')
+    (tmp_path / "b.toml").write_text('file = "a.json"\n')
+    with pytest.raises(ValueError, match="cycle"):
+        read_reference({"file": "a.json"}, tmp_path)
+    with pytest.raises(ValueError, match="Cannot read"):
+        read_reference({"file": "absent.json"}, tmp_path)
+    for reference in (
+        {"file": ""},
+        {"file": 1},
+        {"file": "a.json", "run": "train"},
+    ):
+        with pytest.raises(ValueError, match="only a nonempty 'file'"):
+            read_reference(reference, tmp_path)
+
+
+def test_cli_persists_bound_values_independently_of_source_files(
+    tmp_path,
+    monkeypatch,
+):
+    from trainlib.run import Run
+    from trainlib.runs import run_map
+    from trainlib.record import RecordIndex
+
+    class Evaluation(Run):
+        def execute(self, directory, **kwargs):
+            return RecordIndex(), {"test": {"score": self.config["value"]}}
+
+    monkeypatch.setitem(run_map, "test_evaluation", Evaluation)
+    configs = tmp_path / "configs"
+    configs.mkdir()
+    (configs / "domain.json").write_text('{"value": 3.0}')
+    (configs / "group.toml").write_text(
+        'run = "test_evaluation"\n[bindings]\nvalue = "domain.value"\n'
+    )
+    path = configs / "experiment.toml"
+    path.write_text(
+        'seeds = [7]\n[groups.eval]\nfile = "group.toml"\n'
+        '[domain]\nfile = "domain.json"\n'
+        "[summary]\nplots = false\nresamples = 10\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    output = tmp_path / "output"
+    result = run_from_json(
+        parameters_file=str(path), output=output, quiet=True
+    )
+    assert len(result["completed"]) == 1
+    (saved,) = output.glob("runs/*/attempt-*/config.json")
+    spec = json.loads(saved.read_text())
+    assert spec["value"] == 3.0
+    assert spec["seed"] == 7
+    assert "bindings" not in spec
+    (configs / "domain.json").unlink()
+    assert Evaluation(spec).config == spec

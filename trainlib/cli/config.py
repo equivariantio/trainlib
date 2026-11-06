@@ -1,4 +1,4 @@
-"""JSON/TOML input shared by the training and experiment commands."""
+"""JSON/TOML experiment input and factored configuration references."""
 
 import json
 import tomllib
@@ -48,3 +48,42 @@ def add_parameters(parser: ArgumentParser) -> None:
     source.add_argument(
         "--parameters-file", help="Path to JSON or TOML configuration"
     )
+
+
+def read_reference(value: dict, base_dir: str | Path) -> dict[str, Any]:
+    """Read an inline mapping or a file reference relative a base path.
+
+    This function will expand ``file`` attributes in the provided ``value``
+    mapping, expected to point to relative config files to be loaded. Chained
+    file references are permitted and will be loaded recursively (with cycle
+    detection, erroring if found). Other attributes in ``value`` are left
+    alone; this function purely aims to sift through the provided
+    config/mapping and load in the ``file`` references as native structures if
+    present.
+    """
+    seen = set()
+    while True:
+        if not isinstance(value, dict):
+            raise ValueError(
+                "Configuration must be a mapping or file reference"
+            )
+
+        if "file" not in value:
+            return value
+
+        if (
+            set(value) != {"file"}
+            or not isinstance(value["file"], str)
+            or not value["file"]
+        ):
+            raise ValueError(
+                "A file reference must contain only a nonempty 'file'"
+            )
+
+        path = (Path(base_dir) / value["file"]).resolve()
+        if path in seen:
+            raise ValueError(f"Configuration reference cycle: {path}")
+
+        seen.add(path)
+        value = read_parameters(parameters_file=str(path))
+        base_dir = path.parent

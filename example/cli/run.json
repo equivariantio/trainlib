@@ -1,89 +1,96 @@
 {
-    "name": "mlp-sgd",
-    "seed": 42,
-    "estimator": {
-        "name": "mlp",
-        "kwargs": {
-            "input_dim": 2,
-            "output_dim": 2,
-            "hidden_dims": [
-                32,
-                32
-            ]
-        }
-    },
-    "optimizer": {
-        "name": "simple_optimizer",
-        "kwargs": {
-            "optimizer_comp": "sgd",
-            "optimizer_kwargs": {
-                "lr": 0.01,
-                "momentum": 0.9,
-                "weight_decay": 0.0001
-            },
-            "max_grad_norm": 1.0
-        }
-    },
-    "loss": {
-        "name": "supervised_loss",
-        "kwargs": {
-            "loss_comp": "mse_loss",
-            "loss_kwargs": {
-                "reduction": "mean"
-            }
-        }
-    },
-    "reporter": {
-        "name": "reporter",
-        "kwargs": {
-            "progress": true,
-            "console": true,
-            "tensorboard": true
-        }
-    },
-    "device": "cpu",
-    "chkpt_dir": "example/runs/mlp-sgd/checkpoints",
-    "tblog_dir": "example/runs/mlp-sgd/tensorboard",
-    "max_epochs": 300,
-    "stop_after_epochs": 50,
-    "summarize_every": 1,
-    "chkpt_every": 5,
-    "restore_best": true,
-    "final_splits": [
-        "train",
-        "val",
-        "test"
+    "output": "example/runs/mlp-sgd",
+    "seeds": [
+        42
     ],
-    "auxiliary_splits": [
-        "test"
-    ],
-    "data": {
-        "dataset": {
-            "name": "random_xy_dataset",
-            "kwargs": {
-                "num_samples": 2048,
-                "input_dim": 2,
-                "output_dim": 2,
-                "preload": false
-            }
-        },
-        "dataloader": {
-            "name": "supervised_data_loader",
-            "kwargs": {
-                "batch_size": 64,
-                "shuffle": true,
-                "drop_last": false,
-                "num_workers": 0
-            }
-        },
-        "split": {
-            "fracs": {
-                "train": 0.5,
-                "val": 0.25,
-                "test": 0.25
-            },
-            "kwargs": {
-                "shuffle_strata": true
+    "groups": {
+        "training": {
+            "run": "train",
+            "common": {
+                "estimator": {
+                    "name": "mlp",
+                    "kwargs": {
+                        "input_dim": 2,
+                        "output_dim": 2,
+                        "hidden_dims": [
+                            32,
+                            32
+                        ]
+                    }
+                },
+                "optimizer": {
+                    "name": "simple_optimizer",
+                    "kwargs": {
+                        "optimizer_comp": "sgd",
+                        "optimizer_kwargs": {
+                            "lr": 0.01,
+                            "momentum": 0.9,
+                            "weight_decay": 0.0001
+                        },
+                        "max_grad_norm": 1.0
+                    }
+                },
+                "loss": {
+                    "name": "supervised_loss",
+                    "kwargs": {
+                        "loss_comp": "mse_loss",
+                        "loss_kwargs": {
+                            "reduction": "mean"
+                        }
+                    }
+                },
+                "reporter": {
+                    "name": "reporter",
+                    "kwargs": {
+                        "progress": true,
+                        "console": true,
+                        "tensorboard": true
+                    }
+                },
+                "device": "cpu",
+                "max_epochs": 300,
+                "stop_after_epochs": 50,
+                "summarize_every": 1,
+                "chkpt_every": 5,
+                "restore_best": true,
+                "final_splits": [
+                    "train",
+                    "val",
+                    "test"
+                ],
+                "auxiliary_splits": [
+                    "test"
+                ],
+                "data": {
+                    "dataset": {
+                        "name": "random_xy_dataset",
+                        "kwargs": {
+                            "num_samples": 2048,
+                            "input_dim": 2,
+                            "output_dim": 2,
+                            "preload": false
+                        }
+                    },
+                    "dataloader": {
+                        "name": "supervised_data_loader",
+                        "kwargs": {
+                            "batch_size": 64,
+                            "shuffle": true,
+                            "drop_last": false,
+                            "num_workers": 0
+                        }
+                    },
+                    "split": {
+                        "fracs": {
+                            "train": 0.5,
+                            "val": 0.25,
+                            "test": 0.25
+                        },
+                        "kwargs": {
+                            "shuffle_strata": true
+                        }
+                    }
+                }
             }
         }
     }
