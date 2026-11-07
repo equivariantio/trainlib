@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trainlib"
-version = "0.7.5"
+version = "0.7.6"
 description = "Minimal framework for ML modeling. Supports advanced dataset operations and streamlined training."
 requires-python = ">=3.12"
 authors = []
@@ -22,7 +22,7 @@ classifiers = [
     "Intended Audience :: End Users/Desktop",
 ]
 dependencies = [
-    "domainlib",
+    "domainlib>=0.2.3",
     "torch",
     "pandas",
     "colorama>=0.4.6",

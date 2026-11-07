@@ -26,7 +26,7 @@ from trainlib.construction import (
 )
 from trainlib.utils.config import merge_config
 from trainlib.utils.console import ConsoleDisplay
-from trainlib.utils.session import seed_all_backends
+from trainlib.utils.session import preserve_rng_state
 from trainlib.components.loss import loss_comp_map
 from trainlib.utils.artifacts import write_json
 from trainlib.constructions.data import prepare_data, construct_data
@@ -213,18 +213,18 @@ class TrainRun(Run[TrainRunConfig]):
         using that prepared spec, and readies them in the form expected by
         ``Trainer`` construction (the ``trainer_args``) and by the loop
         ``Trainer.train(...)`` (the ``train_args``).
+
+        Note on seeding: the ``RunGroup`` manages trial seeding, and any
+        standalone callers are expected to seed before this method is called
+        (and here the RNG state is restored in the randomness-consuming
+        environment construction step).
         """
         run = self.config if run is None else run
 
-        # apply seed prior to any initialization
-        seed_all_backends(run["seed"])
-
-        if environment is None:
-            environment = construct_environment(run.get("environment"))
-        train_loader, evaluation = self.construct_data(run, environment)
-
-        # Model initialization must not depend on cache hits or data acquisition.
-        seed_all_backends(run["seed"])
+        with preserve_rng_state():
+            if environment is None:
+                environment = construct_environment(run.get("environment"))
+            train_loader, evaluation = self.construct_data(run, environment)
 
         # build core train flow objects (model and optimizer/loss strategies)
         estimator = construct_component(

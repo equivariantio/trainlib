@@ -5,6 +5,7 @@ import pytest
 
 from trainlib.channels import RegressionChannel
 from trainlib.runs.train import TrainRun, TrainRunConfig
+from trainlib.utils.session import seed_all_backends
 
 
 @pytest.fixture
@@ -72,11 +73,13 @@ def test_prepare_train_run_resolves_replacements(
     assert "$replace" in recipe["estimator"]
 
 
-def test_construction_seeds_fresh_objects_and_keeps_eval_tail(
+def test_explicit_caller_seeding_reproduces_construction_and_eval_tail(
     recipe: TrainRunConfig,
 ) -> None:
     prepared = TrainRun(recipe).config
+    seed_all_backends(prepared["seed"])
     first, training = TrainRun(prepared).construct()
+    seed_all_backends(prepared["seed"])
     second, repeated_training = TrainRun(prepared).construct()
 
     assert first["estimator"] is not second["estimator"]

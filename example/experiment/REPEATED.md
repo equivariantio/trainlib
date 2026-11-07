@@ -26,7 +26,8 @@ prediction diagnostics without a builder or custom reporting subclass:
   the Measure itself stores no channel or reporting policy.
 - `RunGroup(TrainRun, variants, common=common)` takes named partial
   configurations; `Experiment` supplies the seed schedule. Common fields supply optimizer/loss/data settings.
-  Construction seeds the backends and creates data before model parameters,
+  RunGroup seeds the trial once; construction creates data in an RNG-preserving
+  scope before model parameters,
   so dataset seed forwarding is unnecessary. Trainer handles fresh final
   evaluation after model selection.
 - All reportable final scores are saved. Analysis selects the `test` group and

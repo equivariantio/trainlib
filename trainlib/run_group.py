@@ -11,7 +11,7 @@ from trainlib.run import Run, RunStore, RunConfig
 from trainlib.record import RecordIndex
 from trainlib.utils.config import merge_config
 from trainlib.utils.console import ConsoleDisplay
-from trainlib.utils.session import seed_all_backends
+from trainlib.utils.session import seed_all_backends, preserve_rng_state
 from trainlib.utils.artifacts import read_json, write_json
 
 
@@ -170,12 +170,16 @@ class RunGroup[C: RunConfig]:
             output.status(spec["name"], "running")
             try:
                 with store.attempt(spec) as directory:
+                    # seed globally once and restore RNG after env construction
                     seed_all_backends(spec["seed"])
+                    with preserve_rng_state():
+                        environment = construct_environment(
+                            spec.get("environment")
+                        )
+
                     records, scores = run.execute(
                         directory,
-                        environment=construct_environment(
-                            spec.get("environment")
-                        ),
+                        environment=environment,
                         observations=deepcopy(spec.get("observations", {})),
                         progress=progress,
                         console=console,
