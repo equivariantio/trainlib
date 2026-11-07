@@ -42,12 +42,13 @@ class RegressionPlotter(Plotter[Any, RegressionObservation]):
 
         output = Path(output)
         with use_style():
-            for name, plot in (
+            plots = (
                 ("actual-predicted", self.plot_actual_output),
                 ("residuals", self.plot_actual_output_residual),
                 (
                     "residual-distribution",
                     self.plot_actual_output_residual_dist,
                 ),
-            ):
+            )
+            for name, plot in plots:
                 save_figure(plot()[0], output / f"{name}.pdf")

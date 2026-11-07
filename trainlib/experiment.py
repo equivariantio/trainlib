@@ -100,36 +100,42 @@ class Experiment:
         plotter_kwargs: Mapping[str, Any] | None = None,
         tabulator_kwargs: Mapping[str, Any] | None = None,
     ) -> None:
-        if not groups or any(
-            not isinstance(name, str)
-            or not name
-            or "/" in name
-            or not isinstance(group, RunGroup)
-            for name, group in groups.items()
-        ):
-            raise ValueError("Provide named RunGroups without '/' in names")
-        for label, value in (
+        message = "Provide named RunGroups without '/' in names"
+        if not groups:
+            raise ValueError(message)
+
+        for name, group in groups.items():
+            if not isinstance(name, str) or not name or "/" in name:
+                raise ValueError(message)
+            if not isinstance(group, RunGroup):
+                raise ValueError(message)
+
+        input_configs = (
             ("domain", domain),
             ("observations", observations),
-        ):
+        )
+        for label, value in input_configs:
             if value is not None and not isinstance(value, Mapping):
                 raise TypeError(f"Experiment {label} must be a mapping")
+
         if domain and "environment" not in domain:
             raise ValueError(
                 "Domain configuration requires an environment component"
             )
+
         self.domain = deepcopy(dict(domain or {}))
         self.observations = deepcopy(dict(observations or {}))
         self.groups = dict(groups)
         self.seeds = tuple(seeds)
+        observation_config = (
+            self.observations if observations is not None else None
+        )
         self.group_runs = {
             name: group.expand(
                 name,
                 self.seeds,
                 environment=self.domain.get("environment"),
-                observations=self.observations
-                if observations is not None
-                else None,
+                observations=observation_config,
             )
             for name, group in self.groups.items()
         }
@@ -150,6 +156,7 @@ class Experiment:
         for kwargs in (self.plotter_kwargs, self.tabulator_kwargs):
             if "record_index" in kwargs:
                 raise ValueError("Experiment supplies record_index")
+
         if {
             "trainer",
             "dataloaders",
@@ -166,6 +173,7 @@ class Experiment:
         for runs in self.group_runs.values():
             for run in runs:
                 definitions.register(*run.channels())
+
         self.channels = definitions.channels
 
     def run(

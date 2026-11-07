@@ -541,10 +541,11 @@ class Trainer[I, D: ObjectiveData, O]:
                 "patience/reporting intervals"
             )
 
-        for name, loaders in (
+        named_loaders = (
             ("aux_loaders", aux_loaders),
             ("final_loaders", final_loaders),
-        ):
+        )
+        for name, loaders in named_loaders:
             if loaders is not None and (
                 not isinstance(loaders, Mapping)
                 or any(

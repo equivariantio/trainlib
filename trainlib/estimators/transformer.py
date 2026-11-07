@@ -55,18 +55,16 @@ class SequenceTransformer[D: SequenceObjectiveData](SupervisedEstimator[D]):
     ) -> None:
         super().__init__()
 
-        if any(
-            value < 1
-            for value in (
-                input_dim,
-                output_dim,
-                d_model,
-                nhead,
-                num_layers,
-                dim_feedforward,
-                max_length,
-            )
-        ):
+        dimensions = (
+            input_dim,
+            output_dim,
+            d_model,
+            nhead,
+            num_layers,
+            dim_feedforward,
+            max_length,
+        )
+        if any(value < 1 for value in dimensions):
             raise ValueError("Model dimensions/layer counts must be positive")
         if d_model % nhead:
             raise ValueError("d_model must be divisible by nhead")

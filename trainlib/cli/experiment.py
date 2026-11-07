@@ -127,24 +127,30 @@ def run(
     if unknown:
         raise ValueError(f"Unknown summary fields: {sorted(unknown)}")
 
-    reports = {}
-    for kind, registry in (
+    report_registries = (
         ("plotter", plotter_map),
         ("tabulator", tabulator_map),
-    ):
+    )
+    reports = {}
+    for kind, registry in report_registries:
         component = config.get(kind, {"name": kind})
-        if (
-            not isinstance(component, dict)
-            or component.keys() - {"name", "kwargs"}
-            or not isinstance(component.get("name"), str)
-            or not isinstance(component.get("kwargs", {}), dict)
+        if not isinstance(component, dict) or component.keys() - {
+            "name",
+            "kwargs",
+        }:
+            raise ValueError(f"{kind} requires name and optional kwargs")
+
+        component_name = component.get("name")
+        component_kwargs = component.get("kwargs", {})
+        if not isinstance(component_name, str) or not isinstance(
+            component_kwargs, dict
         ):
             raise ValueError(f"{kind} requires name and optional kwargs")
 
         reports[f"{kind}_cls"] = get_cls_from_map(
-            registry, component["name"], kind
+            registry, component_name, kind
         )
-        reports[f"{kind}_kwargs"] = component.get("kwargs", {})
+        reports[f"{kind}_kwargs"] = component_kwargs
 
     experiment = Experiment(
         directory,

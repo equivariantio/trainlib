@@ -52,14 +52,13 @@ class CrossAttentionBlock(nn.Module):
     def forward(
         self, query: Tensor, context: Tensor, valid: Tensor | None = None
     ) -> Tensor:
-        if (
-            query.ndim != 3
-            or context.ndim != 3
-            or query.shape[0] != context.shape[0]
-            or query.shape[-1] != self.width
-            or context.shape[-1] != self.width
-        ):
-            raise ValueError("Expected query/context [batch, tokens, width]")
+        message = "Expected query/context [batch, tokens, width]"
+        if query.ndim != 3 or context.ndim != 3:
+            raise ValueError(message)
+        if query.shape[0] != context.shape[0]:
+            raise ValueError(message)
+        if query.shape[-1] != self.width or context.shape[-1] != self.width:
+            raise ValueError(message)
 
         if context.shape[1] == 0:
             raise ValueError("Cross attention requires nonempty context")
@@ -73,6 +72,7 @@ class CrossAttentionBlock(nn.Module):
                 raise ValueError(
                     "Cross attention needs >=1 valid context token per row."
                 )
+
             context = torch.where(
                 valid[..., None], context, torch.zeros_like(context)
             )

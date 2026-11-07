@@ -87,22 +87,21 @@ def prepare_data(data: DataConfig | None) -> list[str]:
     if not isinstance(fractions, dict) or "train" not in fractions:
         raise ValueError("Split fractions must include train")
 
-    if (
-        any(
-            not isinstance(name, str)
-            or not name
-            or type(fraction) not in {int, float}
+    message = "Split fractions must sum to one, with train > 0"
+    for name, fraction in fractions.items():
+        if not isinstance(name, str) or not name:
+            raise ValueError(message)
+
+        if (
+            type(fraction) not in {int, float}
             or not isfinite(fraction)
             or fraction < 0
-            for name, fraction in fractions.items()
-        )
-        or fractions["train"] <= 0
-        or not (
-            isclose(sum(fractions.values()), 1.0)
-            and sum(fractions.values()) <= 1.0
-        )
-    ):
-        raise ValueError("Split fractions must sum to one, with train > 0")
+        ):
+            raise ValueError(message)
+
+    total = sum(fractions.values())
+    if fractions["train"] <= 0 or not isclose(total, 1.0) or total > 1.0:
+        raise ValueError(message)
 
     split.setdefault("kwargs", {})
     if {"fracs", "dataset"}.intersection(split["kwargs"]):

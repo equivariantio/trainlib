@@ -14,8 +14,11 @@ def score_observations(
 ) -> list[dict[str, Any]]:
     """Convert (run group, seed, scores) results into statistical observations.
 
-    Full score coverage must agree within each run group before filtering. The
-    statistics/table schema calls run groups variants and data groups scopes.
+    Note: full score coverage has to be consistent within each run group before
+    filtering is applied, otherwise an error is thrown. Within the
+    statistics/table schema, run groups are called "variants" and data groups
+    (e.g., a collection of metrics produced under an "eval" phase) are called
+    "scopes."
     """
     rows, coverage = [], {}
     for run_group, seed, scores in results:
@@ -28,17 +31,16 @@ def score_observations(
         if keys != coverage.setdefault(run_group, keys):
             raise ValueError(f"Inconsistent score coverage for {run_group}")
 
-        rows.extend(
-            {
-                "variant": run_group,
-                "seed": seed,
-                "scope": group,
-                "metric": metric,
-                "value": value,
-            }
-            for group, values in scores.items()
-            for metric, value in values.items()
-        )
+        for group, values in scores.items():
+            for metric, value in values.items():
+                observation = {
+                    "variant": run_group,
+                    "seed": seed,
+                    "scope": group,
+                    "metric": metric,
+                    "value": value,
+                }
+                rows.append(observation)
 
     for field, selection in (("scope", groups), ("metric", metrics)):
         if selection is not None and (
@@ -61,11 +63,11 @@ def summarize(
     resamples: int = 2000,
     random_seed: int = 0,
 ) -> dict[str, Any]:
-    """Equal-weight run means, sample SD and whole-run percentile CIs.
+    """Compute equal-weight run means, sample SD, and percentile CIs.
 
     Each observation has variant/scope/metric/seed/value. Exactly one finite
-    scalar per key and seed is required. Single-run SDs/CIs are unavailable.
-    No subtask aggregation or missing-run imputation is performed.
+    scalar per key and seed is required, and SDs/CIs aren't
+    computed for single-run groups.
     """
     if not 0 < confidence < 1 or resamples < 1:
         raise ValueError("Require 0 < confidence < 1 and positive resamples")
@@ -96,14 +98,12 @@ def summarize(
             std = float(values.std(ddof=1))
 
             # chunk draws to avoid allocating resamples x runs all at once
-            means = np.concatenate(
-                [
-                    rng.choice(
-                        values, size=(min(256, resamples - i), len(values))
-                    ).mean(1)
-                    for i in range(0, resamples, 256)
-                ]
-            )
+            chunks = []
+            for start in range(0, resamples, 256):
+                size = (min(256, resamples - start), len(values))
+                draws = rng.choice(values, size=size)
+                chunks.append(draws.mean(1))
+            means = np.concatenate(chunks)
             low, high = map(
                 float,
                 np.quantile(
@@ -111,20 +111,19 @@ def summarize(
                 ),
             )
 
-        rows.append(
-            {
-                "variant": variant,
-                "scope": scope,
-                "metric": metric,
-                "seeds": seeds,
-                "values": values.tolist(),
-                "n_seeds": len(seeds),
-                "mean": float(values.mean()),
-                "std": std,
-                "ci_low": low,
-                "ci_high": high,
-            }
-        )
+        summary_row = {
+            "variant": variant,
+            "scope": scope,
+            "metric": metric,
+            "seeds": seeds,
+            "values": values.tolist(),
+            "n_seeds": len(seeds),
+            "mean": float(values.mean()),
+            "std": std,
+            "ci_low": low,
+            "ci_high": high,
+        }
+        rows.append(summary_row)
 
     return {
         "rows": rows,
@@ -138,10 +137,10 @@ def paired_differences(
     summary: Mapping[str, Any],
     references: Mapping[str, str],
 ) -> dict[str, Any]:
-    """Summarize method-minus-reference changes, paired by explicit seed.
+    """Summarize changes between methods and a reference paired seed-wise.
 
-    References are caller-defined (ablations, baselines, etc.). Require
-    matching coverage instead of silently comparing different run sets.
+    References can be suitable caller-defined values (ablations, baselines,
+    etc.). Seed values are explicitly checked across the comparison pairs.
     """
     index = {
         (r["variant"], r["scope"], r["metric"]): r for r in summary["rows"]
@@ -169,16 +168,15 @@ def paired_differences(
                 "Paired comparisons require unique, matching seeds"
             )
 
-        observations.extend(
-            {
+        for seed, value in left.items():
+            difference = {
                 "variant": f"{method} minus {references[method]}",
                 "scope": scope,
                 "metric": metric,
-                "seed": s,
-                "value": v - right[s],
+                "seed": seed,
+                "value": value - right[seed],
             }
-            for s, v in left.items()
-        )
+            observations.append(difference)
 
     return summarize(
         observations,

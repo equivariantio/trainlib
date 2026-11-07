@@ -131,23 +131,20 @@ class TrainRun(Run[TrainRunConfig]):
         values.setdefault("final_splits", available)
         for field in ("auxiliary_splits", "final_splits"):
             names = values[field]
-            if (
-                not isinstance(names, list)
-                or any(
-                    not isinstance(name, str)
-                    or name not in available
-                    or (
-                        field == "auxiliary_splits"
-                        and name in {"train", "val"}
-                    )
-                    for name in names
-                )
-                or len(names) != len(set(names))
-            ):
-                raise ValueError(
-                    f"{field} must name distinct available datasets; "
-                    "auxiliary_splits excludes train and val"
-                )
+            message = (
+                f"{field} must name distinct available datasets; "
+                "auxiliary_splits excludes train and val"
+            )
+            if not isinstance(names, list):
+                raise ValueError(message)
+            for name in names:
+                if not isinstance(name, str) or name not in available:
+                    raise ValueError(message)
+                if field == "auxiliary_splits" and name in {"train", "val"}:
+                    raise ValueError(message)
+
+            if len(names) != len(set(names)):
+                raise ValueError(message)
 
         return values
 

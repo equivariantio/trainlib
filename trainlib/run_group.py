@@ -44,18 +44,15 @@ class RunGroup[C: RunConfig]:
         if not isinstance(run_cls, type) or not issubclass(run_cls, Run):
             raise TypeError("Provide a Run subclass")
 
-        if (
-            not isinstance(variants, Mapping)
-            or not variants
-            or any(
-                not isinstance(name, str)
-                or not name
-                or "/" in name
-                or not isinstance(partial, Mapping)
-                for name, partial in variants.items()
-            )
-        ):
-            raise ValueError("Provide named variants without '/' in names")
+        message = "Provide named variants without '/' in names"
+        if not isinstance(variants, Mapping) or not variants:
+            raise ValueError(message)
+
+        for name, partial in variants.items():
+            if not isinstance(name, str) or not name or "/" in name:
+                raise ValueError(message)
+            if not isinstance(partial, Mapping):
+                raise ValueError(message)
 
         self.run_cls = run_cls
         self.variants = deepcopy(dict(variants))
@@ -79,21 +76,20 @@ class RunGroup[C: RunConfig]:
             raise ValueError("Provide a group name without '/' in it")
 
         seeds = tuple(seeds if self.seeds is None else self.seeds)
-        if (
-            not seeds
-            or len(set(seeds)) != len(seeds)
-            or any(
-                type(seed) is not int or not 0 <= seed < 2**32
-                for seed in seeds
-            )
-        ):
-            raise ValueError("Provide distinct integer seeds in [0, 2**32)")
+        message = "Provide distinct integer seeds in [0, 2**32)"
+        if not seeds or len(set(seeds)) != len(seeds):
+            raise ValueError(message)
+
+        for seed in seeds:
+            if type(seed) is not int or not 0 <= seed < 2**32:
+                raise ValueError(message)
 
         common = merge_config({}, self.common)
         if environment is not None:
             common["environment"] = deepcopy(environment)
         if observations is not None:
             common["observations"] = deepcopy(dict(observations))
+
         runs = []
         for variant, partial in self.variants.items():
             for seed in seeds:
