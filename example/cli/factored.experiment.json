@@ -16,7 +16,8 @@
                 "val": 0.25,
                 "test": 0.25
             }
-        }
+        },
+        "dataset": "regression"
     },
     "groups": {
         "adam": {

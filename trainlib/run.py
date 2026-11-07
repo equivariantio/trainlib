@@ -10,6 +10,8 @@ from pathlib import Path
 from contextlib import contextmanager
 from collections.abc import Mapping, Iterable, Sequence, Generator
 
+from domainlib.environment import Environment
+
 from trainlib.record import RecordIndex
 from trainlib.channel import Channel
 from trainlib.utils.config import merge_config
@@ -42,8 +44,8 @@ class DataSplit(TypedDict):
 class DataConfig(TypedDict, total=False):
     """Supported data config, including splits or named datasets."""
 
-    dataset: Component
-    datasets: dict[str, Component]
+    dataset: Component | str
+    datasets: dict[str, Component | str]
     split: DataSplit
     dataloader: Component
 
@@ -56,6 +58,8 @@ class RunConfig(TypedDict, total=False):
     variant: str
     seed: int
     run_type: str
+    environment: Component | None
+    observations: dict[str, Any]
 
 
 class Run[C: RunConfig](ABC):
@@ -93,6 +97,23 @@ class Run[C: RunConfig](ABC):
         if type(seed) is not int or not 0 <= seed < 2**32:
             raise ValueError("Seed must be an integer in [0, 2**32)")
 
+        environment = values.get("environment")
+        if environment is not None:
+            from domainlib.environments import environment_map
+
+            if (
+                not isinstance(environment, dict)
+                or environment.keys() - {"name", "kwargs"}
+                or not isinstance(environment.get("name"), str)
+                or not isinstance(environment.get("kwargs", {}), dict)
+            ):
+                raise ValueError(
+                    "Environment requires name and optional kwargs"
+                )
+            environment_map[environment["name"]]
+        if not isinstance(values.get("observations", {}), dict):
+            raise ValueError("Observations must be a mapping")
+
         identity = f"{type(self).__module__}:{type(self).__qualname__}"
         if values.get("run_type", identity) != identity:
             raise ValueError("Run type differs from the configured executor")
@@ -109,6 +130,8 @@ class Run[C: RunConfig](ABC):
         self,
         directory: Path,
         *,
+        environment: Environment | None,
+        observations: Mapping[str, Any],
         progress: bool,
         console: bool,
         output: ConsoleDisplay,

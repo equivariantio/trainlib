@@ -54,25 +54,36 @@ def test_invalid_and_cyclic_references_fail(tmp_path):
             read_reference(reference, tmp_path)
 
 
-def test_cli_persists_bound_values_independently_of_source_files(
+def test_cli_persists_environment_inputs_independently_of_source_files(
     tmp_path,
     monkeypatch,
 ):
+    from domainlib.environment import Environment
+    from domainlib.environments import environment_map
+
     from trainlib.run import Run
     from trainlib.runs import run_map
     from trainlib.record import RecordIndex
 
+    class Setting(Environment):
+        def __init__(self, value):
+            self.value = value
+
+    monkeypatch.setitem(environment_map, "test_setting", Setting)
+
     class Evaluation(Run):
         def execute(self, directory, **kwargs):
-            return RecordIndex(), {"test": {"score": self.config["value"]}}
+            return RecordIndex(), {
+                "test": {"score": kwargs["environment"].value}
+            }
 
     monkeypatch.setitem(run_map, "test_evaluation", Evaluation)
     configs = tmp_path / "configs"
     configs.mkdir()
-    (configs / "domain.json").write_text('{"value": 3.0}')
-    (configs / "group.toml").write_text(
-        'run = "test_evaluation"\n[bindings]\nvalue = "domain.value"\n'
+    (configs / "domain.json").write_text(
+        '{"environment": {"name": "test_setting", "kwargs": {"value": 3.0}}}'
     )
+    (configs / "group.toml").write_text('run = "test_evaluation"\n')
     path = configs / "experiment.toml"
     path.write_text(
         'seeds = [7]\n[groups.eval]\nfile = "group.toml"\n'
@@ -87,8 +98,7 @@ def test_cli_persists_bound_values_independently_of_source_files(
     assert len(result["completed"]) == 1
     (saved,) = output.glob("runs/*/attempt-*/config.json")
     spec = json.loads(saved.read_text())
-    assert spec["value"] == 3.0
+    assert spec["environment"]["kwargs"]["value"] == 3.0
     assert spec["seed"] == 7
-    assert "bindings" not in spec
     (configs / "domain.json").unlink()
     assert Evaluation(spec).config == spec

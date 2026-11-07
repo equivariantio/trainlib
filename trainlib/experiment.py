@@ -46,7 +46,7 @@ class Experiment:
     Named RunGroups expand their variants across the experiment seed schedule.
     Each Run owns its preparation and execution. Experiment supplies a common
     store/display session and analyzes compatible recorded results across groups.
-    Domain and observation descriptions supply inputs for explicit group bindings.
+    Domain and observation descriptions are recorded and passed to each Run.
 
     Other involved constructs:
 
@@ -114,6 +114,10 @@ class Experiment:
         ):
             if value is not None and not isinstance(value, Mapping):
                 raise TypeError(f"Experiment {label} must be a mapping")
+        if domain and "environment" not in domain:
+            raise ValueError(
+                "Domain configuration requires an environment component"
+            )
         self.domain = deepcopy(dict(domain or {}))
         self.observations = deepcopy(dict(observations or {}))
         self.groups = dict(groups)
@@ -122,10 +126,10 @@ class Experiment:
             name: group.expand(
                 name,
                 self.seeds,
-                inputs={
-                    "domain": self.domain,
-                    "observations": self.observations,
-                },
+                environment=self.domain.get("environment"),
+                observations=self.observations
+                if observations is not None
+                else None,
             )
             for name, group in self.groups.items()
         }
@@ -374,5 +378,29 @@ class Experiment:
                 **self.plotter_kwargs,
             )
             plotter.write_summary(summary, output)
+            selected_runs = {spec["name"]: spec for spec in completed}
+            plotter.write_comparison(selected_runs, self.records, output)
+
+            completed_run_groups = [spec["run_group"] for spec in completed]
+            for group_name in dict.fromkeys(completed_run_groups):
+                members = {
+                    name: spec
+                    for name, spec in selected_runs.items()
+                    if spec["run_group"] == group_name
+                }
+                variants = {spec["variant"] for spec in members.values()}
+                group_summary = summarize(
+                    [
+                        row
+                        for row in observations
+                        if row["variant"] in variants
+                    ],
+                    confidence=confidence,
+                    resamples=resamples,
+                    random_seed=random_seed,
+                )
+                group_output = output / "run-groups" / group_name
+                plotter.write_summary(group_summary, group_output)
+                plotter.write_comparison(members, self.records, group_output)
 
         return summary

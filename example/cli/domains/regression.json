@@ -1,7 +1,8 @@
 {
-    "dataset": {
-        "name": "random_xy_dataset",
+    "environment": {
+        "name": "random_xy",
         "kwargs": {
+            "num_samples": 4096,
             "input_dim": 4,
             "output_dim": 2
         }

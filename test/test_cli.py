@@ -18,7 +18,16 @@ def test_cli_dispatches_non_training_experiment(tmp_path, monkeypatch):
     from trainlib.record import RecordIndex
 
     class Evaluation(Run):
-        def execute(self, directory, *, progress, console, output):
+        def execute(
+            self,
+            directory,
+            *,
+            environment,
+            observations,
+            progress,
+            console,
+            output,
+        ):
             return RecordIndex(), {"test": {"score": 1.0}}
 
     monkeypatch.setitem(run_map, "test_evaluation", Evaluation)

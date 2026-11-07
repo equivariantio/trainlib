@@ -19,9 +19,9 @@ preferred. `--parameters-json` accepts inline JSON instead of a file.
 
 The factored example keeps source dimensions in `domains/regression.*`, while
 sample count and split fractions belong to the experiment's `observations`.
-`groups/adam.*` and `groups/sgd.*` bind those settings to their dataset and
-estimator fields. [RUN_GROUPS.md](../../RUN_GROUPS.md) describes the reference,
-binding, and merge rules and their use with domainlib environment descriptions.
+`groups/adam.*` and `groups/sgd.*` consume the named environment dataset
+through TrainRun. Model dimensions are explicit in each group. [RUN_GROUPS.md](../../RUN_GROUPS.md) describes the reference,
+environment-input and merge rules and their use with domainlib environment descriptions.
 
 ## Single-run setup
 

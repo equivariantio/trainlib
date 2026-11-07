@@ -5,9 +5,11 @@ from typing import Any
 from pathlib import Path
 from collections.abc import Mapping, Callable, Sequence
 
+from domainlib.environments import construct_environment
+
 from trainlib.run import Run, RunStore, RunConfig
 from trainlib.record import RecordIndex
-from trainlib.utils.config import bind_config, merge_config
+from trainlib.utils.config import merge_config
 from trainlib.utils.console import ConsoleDisplay
 from trainlib.utils.session import seed_all_backends
 from trainlib.utils.artifacts import read_json, write_json
@@ -37,7 +39,6 @@ class RunGroup[C: RunConfig]:
         *,
         common: C | None = None,
         seeds: Sequence[int] | None = None,
-        bindings: Mapping[str, str] | None = None,
         build: Callable[[C], C] | None = None,
     ) -> None:
         if not isinstance(run_cls, type) or not issubclass(run_cls, Run):
@@ -64,20 +65,16 @@ class RunGroup[C: RunConfig]:
         self.common = deepcopy(common or {})
         self.seeds = None if seeds is None else tuple(seeds)
         self.build = build
-        if bindings is not None and not isinstance(bindings, Mapping):
-            raise TypeError(
-                "Bindings must map run fields to experiment inputs"
-            )
-        self.bindings = dict(bindings or {})
 
     def expand(
         self,
         name: str,
         seeds: Sequence[int],
         *,
-        inputs: Mapping[str, Any] | None = None,
+        environment: dict | None = None,
+        observations: Mapping[str, Any] | None = None,
     ) -> list[Run[C]]:
-        """Create trials from common config, bound inputs, then variants."""
+        """Create trials with serializable environment and observation inputs."""
         if not isinstance(name, str) or not name or "/" in name:
             raise ValueError("Provide a group name without '/' in it")
 
@@ -92,9 +89,11 @@ class RunGroup[C: RunConfig]:
         ):
             raise ValueError("Provide distinct integer seeds in [0, 2**32)")
 
-        common = merge_config(
-            self.common, bind_config(self.bindings, inputs or {})
-        )
+        common = merge_config({}, self.common)
+        if environment is not None:
+            common["environment"] = deepcopy(environment)
+        if observations is not None:
+            common["observations"] = deepcopy(dict(observations))
         runs = []
         for variant, partial in self.variants.items():
             for seed in seeds:
@@ -174,6 +173,10 @@ class RunGroup[C: RunConfig]:
                     seed_all_backends(spec["seed"])
                     records, scores = run.execute(
                         directory,
+                        environment=construct_environment(
+                            spec.get("environment")
+                        ),
+                        observations=deepcopy(spec.get("observations", {})),
                         progress=progress,
                         console=console,
                         output=output,

@@ -34,6 +34,9 @@ dependencies = [
     "setuptools<=81.0.0",  # here currently b/c tensorboard breaks @ v82.0.0
 ]
 
+[project.entry-points."domainlib.environments"]
+random_xy = "trainlib.environments.random:RandomXYEnvironment"
+
 [project.scripts]
 trainlib = "trainlib.__main__:main"
 

@@ -192,3 +192,34 @@ def test_named_dataset_order_is_canonical(recipe):
     prepared = TrainRun(recipe).config
     assert list(prepared["data"]["datasets"]) == ["train", "val", "test"]
     assert prepared["final_splits"] == ["train", "val", "test"]
+
+
+def test_environment_dataset_selection_preserves_original_view(
+    recipe, monkeypatch
+):
+    from domainlib.environment import Environment
+    from domainlib.environments import environment_map
+
+    from trainlib.datasets.memory import RandomXYDataset
+
+    class Setting(Environment):
+        def __init__(self):
+            self.datasets = {"observed": RandomXYDataset(20, 2, 1)}
+
+    monkeypatch.setitem(environment_map, "test_setting", Setting)
+    recipe["environment"] = {"name": "test_setting"}
+    recipe["observations"] = {"dataset": "observed", "num_samples": 10}
+    run = TrainRun(recipe)
+    env = Setting()
+    original = env.datasets["observed"]
+    # Selection is positional within an existing view, not base-domain indices.
+    original.indices = list(range(5, 20))
+    _, first = run.construct(environment=env)
+    _, second = run.construct(environment=env)
+    assert original.indices == list(range(5, 20))
+    assert len(original) == 15
+    assert (
+        first["train_loader"].dataset.indices
+        == second["train_loader"].dataset.indices
+    )
+    assert len(first["train_loader"].dataset) == 5

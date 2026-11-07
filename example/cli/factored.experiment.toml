@@ -12,6 +12,7 @@ metrics = ["regression.mse", "regression.mae", "regression.r2"]
 file = "domains/regression.toml"
 
 [observations]
+dataset = "regression"
 num_samples = 2048
 
 [observations.split.fracs]

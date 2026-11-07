@@ -16,7 +16,16 @@ class ValueConfig(RunConfig, total=False):
 
 
 class ValueRun(Run[ValueConfig]):
-    def execute(self, directory, *, progress, console, output):
+    def execute(
+        self,
+        directory,
+        *,
+        environment,
+        observations,
+        progress,
+        console,
+        output,
+    ):
         return RecordIndex(), {
             "test": {"value": self.config["value"], "draw": random.random()}
         }

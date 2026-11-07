@@ -1,10 +1,16 @@
 """Dataset, split, and loader construction from data configuration."""
 
+from copy import copy
 from math import isclose, isfinite
-from typing import Any
+from random import Random
+from collections.abc import Mapping
 
-from trainlib.run import DataConfig
+from domainlib.dataset import BatchedDataset
+from domainlib.environment import Environment
+
+from trainlib.run import Component, DataConfig
 from trainlib.datasets import dataset_map
+from trainlib.dataloader import DataLoader
 from trainlib.dataloaders import dataloader_map
 from trainlib.construction import _prepare_component, construct_component
 
@@ -59,11 +65,17 @@ def prepare_data(data: DataConfig | None) -> list[str]:
 
         data["datasets"] = {name: named[name] for name in order}
         for name, component in data["datasets"].items():
-            _prepare_component(component, dataset_map, f"dataset {name}")
+            if not isinstance(component, str):
+                _prepare_component(component, dataset_map, f"dataset {name}")
+            elif not component:
+                raise ValueError("Environment dataset names must be nonempty")
 
         return order
 
-    _prepare_component(data["dataset"], dataset_map, "dataset")
+    if not isinstance(data["dataset"], str):
+        _prepare_component(data["dataset"], dataset_map, "dataset")
+    elif not data["dataset"]:
+        raise ValueError("Environment dataset names must be nonempty")
     if "split" not in data:
         return ["train"]
 
@@ -109,21 +121,52 @@ def prepare_data(data: DataConfig | None) -> list[str]:
     return [name for name, fraction in split["fracs"].items() if fraction > 0]
 
 
-def construct_data(data: DataConfig) -> tuple[Any, dict[str, Any]]:
+def construct_data(
+    data: DataConfig,
+    *,
+    environment: Environment | None = None,
+    num_samples: int | None = None,
+    seed: int = 0,
+) -> tuple[DataLoader, dict[str, DataLoader]]:
     """Construct a training loader and named evaluation loaders.
 
     Accepts prepared data configuration. The caller owns seeding; evaluation
     loaders neither shuffle nor drop samples.
     """
+
+    def dataset_from(component: Component | str) -> BatchedDataset:
+        if isinstance(component, str):
+            if environment is None:
+                raise ValueError(
+                    "Named dataset selection requires an environment"
+                )
+            return environment.datasets[component]
+        return construct_component(component, dataset_map, "dataset")
+
     if "datasets" in data:
-        datasets = {
-            name: construct_component(
-                component, dataset_map, f"dataset {name}"
+        if num_samples is not None:
+            raise ValueError(
+                "num_samples requires one dataset before splitting"
             )
+        datasets = {
+            name: dataset_from(component)
             for name, component in data["datasets"].items()
         }
     else:
-        dataset = construct_component(data["dataset"], dataset_map, "dataset")
+        dataset = dataset_from(data["dataset"])
+        if num_samples is not None:
+            if type(num_samples) is not int or not 0 < num_samples <= len(
+                dataset
+            ):
+                raise ValueError(
+                    "num_samples must be positive and fit the dataset"
+                )
+
+            dataset = copy(dataset)
+            dataset.indices = Random(seed).sample(
+                range(len(dataset)), num_samples
+            )
+
         if "split" in data:
             split = data["split"]
             fractions = split["fracs"]
@@ -140,16 +183,23 @@ def construct_data(data: DataConfig) -> tuple[Any, dict[str, Any]]:
         else:
             datasets = {"train": dataset}
 
+    return construct_loaders(data["dataloader"], datasets)
+
+
+def construct_loaders(
+    loader: Component, datasets: Mapping[str, BatchedDataset]
+) -> tuple[DataLoader, dict[str, DataLoader]]:
+    """Wrap prepared datasets with training and complete evaluation loaders."""
     empty = [name for name, dataset in datasets.items() if not len(dataset)]
     if empty:
         raise ValueError(f"Configured datasets must contain samples: {empty}")
 
     # wrap datasets with dataloaders
-    loader = data["dataloader"]
     train_loader = construct_component(
         loader, dataloader_map, "dataloader", dataset=datasets["train"]
     )
-    # eval dataloaders explicit avoid shuffling or dropping any samples
+
+    # eval dataloaders explicitly avoid shuffling or dropping any samples
     eval_kwargs = {
         key: value
         for key, value in loader["kwargs"].items()

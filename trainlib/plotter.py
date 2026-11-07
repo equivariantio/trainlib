@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from typing import Any
 from pathlib import Path
 from collections.abc import Mapping, Callable
@@ -7,6 +9,7 @@ import torch
 import matplotlib.pyplot as plt
 from torch import Tensor
 
+from trainlib.run import RunConfig
 from trainlib.record import (
     RecordIndex,
     RecordProcessor,
@@ -121,6 +124,26 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
     ) -> None:
         """Plot aggregated run performance for the provided summary."""
         plot_run_summary(summary, Path(output) / "performance.pdf")
+
+    def write_comparison(
+        self,
+        runs: Mapping[str, RunConfig],
+        load_records: Callable[[str], RecordIndex],
+        output: str | Path,
+    ) -> None:
+        """Optionally write figures comparing saved observations across runs.
+
+        ``Experiment`` invokes this method once for all completed runs, then
+        individually for the runs in each ``RunGroup``. The ``runs`` map
+        provides named trial configs, and``load_records`` is a lazy retrieval
+        function for a given trial's ``RecordIndex`` (using its name).
+
+        In the ``Plotter`` base, this method is just an entry point for
+        optional downstream specialization of additional comparisons (e.g.,
+        paired predictions). Nothing is otherwise required here, and
+        invocations elsewhere therefore won't complain if this isn't defined.
+        """
+        pass
 
     def write_diagnostics(
         self, output: str | Path, *, session: str = "train"

@@ -33,8 +33,7 @@ schedule, metadata, comparisons, and summary settings.
 
 For separate group and domain files, use
 [`factored.experiment.toml`](../cli/factored.experiment.toml) or its JSON
-counterpart. It references Adam and SGD group configs, with domain dimensions
-and experiment-level observation counts/splits bound into each group. See
+counterpart. It references Adam and SGD group configs, with an environment dataset and experiment-level sample selection/splits. See
 [RUN_GROUPS.md](../../RUN_GROUPS.md) for the complete config contract. Both
 examples use the same `experiment` CLI; single trials use that entry point too.
 

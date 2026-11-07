@@ -23,7 +23,6 @@ class RunGroupConfig(TypedDict, total=False):
     common: RunConfig
     variants: dict[str, RunConfig]
     seeds: list[int]
-    bindings: dict[str, str]
 
 
 class FileReference(TypedDict):
@@ -111,7 +110,6 @@ def run(
             description.get("variants", {"default": {}}),
             common=description.get("common"),
             seeds=description.get("seeds"),
-            bindings=description.get("bindings"),
         )
 
     for field in ("metadata", "comparisons", "summary"):

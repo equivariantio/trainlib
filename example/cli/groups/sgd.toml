@@ -1,12 +1,5 @@
 run = "train"
 
-[bindings]
-"data.dataset" = "domain.dataset"
-"data.dataset.kwargs.num_samples" = "observations.num_samples"
-"data.split" = "observations.split"
-"estimator.kwargs.input_dim" = "domain.dataset.kwargs.input_dim"
-"estimator.kwargs.output_dim" = "domain.dataset.kwargs.output_dim"
-
 [common]
 device = "cpu"
 measure_channel = "regression_channel"
@@ -40,6 +33,8 @@ kwargs.shuffle = true
 
 [common.estimator]
 name = "mlp"
+kwargs.input_dim = 4
+kwargs.output_dim = 2
 
 [variants.mlp-medium.estimator.kwargs]
 hidden_dims = [32, 32]

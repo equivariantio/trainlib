@@ -3,6 +3,10 @@
 from copy import deepcopy
 from typing import Any
 from pathlib import Path
+from collections.abc import Mapping
+
+from domainlib.environment import Environment
+from domainlib.environments import construct_environment
 
 from trainlib.run import Run, Scores, Component, RunConfig, DataConfig
 from trainlib.losses import loss_map
@@ -12,6 +16,7 @@ from trainlib.trainer import Trainer
 from trainlib.channels import channel_map, LossChannel, DurationChannel
 from trainlib.measures import measure_map
 from trainlib.reporters import reporter_map
+from trainlib.dataloader import DataLoader
 from trainlib.estimators import estimator_map
 from trainlib.optimizers import optimizer_map
 from trainlib.construction import (
@@ -19,6 +24,7 @@ from trainlib.construction import (
     _prepare_component,
     construct_component,
 )
+from trainlib.utils.config import merge_config
 from trainlib.utils.console import ConsoleDisplay
 from trainlib.utils.session import seed_all_backends
 from trainlib.components.loss import loss_comp_map
@@ -55,6 +61,8 @@ class TrainRunConfig(RunConfig, total=False):
 class TrainRun(Run[TrainRunConfig]):
     """Preparation and component assembly for standard training runs."""
 
+    config_type = TrainRunConfig
+
     def prepare(self, run: TrainRunConfig) -> TrainRunConfig:
         """Fill and check a complete run config object.
 
@@ -66,7 +74,7 @@ class TrainRun(Run[TrainRunConfig]):
         if not isinstance(run, dict):
             raise ValueError("TrainRun must resolve to a mapping")
 
-        unknown = run.keys() - TrainRunConfig.__annotations__.keys()
+        unknown = run.keys() - self.config_type.__annotations__.keys()
         if unknown:
             raise ValueError(f"Unknown run fields: {sorted(unknown)}")
 
@@ -119,7 +127,7 @@ class TrainRun(Run[TrainRunConfig]):
 
             _prepare_component(description, registry, field)
 
-        available = prepare_data(values.get("data"))
+        available = self.prepare_data(values)
         values.setdefault("final_splits", available)
         for field in ("auxiliary_splits", "final_splits"):
             names = values[field]
@@ -143,25 +151,80 @@ class TrainRun(Run[TrainRunConfig]):
 
         return values
 
+    def prepare_data(self, run: TrainRunConfig) -> list[str]:
+        """Validate the data description and produce data splits."""
+        observations = run.get("observations", {})
+        unknown = observations.keys() - {
+            "dataset",
+            "datasets",
+            "split",
+            "num_samples",
+        }
+        if unknown:
+            raise ValueError(
+                f"Unknown TrainRun observation settings: {sorted(unknown)}"
+            )
+
+        run["data"] = merge_config(
+            run.get("data", {}),
+            {
+                key: value
+                for key, value in observations.items()
+                if key != "num_samples"
+            },
+        )
+        available = prepare_data(run["data"])
+        selected = (
+            run["data"]["datasets"].values()
+            if "datasets" in run["data"]
+            else [run["data"]["dataset"]]
+        )
+        if any(isinstance(item, str) for item in selected) and not run.get(
+            "environment"
+        ):
+            raise ValueError(
+                "Named datasets require an environment description"
+            )
+
+        if "num_samples" in observations:
+            count = observations["num_samples"]
+            if (
+                type(count) is not int
+                or count <= 0
+                or "datasets" in run["data"]
+            ):
+                raise ValueError(
+                    "num_samples requires a positive count and one dataset"
+                )
+
+        return available
+
     def construct(
         self,
         run: TrainRunConfig | None = None,
+        *,
+        environment: Environment | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        """Construct Trainer/train arguments, including named evaluation loaders.
+        """Construct Trainer/train args, including named evaluation loaders.
 
-        The expected input is a complete run output from a call to
-        ``prepare``, which produces a self-consistent, ready-to-go
-        TrainRun config (which is serializable). This function *builds* the actual
-        component objects using that prepared spec, and readies them in the
-        form expected by ``Trainer`` construction (the ``trainer_args``) and by the
-        loop ``Trainer.train(...)`` (the ``train_args``).
+        The expected input is a complete run output from a call to ``prepare``,
+        which produces a self-consistent, ready-to-go TrainRun config (which is
+        serializable). This method constructs the actual component objects
+        using that prepared spec, and readies them in the form expected by
+        ``Trainer`` construction (the ``trainer_args``) and by the loop
+        ``Trainer.train(...)`` (the ``train_args``).
         """
         run = self.config if run is None else run
 
         # apply seed prior to any initialization
         seed_all_backends(run["seed"])
 
-        train_loader, evaluation = construct_data(run["data"])
+        if environment is None:
+            environment = construct_environment(run.get("environment"))
+        train_loader, evaluation = self.construct_data(run, environment)
+
+        # Model initialization must not depend on cache hits or data acquisition.
+        seed_all_backends(run["seed"])
 
         # build core train flow objects (model and optimizer/loss strategies)
         estimator = construct_component(
@@ -245,10 +308,23 @@ class TrainRun(Run[TrainRunConfig]):
             channels.append(channel_map[self.config["measure_channel"]])
         return channels
 
+    def construct_data(
+        self, run: TrainRunConfig, environment: Environment | None
+    ) -> tuple[DataLoader, dict[str, DataLoader]]:
+        """Construct data loaders."""
+        return construct_data(
+            run["data"],
+            environment=environment,
+            num_samples=run.get("observations", {}).get("num_samples"),
+            seed=run["seed"],
+        )
+
     def execute(
         self,
         directory: Path,
         *,
+        environment: Environment | None,
+        observations: Mapping[str, Any],
         progress: bool,
         console: bool,
         output: ConsoleDisplay,
@@ -256,6 +332,7 @@ class TrainRun(Run[TrainRunConfig]):
         """Build components and execute the provided run spec."""
         spec = self.config
         execution = deepcopy(spec)
+        execution["observations"] = deepcopy(dict(observations))
         execution["chkpt_dir"] = str(directory / "checkpoints")
         execution["tblog_dir"] = str(directory / "tensorboard")
 
@@ -271,7 +348,9 @@ class TrainRun(Run[TrainRunConfig]):
         # record the runtime configuration (can be re-run later independently)
         write_json(directory / "runtime.json", execution)
 
-        trainer_args, train_args = self.construct(execution)
+        trainer_args, train_args = self.construct(
+            execution, environment=environment
+        )
         trainer_args["reporter"].output = output
         trainer = Trainer(**trainer_args)
 
