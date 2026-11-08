@@ -1,0 +1,70 @@
+name: package
+
+on:
+  push:
+
+jobs:
+  uv-lock:
+    name: lockfile
+    runs-on: python-light
+    timeout-minutes: 2
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+
+      - name: Validate lockfile
+        run: uv lock --check
+
+  ruff-lint-fixes:
+    name: lint
+    runs-on: python-light
+    timeout-minutes: 2
+    continue-on-error: true
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+
+      - name: Check lint
+        run: uvx ruff check --diff .
+
+  # Note: enable when full linting compliance is wanted
+  #
+  # ruff-lint-stats:
+  #   name: lint-stats
+  #   runs-on: python-light
+  #   timeout-minutes: 2
+  #   continue-on-error: true
+  #
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #
+  #     - uses: astral-sh/setup-uv@v6
+  #       with:
+  #         enable-cache: false
+  #
+  #     - name: Check lint
+  #       run: uvx ruff check --statistics .
+
+  ruff-format:
+    name: format
+    runs-on: python-light
+    timeout-minutes: 2
+    continue-on-error: true
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+
+      - name: Check formatting
+        run: uvx ruff format --check .
