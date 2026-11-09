@@ -57,6 +57,7 @@ class RunConfig(TypedDict, total=False):
     run_group: str
     variant: str
     seed: int
+    factors: dict[str, Any]
     run_type: str
     environment: Component | None
     observations: dict[str, Any]
@@ -81,12 +82,10 @@ class Run[C: RunConfig](ABC):
 
     def prepare(self, config: C) -> C:
         """Validate spec structure with value checks."""
-        values = json.loads(
-            json.dumps(
-                {"name": "run", "seed": 0, **merge_config({}, config)},
-                allow_nan=False,
-            )
-        )
+        merged = merge_config({}, config)
+        fields = {"name": "run", "seed": 0, **merged}
+        serialized = json.dumps(fields, allow_nan=False)
+        values = json.loads(serialized)
         for key in ("name", "run_group", "variant"):
             if key in values and (
                 not isinstance(values[key], str) or not values[key]

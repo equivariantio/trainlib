@@ -1,5 +1,5 @@
 output = "example/runs/mlp-experiment"
-seeds = [1, 2, 3]
+expand.seed = [1, 2, 3]
 
 [metadata]
 example = "mlp-json"

@@ -9,7 +9,13 @@ from domainlib.environments import construct_environment
 
 from trainlib.run import Run, RunStore, RunConfig
 from trainlib.record import RecordIndex
-from trainlib.utils.config import merge_config
+from trainlib.utils.config import (
+    merge_config,
+    expansion_axes,
+    expansion_name,
+    apply_expansion,
+    expansion_choices,
+)
 from trainlib.utils.console import ConsoleDisplay
 from trainlib.utils.session import seed_all_backends, preserve_rng_state
 from trainlib.utils.artifacts import read_json, write_json
@@ -35,15 +41,20 @@ class RunGroup[C: RunConfig]:
     def __init__(
         self,
         run_cls: type[Run[C]],
-        variants: Mapping[str, C],
+        variants: Mapping[str, C] | None = None,
         *,
         common: C | None = None,
-        seeds: Sequence[int] | None = None,
+        expand: Mapping[str, Sequence[Any]] | None = None,
         build: Callable[[C], C] | None = None,
     ) -> None:
         if not isinstance(run_cls, type) or not issubclass(run_cls, Run):
             raise TypeError("Provide a Run subclass")
 
+        if variants is not None and expand is not None:
+            raise ValueError(
+                "A run group accepts variants or expand, not both"
+            )
+        variants = {"default": {}} if variants is None else variants
         message = "Provide named variants without '/' in names"
         if not isinstance(variants, Mapping) or not variants:
             raise ValueError(message)
@@ -60,29 +71,26 @@ class RunGroup[C: RunConfig]:
             raise TypeError("Common configuration must be a mapping")
 
         self.common = deepcopy(common or {})
-        self.seeds = None if seeds is None else tuple(seeds)
+        self.expansion = expansion_axes(expand)
         self.build = build
 
     def expand(
         self,
         name: str,
-        seeds: Sequence[int],
+        expand: Mapping[str, Sequence[Any]] | None = None,
         *,
         environment: dict | None = None,
         observations: Mapping[str, Any] | None = None,
     ) -> list[Run[C]]:
-        """Create trials with serializable environment and observation inputs."""
+        """Create runs with serializable environment and observation inputs."""
         if not isinstance(name, str) or not name or "/" in name:
             raise ValueError("Provide a group name without '/' in it")
 
-        seeds = tuple(seeds if self.seeds is None else self.seeds)
-        message = "Provide distinct integer seeds in [0, 2**32)"
-        if not seeds or len(set(seeds)) != len(seeds):
-            raise ValueError(message)
-
-        for seed in seeds:
-            if type(seed) is not int or not 0 <= seed < 2**32:
-                raise ValueError(message)
+        global_axes = expansion_axes(expand)
+        combined_axes = {"seed": [0]}
+        combined_axes.update(global_axes)
+        combined_axes.update(self.expansion)
+        axes = expansion_axes(combined_axes)
 
         common = merge_config({}, self.common)
         if environment is not None:
@@ -90,26 +98,39 @@ class RunGroup[C: RunConfig]:
         if observations is not None:
             common["observations"] = deepcopy(dict(observations))
 
-        runs = []
+        runs, names = [], set()
         for variant, partial in self.variants.items():
-            for seed in seeds:
-                fields = merge_config(common, partial)
-                identity = {
-                    "name": f"{name}/{variant}-{seed}",
-                    "run_group": name,
-                    "variant": f"{name}/{variant}",
-                    "seed": seed,
-                }
-                if not isinstance(fields, dict):
-                    raise ValueError("Run configuration must be a mapping")
+            base = merge_config(common, partial)
+            if not isinstance(base, dict):
+                raise ValueError("Run configuration must be a mapping")
 
-                fields.update(identity)
+            for choices in expansion_choices(axes):
+                fields = apply_expansion(base, choices)
+                seed = fields["seed"]
+                label = expansion_name(variant, choices)
+                run_name = f"{name}/{label}-{seed}"
+                identity = {
+                    "name": run_name,
+                    "run_group": name,
+                    "variant": f"{name}/{label}",
+                    "seed": seed,
+                    "factors": choices,
+                }
+                if run_name in names:
+                    raise ValueError(f"Duplicate expanded run: {run_name}")
+
+                names.add(run_name)
+                fields.update(deepcopy(identity))
                 if self.build is not None:
-                    fields = merge_config({}, self.build(fields))
+                    built_fields = self.build(fields)
+                    fields = merge_config({}, built_fields)
                     if not isinstance(fields, dict):
                         raise ValueError("Built run must be a mapping")
 
-                runs.append(self.run_cls({**fields, **identity}))
+                run_config = apply_expansion(fields, choices)
+                run_config.update(deepcopy(identity))
+                run = self.run_cls(run_config)
+                runs.append(run)
 
         return runs
 

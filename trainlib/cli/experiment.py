@@ -14,6 +14,7 @@ from trainlib.cli.config import add_parameters, read_reference, read_parameters
 from trainlib.experiment import Experiment, AnalysisKwargs
 from trainlib.tabulators import tabulator_map
 from trainlib.construction import get_cls_from_map
+from trainlib.utils.config import merge_config
 
 
 class RunGroupConfig(TypedDict, total=False):
@@ -22,7 +23,7 @@ class RunGroupConfig(TypedDict, total=False):
     run: str
     common: RunConfig
     variants: dict[str, RunConfig]
-    seeds: list[int]
+    expand: dict[str, list[Any]]
 
 
 class FileReference(TypedDict):
@@ -35,7 +36,7 @@ class ExperimentConfig(TypedDict, total=False):
     """Named run groups sharing an output root and default seed schedule."""
 
     output: str
-    seeds: list[int]
+    expand: dict[str, list[Any]]
     groups: dict[str, RunGroupConfig | FileReference]
     domain: dict[str, Any] | FileReference
     observations: dict[str, Any]
@@ -75,6 +76,19 @@ def resolve_config(
         if not isinstance(config.get(name, {}), dict):
             raise ValueError(f"Experiment {name} must be a mapping")
 
+    defaults = config.get("domain", {}).get("experiment", {})
+    allowed_defaults = {"observations", "summary", "plotter", "tabulator"}
+    if not isinstance(defaults, dict) or defaults.keys() - allowed_defaults:
+        raise ValueError(
+            "Supported defaults: observations, summary, plotter, tabulator"
+        )
+
+    for key, value in defaults.items():
+        if key in config:
+            config[key] = merge_config(value, config[key])
+        else:
+            config[key] = deepcopy(value)
+
     return config
 
 
@@ -104,12 +118,13 @@ def run(
             description.keys() - RunGroupConfig.__annotations__.keys()
         ):
             raise ValueError(f"Invalid run group configuration: {name}")
+
         cls = get_cls_from_map(run_map, description.get("run", "train"), "run")
         groups[name] = RunGroup(
             cls,
-            description.get("variants", {"default": {}}),
+            description.get("variants"),
             common=description.get("common"),
-            seeds=description.get("seeds"),
+            expand=description.get("expand"),
         )
 
     for field in ("metadata", "comparisons", "summary"):
@@ -155,7 +170,7 @@ def run(
     experiment = Experiment(
         directory,
         groups,
-        seeds=config.get("seeds", [0]),
+        expand=config.get("expand"),
         domain=config.get("domain"),
         observations=config.get("observations"),
         metadata=config.get("metadata"),

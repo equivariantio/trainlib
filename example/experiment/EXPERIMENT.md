@@ -23,7 +23,7 @@ The Python repeated regression example remains the learnable sinusoidal demo.
 [`experiment.json`](../cli/experiment.json) and its TOML equivalent use one
 `training` RunGroup. Its `run="train"` selects TrainRun; `common` supplies
 components and execution settings, and `variants` supplies three architecture
-overrides. The experiment's seeds expand each variant into three trials, such
+overrides. The experiment's `expand.seed` choices expand each variant into three trials, such
 as `training/mlp-small-1`.
 
 Common and variant settings merge recursively. Lists replace in full, and

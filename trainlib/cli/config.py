@@ -2,6 +2,7 @@
 
 import json
 import tomllib
+from copy import deepcopy
 from typing import Any
 from pathlib import Path
 from argparse import ArgumentParser
@@ -11,7 +12,7 @@ def read_parameters(
     parameters_json: str | None = None,
     parameters_file: str | None = None,
 ) -> dict[str, Any]:
-    """Read inline JSON or a JSON/TOML file; keep merge directives unresolved."""
+    """Read parameters from an inline JSON or a JSON/TOML file."""
     if (parameters_json is None) == (parameters_file is None):
         raise ValueError(
             "Provide exactly one of parameters_json or parameters_file"
@@ -28,7 +29,6 @@ def read_parameters(
                 parse = tomllib.loads
 
         parameters = parse(source)
-        # Keep the same portable value contract for both file formats.
         json.dumps(parameters, allow_nan=False)
     except (OSError, ValueError, TypeError) as error:
         raise ValueError(
@@ -50,18 +50,22 @@ def add_parameters(parser: ArgumentParser) -> None:
     )
 
 
-def read_reference(value: dict, base_dir: str | Path) -> dict[str, Any]:
+def read_reference(
+    value: dict[str, Any],
+    base_dir: str | Path,
+) -> dict[str, Any]:
     """Read an inline mapping or a file reference relative a base path.
 
     This function will expand ``file`` attributes in the provided ``value``
     mapping, expected to point to relative config files to be loaded. Chained
     file references are permitted and will be loaded recursively (with cycle
-    detection, erroring if found). Other attributes in ``value`` are left
-    alone; this function purely aims to sift through the provided
-    config/mapping and load in the ``file`` references as native structures if
-    present.
+    detection, erroring if found). During recursive resolution, inherited
+    fields will override existing entries, but other attributes are left (this
+    function purely aims to sift through the ``file`` references and load them
+    as native structures if present).
     """
-    seen = set()
+    seen: set[Path] = set()
+    overlays: list[dict[str, Any]] = []
     while True:
         if not isinstance(value, dict):
             raise ValueError(
@@ -69,21 +73,39 @@ def read_reference(value: dict, base_dir: str | Path) -> dict[str, Any]:
             )
 
         if "file" not in value:
-            return value
+            result = deepcopy(value)
+            for overlay in reversed(overlays):
+                result = _overlay_reference(result, overlay)
+            return result
 
-        if (
-            set(value) != {"file"}
-            or not isinstance(value["file"], str)
-            or not value["file"]
-        ):
-            raise ValueError(
-                "A file reference must contain only a nonempty 'file'"
-            )
+        if not isinstance(value["file"], str) or not value["file"]:
+            raise ValueError("A file reference requires a nonempty 'file'")
 
         path = (Path(base_dir) / value["file"]).resolve()
         if path in seen:
             raise ValueError(f"Configuration reference cycle: {path}")
 
+        overlay = {key: item for key, item in value.items() if key != "file"}
+        overlays.append(overlay)
         seen.add(path)
         value = read_parameters(parameters_file=str(path))
         base_dir = path.parent
+
+
+def _overlay_reference(base: Any, override: Any) -> Any:
+    """Combine file descriptions without consuming deferred run directives."""
+    if not isinstance(base, dict) or not isinstance(override, dict):
+        return deepcopy(override)
+
+    keywords = ({"$replace"}, {"$none"})
+    if set(base) in keywords or set(override) in keywords:
+        return deepcopy(override)
+
+    result = deepcopy(base)
+    for key, value in override.items():
+        if key in result:
+            result[key] = _overlay_reference(result[key], value)
+        else:
+            result[key] = deepcopy(value)
+
+    return result

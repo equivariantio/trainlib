@@ -1,40 +1,9 @@
-run = "train"
+file = "regression-common.toml"
 
-[common]
-device = "cpu"
-measure_channel = "regression_channel"
-final_splits = ["train", "val", "test"]
-trace_graph = true
-max_epochs = 100
-stop_after_epochs = 20
-
-[common.optimizer]
-name = "simple_optimizer"
-kwargs.optimizer_comp = "sgd"
-kwargs.optimizer_kwargs.lr = 0.01
-kwargs.optimizer_kwargs.momentum = 0.9
-
-[common.loss]
-name = "supervised_loss"
-kwargs.loss_comp = "mse_loss"
-kwargs.loss_kwargs.reduction = "mean"
-
-[common.measure]
-name = "regression_measure"
-
-[common.reporter]
-name = "reporter"
-kwargs.console = true
-
-[common.data.dataloader]
-name = "supervised_data_loader"
-kwargs.batch_size = 64
-kwargs.shuffle = true
-
-[common.estimator]
-name = "mlp"
-kwargs.input_dim = 4
-kwargs.output_dim = 2
+[common.optimizer.kwargs]
+optimizer_comp = "sgd"
+optimizer_kwargs.lr = 0.01
+optimizer_kwargs.momentum = 0.9
 
 [variants.mlp-medium.estimator.kwargs]
 hidden_dims = [32, 32]

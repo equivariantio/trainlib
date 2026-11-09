@@ -44,7 +44,7 @@ def test_seed_expansion_preserves_replacement_until_common_merge() -> None:
     variants = {"small": {"model": {"$replace": {"name": "new"}}}}
     common = {"model": {"name": "old", "kwargs": {"old_only": True}}}
     runs = RunGroup(ExampleRun, variants, common=common).expand(
-        "example", [1, 2]
+        "example", {"seed": [1, 2]}
     )
     assert runs[0].config["model"] == {"name": "new"}
     runs[0].config["model"]["name"] = "changed"
@@ -81,7 +81,12 @@ def test_toml_and_json_examples_match() -> None:
     from trainlib.cli.experiment import resolve_config
 
     directory = Path(__file__).parents[1] / "example" / "cli"
-    for name in ("run", "experiment", "factored.experiment"):
+    for name in (
+        "run",
+        "experiment",
+        "factored.experiment",
+        "expanded.experiment",
+    ):
         json_config = read_parameters(
             parameters_file=str(directory / f"{name}.json")
         )
@@ -102,7 +107,9 @@ def test_observation_inputs_are_copied_into_each_run():
     group = RunGroup(
         ExampleRun, {"normal": {}, "larger": {"observations": {"count": 24}}}
     )
-    first, second = group.expand("example", [1], observations=observations)
+    first, second = group.expand(
+        "example", {"seed": [1]}, observations=observations
+    )
     assert first.config["observations"] == {"count": 12}
     assert second.config["observations"] == {"count": 24}
     first.config["observations"]["count"] = 0

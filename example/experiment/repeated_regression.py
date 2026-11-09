@@ -160,7 +160,7 @@ if __name__ == "__main__":
     experiment = Experiment(
         args.output,
         {"regression": group},
-        seeds=args.seeds,
+        expand={"seed": args.seeds},
         plotter_cls=RegressionPlotter,
         figures={"response-recovery": response_recovery},
         comparisons=dict.fromkeys(

@@ -1,10 +1,5 @@
 {
     "output": "example/runs/factored-experiment",
-    "seeds": [
-        1,
-        2,
-        3
-    ],
     "domain": {
         "file": "domains/regression.json"
     },
@@ -46,5 +41,12 @@
                 "regression.r2": "max"
             }
         }
+    },
+    "expand": {
+        "seed": [
+            1,
+            2,
+            3
+        ]
     }
 }

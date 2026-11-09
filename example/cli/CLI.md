@@ -85,3 +85,6 @@ settings; it does not load the previous trained checkpoint.
 Python callers needing construction without execution can use
 `TrainRun(recipe).construct()` directly to obtain Trainer and train arguments.
 There is no separate `train`, `group`, or `--load-only` CLI path.
+
+`expanded.experiment.toml` (or its JSON equivalent) demonstrates generic
+Cartesian expansion via the same command. See [RUN_EXPANSION.md](../../note/RUN_EXPANSION.md).

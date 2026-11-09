@@ -1,8 +1,11 @@
 """Composition of configuration values before object construction."""
 
+import json
 from copy import deepcopy
 from typing import Any
-from collections.abc import Mapping
+from itertools import product
+from urllib.parse import quote
+from collections.abc import Mapping, Iterator, Sequence
 
 
 def merge_config(base: Any, override: Any) -> Any:
@@ -116,31 +119,138 @@ def merge_config(base: Any, override: Any) -> Any:
         }
     """
     if isinstance(override, Mapping):
-        if set(override) == {"$none"}:
+        override_keys = set(override)
+        if override_keys == {"$none"}:
             if override["$none"] is not True:
                 raise ValueError("$none requires true")
             return None
 
-        if set(override) == {"$replace"}:
+        if override_keys == {"$replace"}:
             return merge_config(None, override["$replace"])
 
-        if isinstance(base, Mapping) and set(base) in (
-            {"$replace"},
-            {"$none"},
-        ):
+        directive_keys = ({"$replace"}, {"$none"})
+        if isinstance(base, Mapping) and set(base) in directive_keys:
             base = merge_config(None, base)
 
-        result = (
-            {key: merge_config(None, value) for key, value in base.items()}
-            if isinstance(base, Mapping)
-            else {}
-        )
+        result = {}
+        if isinstance(base, Mapping):
+            for key, value in base.items():
+                result[key] = merge_config(None, value)
         for key, value in override.items():
             result[key] = merge_config(result.get(key), value)
 
         return result
 
     if isinstance(override, (list, tuple)):
-        return type(override)(merge_config(None, value) for value in override)
+        resolved_items = (merge_config(None, value) for value in override)
+        return type(override)(resolved_items)
 
     return deepcopy(override)
+
+
+def expansion_axes(axes: Mapping[str, Any] | None) -> dict[str, list[Any]]:
+    """Validate explicit dotted-path axes for expansion."""
+    if axes is None:
+        return {}
+
+    if not isinstance(axes, Mapping):
+        raise TypeError("Expansion must map field paths to choices")
+
+    result = {}
+    reserved = {"name", "run_group", "variant", "run_type", "factors"}
+    for path, choices in axes.items():
+        if not isinstance(path, str) or not path:
+            raise ValueError(f"Invalid expansion path: {path!r}")
+
+        parts = path.split(".")
+        invalid_parts = any(not part or part.startswith("$") for part in parts)
+        reserved_root = parts[0] in reserved
+        nested_seed = path.startswith("seed.")
+        if invalid_parts or reserved_root or nested_seed:
+            raise ValueError(f"Invalid expansion path: {path!r}")
+
+        sequence_choices = isinstance(choices, Sequence) and not isinstance(
+            choices, (str, bytes)
+        )
+        if not sequence_choices or not choices:
+            raise ValueError(f"Expansion axis {path!r} needs nonempty choices")
+
+        try:
+            choice_list = list(choices)
+            serialized = json.dumps(choice_list, allow_nan=False)
+            values = json.loads(serialized)
+        except (TypeError, ValueError) as error:
+            raise ValueError(
+                f"Expansion axis {path!r} must be JSON-compatible"
+            ) from error
+
+        choice_keys = [json.dumps(value, sort_keys=True) for value in values]
+        if len(choice_keys) != len(set(choice_keys)):
+            raise ValueError(f"Duplicate choices for expansion axis {path!r}")
+
+        if path == "seed":
+            for value in values:
+                if type(value) is not int or not 0 <= value < 2**32:
+                    raise ValueError(
+                        "Provide distinct integer seeds in [0, 2**32)"
+                    )
+
+        result[path] = values
+
+    paths = sorted(result)
+    for i, path in enumerate(paths):
+        prefix = path + "."
+        later_paths = paths[i + 1 :]
+        if any(other.startswith(prefix) for other in later_paths):
+            raise ValueError(f"Overlapping expansion paths at {path!r}")
+
+    return {path: result[path] for path in paths}
+
+
+def expansion_choices(
+    axes: Mapping[str, list[Any]],
+) -> Iterator[dict[str, Any]]:
+    """Yield deterministic Cartesian selections of validated expansion axes."""
+    combinations = product(*axes.values())
+    for values in combinations:
+        choices = dict(zip(axes, values, strict=True))
+        yield deepcopy(choices)
+
+
+def apply_expansion(
+    config: Mapping[str, Any], choices: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Assign axis values after common/variant merging."""
+    result = deepcopy(dict(config))
+    for path, value in choices.items():
+        parts = path.split(".")
+        target = result
+        for part in parts[:-1]:
+            target = target.setdefault(part, {})
+            if not isinstance(target, dict):
+                raise ValueError(
+                    f"Expansion path {path!r} crosses a non-mapping"
+                )
+
+        field = parts[-1]
+        target[field] = merge_config(None, value)
+
+    return result
+
+
+def expansion_name(variant: str, choices: Mapping[str, Any]) -> str:
+    """Produce a name for a run expansion using provided factors."""
+    factors = []
+    for path, value in sorted(choices.items()):
+        if path == "seed":
+            continue
+
+        serialized = json.dumps(value, sort_keys=True, separators=(",", ":"))
+        encoded_path = quote(path, safe="")
+        encoded_value = quote(serialized, safe="")
+        factors.append(f"{encoded_path}={encoded_value}")
+
+    suffix = ""
+    if factors:
+        suffix = "__" + "__".join(factors)
+    return variant + suffix

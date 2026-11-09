@@ -48,9 +48,8 @@ def test_invalid_and_cyclic_references_fail(tmp_path):
     for reference in (
         {"file": ""},
         {"file": 1},
-        {"file": "a.json", "run": "train"},
     ):
-        with pytest.raises(ValueError, match="only a nonempty 'file'"):
+        with pytest.raises(ValueError, match="requires a nonempty 'file'"):
             read_reference(reference, tmp_path)
 
 
@@ -86,7 +85,7 @@ def test_cli_persists_environment_inputs_independently_of_source_files(
     (configs / "group.toml").write_text('run = "test_evaluation"\n')
     path = configs / "experiment.toml"
     path.write_text(
-        'seeds = [7]\n[groups.eval]\nfile = "group.toml"\n'
+        'expand.seed = [7]\n[groups.eval]\nfile = "group.toml"\n'
         '[domain]\nfile = "domain.json"\n'
         "[summary]\nplots = false\nresamples = 10\n"
     )
@@ -102,3 +101,70 @@ def test_cli_persists_environment_inputs_independently_of_source_files(
     assert spec["seed"] == 7
     (configs / "domain.json").unlink()
     assert Evaluation(spec).config == spec
+
+
+def test_file_overrides_preserve_deferred_run_directives(tmp_path):
+    (tmp_path / "base.json").write_text(
+        json.dumps(
+            {
+                "run": "train",
+                "common": {"options": {"width": 8, "depth": 2}},
+                "variants": {"a": {"options": {"$replace": {"width": 4}}}},
+            }
+        )
+    )
+    (tmp_path / "derived.toml").write_text(
+        'file = "base.json"\n[common.options]\nwidth = 16\n'
+    )
+    value = read_reference(
+        {"file": "derived.toml", "common": {"options": {"depth": 3}}}, tmp_path
+    )
+    assert value["common"]["options"] == {"width": 16, "depth": 3}
+    assert value["variants"]["a"]["options"] == {"$replace": {"width": 4}}
+    from trainlib.utils.config import merge_config
+
+    assert merge_config(value["common"], value["variants"]["a"])[
+        "options"
+    ] == {"width": 4}
+
+
+def test_domain_experiment_defaults_and_explicit_override():
+    config = {
+        "groups": {"a": {"run": "train"}},
+        "domain": {
+            "environment": {"name": "sphere"},
+            "experiment": {
+                "observations": {"num_samples": 96, "split": {"train": 0.5}},
+                "summary": {"groups": ["test"]},
+            },
+        },
+        "observations": {"$replace": {"num_samples": 64}},
+    }
+    original = deepcopy(config)
+    resolved = resolve_config(config)
+    assert resolved["observations"] == {"num_samples": 64}
+    assert resolved["summary"] == {"groups": ["test"]}
+    assert config == original
+
+
+def test_file_overlay_cycle_is_detected(tmp_path):
+    (tmp_path / "a.toml").write_text('file = "b.toml"\n[common]\nx = 1\n')
+    (tmp_path / "b.toml").write_text('file = "a.toml"\n[common]\ny = 2\n')
+    with pytest.raises(ValueError, match="cycle"):
+        read_reference({"file": "a.toml"}, tmp_path)
+
+
+def test_inherited_variants_conflict_with_group_expansion(tmp_path):
+    from trainlib.run import Run
+    from trainlib.run_group import RunGroup
+
+    class ExampleRun(Run):
+        def execute(self, directory, **kwargs):
+            raise NotImplementedError
+
+    (tmp_path / "base.toml").write_text("[variants.a]\n")
+    resolved = read_reference(
+        {"file": "base.toml", "expand": {"x": [1, 2]}}, tmp_path
+    )
+    with pytest.raises(ValueError, match="variants or expand"):
+        RunGroup(ExampleRun, resolved["variants"], expand=resolved["expand"])

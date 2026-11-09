@@ -60,7 +60,7 @@ def test_mixed_execution_types_share_seeded_session_and_resume(tmp_path):
             "plain": RunGroup(ValueRun, {"first": {"value": 2.0}}),
             "offset": RunGroup(OffsetRun, {"first": {"value": 3.0}}),
         },
-        seeds=[7],
+        expand={"seed": [7]},
     )
     result = experiment.run(analyze=False, progress=False, console=False)
     assert len(result["completed"]) == 2
@@ -83,12 +83,18 @@ def test_mixed_execution_types_share_seeded_session_and_resume(tmp_path):
 def test_group_seed_override_and_invalid_seed(tmp_path):
     experiment = Experiment(
         tmp_path,
-        {"values": RunGroup(ValueRun, {"first": {"value": 1}}, seeds=[9])},
-        seeds=[1, 2],
+        {
+            "values": RunGroup(
+                ValueRun, common={"value": 1}, expand={"seed": [9]}
+            )
+        },
+        expand={"seed": [1, 2]},
     )
-    assert list(experiment.runs) == ["values/first-9"]
+    assert list(experiment.runs) == ["values/default-9"]
     with pytest.raises(ValueError, match="seeds"):
-        RunGroup(ValueRun, {"first": {}}, seeds=[True]).expand("values", [0])
+        RunGroup(ValueRun, expand={"seed": [True]}).expand(
+            "values", {"seed": [0]}
+        )
 
 
 def test_base_requires_execution():

@@ -1,8 +1,5 @@
 {
     "output": "example/runs/mlp-sgd",
-    "seeds": [
-        42
-    ],
     "groups": {
         "training": {
             "run": "train",
@@ -93,5 +90,10 @@
                 }
             }
         }
+    },
+    "expand": {
+        "seed": [
+            42
+        ]
     }
 }

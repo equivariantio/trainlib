@@ -8,13 +8,14 @@ from typing import Any, TypedDict
 from pathlib import Path
 from collections.abc import Mapping, Iterable, Sequence
 
-from trainlib.run import RunStore, RunConfig
+from trainlib.run import Run, RunStore, RunConfig
 from trainlib.record import RecordIndex
 from trainlib.channel import Channel
 from trainlib.plotter import Plotter, RecordFigure
 from trainlib.run_group import RunGroup
 from trainlib.tabulator import Tabulator
 from trainlib.utils.plot import use_style, save_figure
+from trainlib.utils.config import merge_config, expansion_axes
 from trainlib.utils.console import ConsoleDisplay
 from trainlib.utils.statistics import (
     summarize,
@@ -43,10 +44,11 @@ class AnalysisKwargs(TypedDict, total=False):
 class Experiment:
     """Execution manager for model evaluation/update experiments.
 
-    Named RunGroups expand their variants across the experiment seed schedule.
+    Named RunGroups expand configurations across experiment-level axes.
     Each Run owns its preparation and execution. Experiment supplies a common
-    store/display session and analyzes compatible recorded results across groups.
-    Domain and observation descriptions are recorded and passed to each Run.
+    store/display session and analyzes compatible recorded results across
+    groups. Domain and observation descriptions are recorded and passed to each
+    Run.
 
     Other involved constructs:
 
@@ -88,7 +90,7 @@ class Experiment:
         output: str | Path,
         groups: Mapping[str, RunGroup],
         *,
-        seeds: Sequence[int] = (0,),
+        expand: Mapping[str, Sequence[Any]] | None = None,
         domain: Mapping[str, Any] | None = None,
         observations: Mapping[str, Any] | None = None,
         figures: Mapping[str, RecordFigure] | None = None,
@@ -126,24 +128,22 @@ class Experiment:
         self.domain = deepcopy(dict(domain or {}))
         self.observations = deepcopy(dict(observations or {}))
         self.groups = dict(groups)
-        self.seeds = tuple(seeds)
+        self.expansion = expansion_axes(expand)
         observation_config = (
             self.observations if observations is not None else None
         )
-        self.group_runs = {
-            name: group.expand(
+        self.group_runs: dict[str, list[Run[Any]]] = {}
+        for name, group in self.groups.items():
+            self.group_runs[name] = group.expand(
                 name,
-                self.seeds,
+                self.expansion,
                 environment=self.domain.get("environment"),
                 observations=observation_config,
             )
-            for name, group in self.groups.items()
-        }
-        self.runs = {
-            run.config["name"]: run.config
-            for runs in self.group_runs.values()
-            for run in runs
-        }
+        self.runs: dict[str, RunConfig] = {}
+        for runs in self.group_runs.values():
+            for run in runs:
+                self.runs[run.config["name"]] = run.config
 
         for cls, base in ((plotter_cls, Plotter), (tabulator_cls, Tabulator)):
             if not isinstance(cls, type) or not issubclass(cls, base):
@@ -151,7 +151,10 @@ class Experiment:
 
         self.plotter_cls = plotter_cls
         self.tabulator_cls = tabulator_cls
-        self.plotter_kwargs = dict(plotter_kwargs or {})
+        self.plotter_kwargs = merge_config(
+            plotter_cls.domain_defaults(self.domain),
+            dict(plotter_kwargs or {}),
+        )
         self.tabulator_kwargs = dict(tabulator_kwargs or {})
         for kwargs in (self.plotter_kwargs, self.tabulator_kwargs):
             if "record_index" in kwargs:

@@ -247,7 +247,7 @@ class ConsoleDisplay:
         self.phase, self.total, self.count, self.loss = label, total, 0, None
         self.details[name or self.run_name or "run"] = [label, 0, total]
 
-    def advance(self, loss: float, *, name: str = "") -> None:
+    def advance(self, loss: float | None = None, *, name: str = "") -> None:
         self.count += 1
         self.loss = loss
         detail = self.details.get(name or self.run_name or "run")

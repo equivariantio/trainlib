@@ -51,6 +51,11 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
       huge numbers of samples or labels are high-dimensional
     """
 
+    @classmethod
+    def domain_defaults(cls, domain: Mapping[str, Any]) -> dict[str, Any]:
+        """Constructor defaults inferred from experiment domain metadata."""
+        return {}
+
     def __init__(
         self,
         trainer: Trainer[Any, D, O] | None = None,

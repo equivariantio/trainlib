@@ -1,138 +1,140 @@
 {
-  "output": "example/runs/mlp-experiment",
-  "seeds": [
-    1,
-    2,
-    3
-  ],
-  "comparisons": {
-    "training/mlp-medium": "training/mlp-small",
-    "training/mlp-large": "training/mlp-small"
-  },
-  "summary": {
-    "groups": [
-      "test"
-    ],
-    "metrics": [
-      "regression.mse",
-      "regression.mae",
-      "regression.r2"
-    ],
-    "publication": {
-      "directions": {
-        "regression.r2": "max"
-      }
-    }
-  },
-  "metadata": {
-    "example": "mlp-json",
-    "version": 1
-  },
-  "groups": {
-    "training": {
-      "run": "train",
-      "common": {
-        "device": "cpu",
-        "optimizer": {
-          "name": "simple_optimizer",
-          "kwargs": {
-            "optimizer_comp": "adam",
-            "optimizer_kwargs": {
-              "lr": 0.001
-            }
-          }
-        },
-        "loss": {
-          "name": "supervised_loss",
-          "kwargs": {
-            "loss_comp": "mse_loss",
-            "loss_kwargs": {
-              "reduction": "mean"
-            }
-          }
-        },
-        "measure_channel": "regression_channel",
-        "measure": {
-          "name": "regression_measure"
-        },
-        "final_splits": [
-          "train",
-          "val",
-          "test"
+    "output": "example/runs/mlp-experiment",
+    "comparisons": {
+        "training/mlp-medium": "training/mlp-small",
+        "training/mlp-large": "training/mlp-small"
+    },
+    "summary": {
+        "groups": [
+            "test"
         ],
-        "reporter": {
-          "name": "reporter",
-          "kwargs": {
-            "console": true
-          }
-        },
-        "trace_graph": true,
-        "max_epochs": 100,
-        "stop_after_epochs": 20,
-        "data": {
-          "dataset": {
-            "name": "random_xy_dataset",
-            "kwargs": {
-              "num_samples": 2048,
-              "input_dim": 4,
-              "output_dim": 2
+        "metrics": [
+            "regression.mse",
+            "regression.mae",
+            "regression.r2"
+        ],
+        "publication": {
+            "directions": {
+                "regression.r2": "max"
             }
-          },
-          "dataloader": {
-            "name": "supervised_data_loader",
-            "kwargs": {
-              "batch_size": 64,
-              "shuffle": true
-            }
-          },
-          "split": {
-            "fracs": {
-              "train": 0.5,
-              "val": 0.25,
-              "test": 0.25
-            }
-          }
-        },
-        "estimator": {
-          "name": "mlp",
-          "kwargs": {
-            "input_dim": 4,
-            "output_dim": 2
-          }
         }
-      },
-      "variants": {
-        "mlp-small": {
-          "estimator": {
-            "kwargs": {
-              "hidden_dims": [
-                8
-              ]
+    },
+    "metadata": {
+        "example": "mlp-json",
+        "version": 1
+    },
+    "groups": {
+        "training": {
+            "run": "train",
+            "common": {
+                "device": "cpu",
+                "optimizer": {
+                    "name": "simple_optimizer",
+                    "kwargs": {
+                        "optimizer_comp": "adam",
+                        "optimizer_kwargs": {
+                            "lr": 0.001
+                        }
+                    }
+                },
+                "loss": {
+                    "name": "supervised_loss",
+                    "kwargs": {
+                        "loss_comp": "mse_loss",
+                        "loss_kwargs": {
+                            "reduction": "mean"
+                        }
+                    }
+                },
+                "measure_channel": "regression_channel",
+                "measure": {
+                    "name": "regression_measure"
+                },
+                "final_splits": [
+                    "train",
+                    "val",
+                    "test"
+                ],
+                "reporter": {
+                    "name": "reporter",
+                    "kwargs": {
+                        "console": true
+                    }
+                },
+                "trace_graph": true,
+                "max_epochs": 100,
+                "stop_after_epochs": 20,
+                "data": {
+                    "dataset": {
+                        "name": "random_xy_dataset",
+                        "kwargs": {
+                            "num_samples": 2048,
+                            "input_dim": 4,
+                            "output_dim": 2
+                        }
+                    },
+                    "dataloader": {
+                        "name": "supervised_data_loader",
+                        "kwargs": {
+                            "batch_size": 64,
+                            "shuffle": true
+                        }
+                    },
+                    "split": {
+                        "fracs": {
+                            "train": 0.5,
+                            "val": 0.25,
+                            "test": 0.25
+                        }
+                    }
+                },
+                "estimator": {
+                    "name": "mlp",
+                    "kwargs": {
+                        "input_dim": 4,
+                        "output_dim": 2
+                    }
+                }
+            },
+            "variants": {
+                "mlp-small": {
+                    "estimator": {
+                        "kwargs": {
+                            "hidden_dims": [
+                                8
+                            ]
+                        }
+                    }
+                },
+                "mlp-medium": {
+                    "estimator": {
+                        "kwargs": {
+                            "hidden_dims": [
+                                32,
+                                32
+                            ]
+                        }
+                    }
+                },
+                "mlp-large": {
+                    "estimator": {
+                        "kwargs": {
+                            "hidden_dims": [
+                                64,
+                                64,
+                                32
+                            ]
+                        }
+                    }
+                }
             }
-          }
-        },
-        "mlp-medium": {
-          "estimator": {
-            "kwargs": {
-              "hidden_dims": [
-                32,
-                32
-              ]
-            }
-          }
-        },
-        "mlp-large": {
-          "estimator": {
-            "kwargs": {
-              "hidden_dims": [
-                64,
-                64,
-                32
-              ]
-            }
-          }
         }
-      }
+    },
+    "expand": {
+        "seed": [
+            1,
+            2,
+            3
+        ]
     }
-  }
 }

@@ -1,0 +1,18 @@
+{
+    "file": "regression-common.json",
+    "expand": {
+        "estimator.kwargs.hidden_dims": [
+            [
+                8
+            ],
+            [
+                32,
+                32
+            ]
+        ],
+        "optimizer.kwargs.optimizer_kwargs.lr": [
+            0.001,
+            0.01
+        ]
+    }
+}

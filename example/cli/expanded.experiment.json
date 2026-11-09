@@ -1,0 +1,39 @@
+{
+    "output": "example/runs/expanded-experiment",
+    "expand": {
+        "seed": [
+            1,
+            2,
+            3
+        ]
+    },
+    "domain": {
+        "file": "domains/regression.json"
+    },
+    "observations": {
+        "dataset": "regression",
+        "num_samples": 2048,
+        "split": {
+            "fracs": {
+                "train": 0.5,
+                "val": 0.25,
+                "test": 0.25
+            }
+        }
+    },
+    "groups": {
+        "grid": {
+            "file": "groups/grid.json"
+        }
+    },
+    "summary": {
+        "groups": [
+            "test"
+        ],
+        "metrics": [
+            "regression.mse",
+            "regression.mae",
+            "regression.r2"
+        ]
+    }
+}

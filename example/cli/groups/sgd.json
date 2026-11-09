@@ -1,7 +1,6 @@
 {
-    "run": "train",
+    "file": "regression-common.json",
     "common": {
-        "device": "cpu",
         "optimizer": {
             "name": "simple_optimizer",
             "kwargs": {
@@ -10,49 +9,6 @@
                     "lr": 0.01,
                     "momentum": 0.9
                 }
-            }
-        },
-        "loss": {
-            "name": "supervised_loss",
-            "kwargs": {
-                "loss_comp": "mse_loss",
-                "loss_kwargs": {
-                    "reduction": "mean"
-                }
-            }
-        },
-        "measure_channel": "regression_channel",
-        "measure": {
-            "name": "regression_measure"
-        },
-        "final_splits": [
-            "train",
-            "val",
-            "test"
-        ],
-        "reporter": {
-            "name": "reporter",
-            "kwargs": {
-                "console": true
-            }
-        },
-        "trace_graph": true,
-        "max_epochs": 100,
-        "stop_after_epochs": 20,
-        "data": {
-            "dataloader": {
-                "name": "supervised_data_loader",
-                "kwargs": {
-                    "batch_size": 64,
-                    "shuffle": true
-                }
-            }
-        },
-        "estimator": {
-            "name": "mlp",
-            "kwargs": {
-                "input_dim": 4,
-                "output_dim": 2
             }
         }
     },

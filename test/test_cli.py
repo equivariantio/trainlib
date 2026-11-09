@@ -40,7 +40,7 @@ def test_cli_dispatches_non_training_experiment(tmp_path, monkeypatch):
                     "variants": {"raw": {}},
                 }
             },
-            "seeds": [7],
+            "expand": {"seed": [7]},
             "summary": {"plots": False, "resamples": 10},
         },
         quiet=True,
@@ -94,14 +94,20 @@ def test_group_seed_expansion_matches_explicit_runs_and_extends_stably(
     group = RunGroup(
         TrainRun, group_config["variants"], common=group_config["common"]
     )
-    initial = Experiment(tmp_path, {"training": group}, seeds=config["seeds"])
+    initial = Experiment(
+        tmp_path,
+        {"training": group},
+        expand={"seed": config["expand"]["seed"]},
+    )
     assert len(initial.runs) == 9
     assert (
         initial.runs["training/mlp-medium-2"]["variant"]
         == "training/mlp-medium"
     )
     assert config == original
-    extended = Experiment(tmp_path, {"training": group}, seeds=[1, 2, 3, 4])
+    extended = Experiment(
+        tmp_path, {"training": group}, expand={"seed": [1, 2, 3, 4]}
+    )
     assert len(extended.runs) == 12
     for name, spec in initial.runs.items():
         assert extended.runs[name] == spec
@@ -110,7 +116,7 @@ def test_group_seed_expansion_matches_explicit_runs_and_extends_stably(
 @pytest.mark.parametrize("seeds", [[], [1, 1], [-1], [True]])
 def test_experiment_rejects_invalid_expansion(seeds):
     with pytest.raises(ValueError):
-        RunGroup(TrainRun, {"one": {}}).expand("training", seeds)
+        RunGroup(TrainRun, {"one": {}}).expand("training", {"seed": seeds})
 
 
 def test_compact_experiment_cli_writes_expanded_manifest_and_analysis(
@@ -119,7 +125,7 @@ def test_compact_experiment_cli_writes_expanded_manifest_and_analysis(
     config = json.loads((EXAMPLES / "experiment.json").read_text())
     group = config["groups"]["training"]
     group["variants"] = {"small": group["variants"]["mlp-small"]}
-    config["seeds"] = [1]
+    config["expand"]["seed"] = [1]
     config["comparisons"] = {}
     common = group["common"]
     common["data"]["dataset"]["kwargs"]["num_samples"] = 12
@@ -147,3 +153,33 @@ def test_compact_experiment_cli_writes_expanded_manifest_and_analysis(
     assert spec["seed"] == 1
     assert list(output.glob("runs/*/attempt-*/state.pt"))
     assert (output / "analysis" / "summary.json").is_file()
+
+
+def test_expansion_cli_keeps_nonseed_factors_separate(tmp_path, monkeypatch):
+    from trainlib.run import Run
+    from trainlib.runs import run_map
+    from trainlib.record import RecordIndex
+
+    class Evaluation(Run):
+        def execute(self, directory, **kwargs):
+            return RecordIndex(), {"test": {"score": self.config["value"]}}
+
+    monkeypatch.setitem(run_map, "grid_evaluation", Evaluation)
+    result = experiment.run(
+        {
+            "output": str(tmp_path / "grid"),
+            "expand": {"seed": [1, 2]},
+            "groups": {
+                "grid": {"run": "grid_evaluation", "expand": {"value": [3, 5]}}
+            },
+            "summary": {"plots": False, "resamples": 10},
+        },
+        quiet=True,
+    )
+    assert len(result["completed"]) == 4
+    rows = result["summary"]["rows"]
+    assert len(rows) == 2
+    assert {row["mean"] for row in rows} == {3.0, 5.0}
+    assert all(row["seeds"] == [1, 2] for row in rows)
+    manifest = json.loads((tmp_path / "grid" / "experiment.json").read_text())
+    assert {s["factors"]["value"] for s in manifest["runs"].values()} == {3, 5}

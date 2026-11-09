@@ -1,5 +1,5 @@
 output = "example/runs/factored-experiment"
-seeds = [1, 2, 3]
+expand.seed = [1, 2, 3]
 
 [summary]
 groups = ["test"]
