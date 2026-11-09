@@ -1,4 +1,5 @@
 import math
+import warnings
 from typing import Any
 from pathlib import Path
 from contextlib import contextmanager
@@ -10,10 +11,35 @@ FILE = Path(__file__).parent.absolute()
 
 
 def save_figure(figure: plt.Figure, path: str | Path) -> None:
-    """Save a figure and close it, including when writing fails."""
+    """Save an MPL figure and close gracefully on failure.
+
+    This helper additionally tries to grow cramped constrained layouts before
+    retrying the export if there are issues (this has been a recurring export
+    problem).
+    """
     try:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
+        # Match Matplotlib's warning text, which controls the retry path.
+        collapsed = (
+            "constrained_layout not applied because axes sizes collapsed "
+            "to zero"
+        )
+
+        for _ in range(3):
+            try:
+                with warnings.catch_warnings():
+                    warnings.filterwarnings(
+                        "error", message=collapsed, category=UserWarning
+                    )
+                    figure.savefig(path, bbox_inches="tight")
+                return
+            except UserWarning as warning:
+                if not str(warning).startswith(collapsed):
+                    raise
+                figure.set_size_inches(figure.get_size_inches() * 2)
+
+        # preserve MPL's warning if the larger canvas still can't fit
         figure.savefig(path, bbox_inches="tight")
     finally:
         plt.close(figure)
@@ -97,6 +123,6 @@ def plot_run_summary(summary: Mapping[str, Any], path: str | Path) -> None:
             for ax in list(axes.flat)[len(panels) :]:
                 ax.set_visible(False)
 
-            fig.savefig(path, bbox_inches="tight")
+            save_figure(fig, path)
         finally:
             plt.close(fig)

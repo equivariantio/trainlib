@@ -20,6 +20,24 @@ def test_compact_metrics_keep_width_and_mark_omissions():
     assert all(len(line) <= 45 for line in stream.getvalue().splitlines())
 
 
+@pytest.mark.parametrize(
+    "values",
+    [[10.233, 1.11, 0.1444], [-10.233, 1.11, 0.1444, 2.0, float("nan")]],
+)
+def test_compact_metrics_align_decimal_points(values):
+    stream = StringIO()
+    console = Console(file=stream, width=60, force_terminal=False)
+    frame = pd.DataFrame({"metric": values})
+    console.print(compact_table(frame, 60, precision=5))
+    rows = stream.getvalue().splitlines()[1:]
+
+    decimals = [line.index(".") for line in rows if "." in line]
+    assert len(decimals) == 3
+    assert len(set(decimals)) == 1
+    for line, value in zip(rows, values, strict=True):
+        assert line.split()[-1] == f"{value:.5g}"
+
+
 def test_run_preview_retains_global_counts():
     stream = StringIO()
     display = ConsoleDisplay(

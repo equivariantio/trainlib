@@ -54,6 +54,7 @@ class RunGroup[C: RunConfig]:
             raise ValueError(
                 "A run group accepts variants or expand, not both"
             )
+        self._implicit_variant = variants is None
         variants = {"default": {}} if variants is None else variants
         message = "Provide named variants without '/' in names"
         if not isinstance(variants, Mapping) or not variants:
@@ -114,7 +115,9 @@ class RunGroup[C: RunConfig]:
             for choices in expansion_choices(axes):
                 fields = apply_expansion(base, choices)
                 seed = fields["seed"]
-                label = expansion_name(variant, choices)
+                label = expansion_name(
+                    None if self._implicit_variant else variant, choices, axes
+                )
                 run_name = f"{name}/{label}-{seed}"
                 identity = {
                     "name": run_name,

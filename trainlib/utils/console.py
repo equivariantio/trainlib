@@ -8,10 +8,11 @@ from collections.abc import Mapping, Sequence
 
 import pandas as pd
 from rich.live import Live
+from rich.rule import Rule
 from rich.text import Text
-from rich.align import Align
 from rich.table import Table
 from rich.console import Group, Console
+from rich.constrain import Constrain
 
 
 def compact_table(
@@ -23,7 +24,7 @@ def compact_table(
     row_styles: Mapping[str, str] | None = None,
     label_styles: Mapping[str, str] | None = None,
 ) -> Table:
-    """Fit complete numeric cells in provided width constraints."""
+    """Fit decimal-aligned numeric cells in provided width constraints."""
     table = Table(title=title, box=None, padding=(0, 1), expand=False)
     index = [str(value) for value in frame.index]
     first = min(12, max([len(frame.index.name or "epoch"), *map(len, index)]))
@@ -36,6 +37,19 @@ def compact_table(
             f"{v:.{precision}g}" if isinstance(v, (int, float)) else str(v)
             for v in frame[column]
         ]
+        numeric = [
+            i
+            for i, value in enumerate(frame[column])
+            if isinstance(value, (int, float)) and isfinite(value)
+        ]
+        parts = {i: values[i].partition(".") for i in numeric}
+        if any(point for _, point, _ in parts.values()):
+            left = max(len(whole) for whole, _, _ in parts.values())
+            right = max(len(fraction) for _, _, fraction in parts.values())
+            for i, (whole, point, fraction) in parts.items():
+                values[i] = (
+                    whole.rjust(left) + (point or " ") + fraction.ljust(right)
+                )
         size = max(8, max(map(len, values), default=0))
         size = max(size, min(18, len(str(column))))
 
@@ -54,14 +68,18 @@ def compact_table(
 
         labels.add(label)
         table.add_column(label, width=size, justify="right", no_wrap=True)
-        columns.append(values)
+        # Pre-align cells: Rich's right justification strips trailing spaces.
+        columns.append([value.rjust(size) for value in values])
         used += size + 2
 
     for i, value in enumerate(index):
         style = (row_styles or {}).get(value, "")
         table.add_row(
             Text(value, style=(label_styles or {}).get(value, "")),
-            *(Text(values[i], style=style) for values in columns),
+            *(
+                Text(values[i], style=style, justify="left")
+                for values in columns
+            ),
         )
 
     omitted = len(frame.columns) - len(columns)
@@ -94,6 +112,7 @@ class ConsoleDisplay:
         preview: int = 7,
         console: Console | None = None,
         final_report: bool = True,
+        refresh_per_second: float = 10,
     ) -> None:
         if mode not in {"auto", "live", "plain"}:
             raise ValueError("display must be auto, live, or plain")
@@ -101,7 +120,13 @@ class ConsoleDisplay:
         if preview < 1 or (width is not None and width < 20):
             raise ValueError("Invalid console dimensions or completion timer")
 
+        if not isfinite(refresh_per_second) or refresh_per_second <= 0:
+            raise ValueError("refresh_per_second must be finite and positive")
+
         self.console = console or Console(width=width)
+        self.refresh_per_second = refresh_per_second
+        # Keep nominal 0.6-second half-cycles aligned to whole frames.
+        self._blink_frames = max(1, round(refresh_per_second * 0.6))
         self.enabled = enabled
         self.final_report = final_report
         self.interactive = (
@@ -132,14 +157,16 @@ class ConsoleDisplay:
         self.tables = {}
         self.title = ""
         self.live = None
+        self._animation_frame = 0
 
     def __enter__(self):
         self.session_started = monotonic()
+        self._animation_frame = 0
         if self.interactive:
             self.live = Live(
                 console=self.console,
                 get_renderable=self.render,
-                refresh_per_second=20,
+                refresh_per_second=self.refresh_per_second,
                 vertical_overflow="ellipsis",
                 transient=True,
             )
@@ -337,29 +364,28 @@ class ConsoleDisplay:
             status for name, status in rows if name not in visible
         )
         completed = hidden["done"] + hidden["failed"]
-        width = min(self.console.width, sum(self._dimensions()) + 17)
         heading = table.columns[0].header
         table.show_header = False
+        width = self.console.measure(table).maximum
         parts = [Text(f" {heading}", style="bold")]
         if completed:
-            parts.append(
-                Align.center(
-                    Text(f"{completed} completed {noun}", style="dim italic"),
-                    width=width,
-                )
+            text = Text(
+                f"{completed} completed {noun}",
+                style="dim italic",
             )
+            rule = Rule(text, style="dim")
+            constrain = Constrain(rule, width=width)
+            parts.append(constrain)
 
         parts.append(table)
         if hidden["queued"]:
-            parts.append(
-                Align.center(
-                    Text(
-                        f"{hidden['queued']} pending {noun}",
-                        style="dim italic",
-                    ),
-                    width=width,
-                )
+            text = Text(
+                f"{hidden['queued']} pending {noun}",
+                style="dim italic",
             )
+            rule = Rule(text, style="dim")
+            constrain = Constrain(rule, width=width)
+            parts.append(constrain)
 
         return Group(*parts)
 
@@ -392,7 +418,7 @@ class ConsoleDisplay:
         return table
 
     def _dimensions(self) -> tuple[int, int, int]:
-        """Share column widths across every tracker in the display."""
+        """Share column widths across trackers in the console display."""
         names = ["Experiment", "Groups", "Runs", self.run_name]
         names.extend(self.runs)
         names.extend(row[0] for row in self.runs.values())
@@ -424,6 +450,10 @@ class ConsoleDisplay:
 
         return Text(text)
 
+    def _active_style(self) -> str:
+        """Shared blink across active items in rendered console frames."""
+        return "bold" if self._animation_frame >= self._blink_frames else "dim"
+
     def _dots(self, states: Sequence[str]) -> Text:
         """Create layouts of dots representing the status of group elements.
 
@@ -443,7 +473,7 @@ class ConsoleDisplay:
                 "done": "green",
                 "failed": "red",
                 "queued": "dim",
-                "running": "bold" if int(monotonic() * 6) % 2 else "dim",
+                "running": self._active_style(),
             }[state]
             dots.append(".", style=style)
 
@@ -605,7 +635,7 @@ class ConsoleDisplay:
                 styles[group] = "green"
 
             if any(self.runs[n][1] == "running" for n in names):
-                labels[group] = "bold" if int(monotonic() * 6) % 2 else "dim"
+                labels[group] = self._active_style()
 
         tables = []
         for scope, frame in self.metric_frames.items():
@@ -626,6 +656,15 @@ class ConsoleDisplay:
         )
 
     def render(self) -> Group:
+        """Render console output region.
+
+        Note: rich waits after rendering each frame, so an independent
+        wall-clock blink schedule drifts against that refresh and can skip
+        periodically
+        """
+        self._animation_frame = (self._animation_frame + 1) % (
+            2 * self._blink_frames
+        )
         parts = []
         if self.runs and self.show_progress:
             counts = Counter(row[1] for row in self.runs.values())

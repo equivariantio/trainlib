@@ -44,7 +44,7 @@ def test_global_axes_apply_to_named_variants_and_local_axes_override():
     assert {r.config["y"] for r in runs} == {5, 6}
 
 
-def test_expansion_names_survive_axis_reordering_and_extension():
+def test_expansion_names_survive_axis_key_reordering_and_appended_choices():
     def configs(axes):
         return {
             r.config["name"]: r.config
@@ -52,8 +52,50 @@ def test_expansion_names_survive_axis_reordering_and_extension():
         }
 
     initial = configs({"x": [1, 2], "seed": [3, 4]})
-    extended = configs({"seed": [4, 3, 5], "x": [2, 1, 6]})
+    extended = configs({"seed": [4, 3, 5], "x": [1, 2, 6]})
     assert all(extended[name] == spec for name, spec in initial.items())
+    assert set(initial) == {
+        "grid/expand-0-3",
+        "grid/expand-0-4",
+        "grid/expand-1-3",
+        "grid/expand-1-4",
+    }
+
+
+def test_expansion_names_use_sorted_nonseed_coordinates():
+    runs = RunGroup(
+        ExampleRun,
+        expand={"z": ["first", "second"], "a": [[8], [16, 16]]},
+    ).expand("grid", {"seed": [7, 11]})
+    expected = {
+        f"grid/expand-{a}-{z}-{seed}"
+        for a in range(2)
+        for z in range(2)
+        for seed in [7, 11]
+    }
+    assert {r.config["name"] for r in runs} == expected
+    assert runs[0].config["factors"] == {"a": [8], "seed": 7, "z": "first"}
+
+
+def test_named_variants_keep_their_labels_when_expanded():
+    named = RunGroup(ExampleRun, {"small": {}, "default": {}})
+    assert {
+        r.config["name"] for r in named.expand("models", {"seed": [7]})
+    } == {"models/small-7", "models/default-7"}
+    runs = named.expand("models", {"seed": [7], "x": [False, 0, "0"]})
+    assert {r.config["name"] for r in runs} == {
+        f"models/{variant}-expand-{choice}-7"
+        for variant in ["small", "default"]
+        for choice in range(3)
+    }
+
+
+def test_reordered_choices_change_the_coordinates_but_not_saved_values():
+    initial = RunGroup(ExampleRun, expand={"x": [1, 2]}).expand("grid")
+    reordered = RunGroup(ExampleRun, expand={"x": [2, 1]}).expand("grid")
+    assert initial[0].config["name"] == reordered[0].config["name"]
+    assert initial[0].config["factors"]["x"] == 1
+    assert reordered[0].config["factors"]["x"] == 2
 
 
 def test_neither_style_builds_one_default_and_variants_are_exclusive():

@@ -4,7 +4,6 @@ import json
 from copy import deepcopy
 from typing import Any
 from itertools import product
-from urllib.parse import quote
 from collections.abc import Mapping, Iterator, Sequence
 
 
@@ -238,19 +237,23 @@ def apply_expansion(
     return result
 
 
-def expansion_name(variant: str, choices: Mapping[str, Any]) -> str:
+def expansion_name(
+    variant: str | None,
+    choices: Mapping[str, Any],
+    axes: Mapping[str, Sequence[Any]],
+) -> str:
     """Produce a name for a run expansion using provided factors."""
-    factors = []
+    coordinates = []
     for path, value in sorted(choices.items()):
         if path == "seed":
             continue
 
-        serialized = json.dumps(value, sort_keys=True, separators=(",", ":"))
-        encoded_path = quote(path, safe="")
-        encoded_value = quote(serialized, safe="")
-        factors.append(f"{encoded_path}={encoded_value}")
+        serialized = json.dumps(value, sort_keys=True)
+        values = [json.dumps(item, sort_keys=True) for item in axes[path]]
+        coordinates.append(str(values.index(serialized)))
 
-    suffix = ""
-    if factors:
-        suffix = "__" + "__".join(factors)
-    return variant + suffix
+    if not coordinates:
+        return "default" if variant is None else variant
+
+    prefix = "expand" if variant is None else f"{variant}-expand"
+    return f"{prefix}-{'-'.join(coordinates)}"
