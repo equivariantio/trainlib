@@ -42,8 +42,9 @@ class ReportableChannel[V, E, R](ReducableChannel[V, E, R]):
     ``ReportableChannel`` must:
 
     - Know how to encode/decode a specific value type ``V``
-    - Understand how to reduce a collection of ``V``-typed values to a ``R``
-    - Be able to map a reduction ``R`` a labeled collection of numerical values
+    - Understand how to reduce a collection of ``V``-typed values to an ``R``
+    - Be able to map a reduction ``R`` to a labeled collection of numerical
+      values
     """
 
     @classmethod

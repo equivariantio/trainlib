@@ -109,3 +109,102 @@ def test_axis_replacement_and_builder_see_concrete_values():
     assert [r.config["derived"] for r in runs] == [16, 32]
     assert [s["model"]["widths"] for s in seen] == [[8], [16]]
     assert list(expansion_choices({})) == [{}]
+
+
+def test_experiment_common_and_domain_defaults_follow_specificity(
+    tmp_path, monkeypatch
+):
+    from domainlib.environment import Environment
+    from domainlib.environments import environment_map
+
+    class Setting(Environment):
+        def __init__(self, **kwargs):
+            pass
+
+    monkeypatch.setitem(environment_map, "test_common_setting", Setting)
+    domain = {
+        "environment": {
+            "name": "test_common_setting",
+            "kwargs": {"shared": 1, "winner": 0},
+        }
+    }
+    observations = {"num_samples": 10, "split": {"train": 0.6, "val": 0.4}}
+    common = {
+        "environment": {"kwargs": {"winner": 1, "global": 2}},
+        "observations": {"num_samples": 20},
+        "model": {"keep": True, "width": 1},
+    }
+    group_common = {
+        "environment": {"kwargs": {"winner": 2}},
+        "observations": {"num_samples": 30},
+        "model": {"width": 2},
+    }
+    original = deepcopy((domain, observations, common, group_common))
+    named = RunGroup(
+        ExampleRun,
+        {
+            "plain": {},
+            "specific": {
+                "environment": {"kwargs": {"winner": 3}},
+                "observations": {"num_samples": 40},
+                "model": {"width": 3},
+            },
+        },
+        common=group_common,
+    )
+    grid = RunGroup(
+        ExampleRun, common=group_common, expand={"model.width": [4, 5]}
+    )
+    experiment = Experiment(
+        tmp_path,
+        {"named": named, "grid": grid},
+        common=common,
+        domain=domain,
+        observations=observations,
+        expand={"seed": [7]},
+    )
+    plain = experiment.runs["named/plain-7"]
+    specific = experiment.runs["named/specific-7"]
+    assert plain["environment"]["kwargs"] == {
+        "shared": 1,
+        "winner": 2,
+        "global": 2,
+    }
+    assert specific["environment"]["kwargs"]["winner"] == 3
+    assert plain["observations"]["num_samples"] == 30
+    assert specific["observations"]["num_samples"] == 40
+    assert plain["observations"]["split"] == observations["split"]
+    assert plain["model"] == {"keep": True, "width": 2}
+    assert specific["model"]["width"] == 3
+    assert {
+        r.config["model"]["width"] for r in experiment.group_runs["grid"]
+    } == {4, 5}
+    assert (domain, observations, common, group_common) == original
+    plain["environment"]["kwargs"]["global"] = 99
+    assert specific["environment"]["kwargs"]["global"] == 2
+    assert experiment.common["environment"]["kwargs"]["global"] == 2
+    assert named.common == group_common
+
+
+def test_group_common_replaces_inherited_fields_without_mutation():
+    inherited = {
+        "observations": {"count": 10, "split": {"test": 1}},
+        "optional": {"enabled": True},
+    }
+    group = RunGroup(
+        ExampleRun,
+        common={
+            "observations": {"$replace": {"count": 20}},
+            "optional": {"$none": True},
+        },
+    )
+    (run,) = group.expand("group", common=inherited)
+    assert run.config["observations"] == {"count": 20}
+    assert run.config["optional"] is None
+    assert inherited["observations"]["split"] == {"test": 1}
+
+
+@pytest.mark.parametrize("common", [[], "invalid", 1])
+def test_invalid_experiment_common_rejected(tmp_path, common):
+    with pytest.raises(TypeError, match="common"):
+        Experiment(tmp_path, {"one": RunGroup(ExampleRun)}, common=common)

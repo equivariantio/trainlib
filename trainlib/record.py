@@ -35,7 +35,7 @@ class RecordIndex:
     """Record collection with access operations.
 
     Rather than simply collecting records in a plain set, a ``RecordIndex`` is
-    meant to make them available in a flexible way without some present indexed
+    meant to make them available in a flexible way without some preset indexed
     order. Records are also associated with a particular channel, which broadly
     determines how that record type should be handled/interpreted/reduced/etc.
     """
@@ -56,9 +56,11 @@ class RecordIndex:
             self.channel(record.channel)
 
     def __len__(self) -> int:
+        """Record index length as the number of the contained records."""
         return len(self._records)
 
     def __iter__(self) -> Iterator[Record[Any]]:
+        """Provide an iterator over indexed records."""
         return iter(self._records)
 
     @overload
@@ -78,20 +80,23 @@ class RecordIndex:
         return tuple(self._channels.values())
 
     def register(self, *channels: type[Channel[Any, Any]]) -> None:
+        """Validate and register provided channel types."""
         for channel in channels:
             if not isinstance(channel, type) or not issubclass(
                 channel, Channel
             ):
                 raise TypeError("Register Channel classes, not instances")
+
             if isabstract(channel):
                 raise TypeError("Register concrete channel classes")
+
             if (
                 not isinstance(getattr(channel, "name", None), str)
                 or not channel.name
             ):
                 raise ValueError("Channels require a nonempty name")
-            existing = self._channels.get(channel.name)
 
+            existing = self._channels.get(channel.name)
             if existing is not None and existing is not channel:
                 raise ValueError(
                     f"Conflicting channel definition: {channel.name}"
@@ -100,7 +105,7 @@ class RecordIndex:
             self._channels.setdefault(channel.name, channel)
 
     def channel(self, name: str) -> type[Channel[Any, Any]]:
-        """Get a registered record channel by its name."""
+        """Get a registered record channel by name."""
         try:
             return self._channels[name]
         except KeyError as error:
@@ -200,6 +205,7 @@ class RecordIndex:
         """Apply reduction operation to records in a filtered channel."""
         if not isinstance(channel, type) or not issubclass(channel, Channel):
             raise TypeError("Reduce a registered ReducableChannel class")
+
         if not issubclass(channel, ReducableChannel):
             raise ValueError(f"Raw channel has no reducer: {channel.name}")
 

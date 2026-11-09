@@ -35,5 +35,5 @@ class LossChannel(ReportableChannel[V, V, R]):
 
     @classmethod
     def report(cls, reduction: R) -> Mapping[str, float]:
-        """Report an already named metric mapping unchanged."""
+        """Report an enumerated collection of loss terms."""
         return {f"loss_{i}": term for i, term in enumerate(reduction)}

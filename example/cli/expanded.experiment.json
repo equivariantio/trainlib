@@ -35,5 +35,8 @@
             "regression.mae",
             "regression.r2"
         ]
+    },
+    "common": {
+        "summarize_every": 5
     }
 }

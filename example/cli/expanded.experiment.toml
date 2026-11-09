@@ -1,6 +1,9 @@
 output = "example/runs/expanded-experiment"
 expand.seed = [1, 2, 3]
 
+[common]
+summarize_every = 5
+
 [domain]
 file = "domains/regression.toml"
 

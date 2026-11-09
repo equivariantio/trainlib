@@ -168,6 +168,7 @@ def test_expansion_cli_keeps_nonseed_factors_separate(tmp_path, monkeypatch):
     result = experiment.run(
         {
             "output": str(tmp_path / "grid"),
+            "common": {"label": "inherited"},
             "expand": {"seed": [1, 2]},
             "groups": {
                 "grid": {"run": "grid_evaluation", "expand": {"value": [3, 5]}}
@@ -183,3 +184,4 @@ def test_expansion_cli_keeps_nonseed_factors_separate(tmp_path, monkeypatch):
     assert all(row["seeds"] == [1, 2] for row in rows)
     manifest = json.loads((tmp_path / "grid" / "experiment.json").read_text())
     assert {s["factors"]["value"] for s in manifest["runs"].values()} == {3, 5}
+    assert all(s["label"] == "inherited" for s in manifest["runs"].values())

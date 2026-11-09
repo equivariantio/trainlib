@@ -79,6 +79,7 @@ class RunGroup[C: RunConfig]:
         name: str,
         expand: Mapping[str, Sequence[Any]] | None = None,
         *,
+        common: Mapping[str, Any] | None = None,
         environment: dict | None = None,
         observations: Mapping[str, Any] | None = None,
     ) -> list[Run[C]]:
@@ -92,11 +93,17 @@ class RunGroup[C: RunConfig]:
         combined_axes.update(self.expansion)
         axes = expansion_axes(combined_axes)
 
-        common = merge_config({}, self.common)
+        if common is not None and not isinstance(common, Mapping):
+            raise TypeError("Common configuration must be a mapping")
+
+        defaults = {}
         if environment is not None:
-            common["environment"] = deepcopy(environment)
+            defaults["environment"] = environment
         if observations is not None:
-            common["observations"] = deepcopy(dict(observations))
+            defaults["observations"] = dict(observations)
+
+        inherited = merge_config(defaults, common or {})
+        common = merge_config(inherited, self.common)
 
         runs, names = [], set()
         for variant, partial in self.variants.items():

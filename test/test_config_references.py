@@ -135,15 +135,18 @@ def test_domain_experiment_defaults_and_explicit_override():
             "environment": {"name": "sphere"},
             "experiment": {
                 "observations": {"num_samples": 96, "split": {"train": 0.5}},
+                "common": {"device": "cpu", "summarize_every": 5},
                 "summary": {"groups": ["test"]},
             },
         },
         "observations": {"$replace": {"num_samples": 64}},
+        "common": {"summarize_every": 10},
     }
     original = deepcopy(config)
     resolved = resolve_config(config)
     assert resolved["observations"] == {"num_samples": 64}
     assert resolved["summary"] == {"groups": ["test"]}
+    assert resolved["common"] == {"device": "cpu", "summarize_every": 10}
     assert config == original
 
 

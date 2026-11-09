@@ -36,6 +36,7 @@ class ExperimentConfig(TypedDict, total=False):
     """Named run groups sharing an output root and default seed schedule."""
 
     output: str
+    common: RunConfig
     expand: dict[str, list[Any]]
     groups: dict[str, RunGroupConfig | FileReference]
     domain: dict[str, Any] | FileReference
@@ -72,15 +73,22 @@ def resolve_config(
     if "domain" in config:
         config["domain"] = read_reference(config["domain"], base_dir)
 
-    for name in ("domain", "observations"):
+    for name in ("domain", "observations", "common"):
         if not isinstance(config.get(name, {}), dict):
             raise ValueError(f"Experiment {name} must be a mapping")
 
     defaults = config.get("domain", {}).get("experiment", {})
-    allowed_defaults = {"observations", "summary", "plotter", "tabulator"}
+    allowed_defaults = {
+        "common",
+        "observations",
+        "summary",
+        "plotter",
+        "tabulator",
+    }
     if not isinstance(defaults, dict) or defaults.keys() - allowed_defaults:
         raise ValueError(
-            "Supported defaults: observations, summary, plotter, tabulator"
+            "Supported defaults: common, observations, summary, "
+            "plotter, tabulator"
         )
 
     for key, value in defaults.items():
@@ -170,6 +178,7 @@ def run(
     experiment = Experiment(
         directory,
         groups,
+        common=config.get("common"),
         expand=config.get("expand"),
         domain=config.get("domain"),
         observations=config.get("observations"),
