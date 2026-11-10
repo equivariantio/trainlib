@@ -230,9 +230,9 @@ class Experiment:
                 preview=preview,
             ) as output,
         ):
-            output.set_runs(specs)
             output.show_progress = progress
             output.show_metrics = console
+            output.set_runs(specs)
             for name, group in self.groups.items():
                 result = group.execute(
                     self.group_runs[name],

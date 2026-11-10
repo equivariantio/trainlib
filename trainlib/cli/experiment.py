@@ -285,7 +285,9 @@ def register_parser(subparsers: _SubParsersAction) -> None:
         "--quiet", action="store_true", help="Hide progress and console tables"
     )
     parser.add_argument(
-        "--display", choices=("auto", "live", "plain"), default="auto"
+        "--display",
+        choices=("auto", "live", "inline", "plain"),
+        default="auto",
     )
     parser.add_argument("--width", type=int)
     parser.add_argument("--preview", type=int, default=7)

@@ -6,7 +6,9 @@ import pandas as pd
 import pytest
 from rich.console import Console
 
-from trainlib.utils.console import compact_table, ConsoleDisplay
+from trainlib.utils.console import ConsoleDisplay
+from trainlib.console.tables import compact_table
+from trainlib.console.training import TrainingView
 
 
 def test_compact_metrics_keep_width_and_mark_omissions():
@@ -123,7 +125,7 @@ def test_run_counter_is_not_ellipsized():
 
 @pytest.mark.parametrize("width", [60, 120])
 def test_restore_completed_run_and_fixed_timer(monkeypatch, width):
-    import trainlib.utils.console as console_module
+    import trainlib.console.training as console_module
 
     now = [100.0]
     monkeypatch.setattr(console_module, "monotonic", lambda: now[0])
@@ -143,7 +145,7 @@ def test_restore_completed_run_and_fixed_timer(monkeypatch, width):
 
 
 def test_run_timer_stops_on_completion(monkeypatch):
-    import trainlib.utils.console as console_module
+    import trainlib.console.training as console_module
 
     now = [10.0]
     monkeypatch.setattr(console_module, "monotonic", lambda: now[0])
@@ -166,3 +168,33 @@ def test_human_readable_timers():
         (3600, "1h"),
     ]:
         assert ConsoleDisplay._timer(seconds, True).plain == expected
+
+
+def test_training_snapshot_preserves_metric_aggregation():
+    console = Console(file=StringIO(), width=100)
+    display = ConsoleDisplay(mode="plain", console=console)
+    display.set_runs(
+        [
+            {"name": "a", "variant": "model"},
+            {"name": "b", "variant": "model"},
+        ]
+    )
+    display.completed_scores("a", {"test": {"mse": 2.0}})
+    display.completed_scores("b", {"test": {"mse": 4.0}})
+    view = TrainingView(console=console)
+    view.restore(display.snapshot())
+    assert view.metric_frames["test"].loc["model", "mse"] == 3.0
+
+
+def test_standalone_tables_roundtrip_through_presentation_state():
+    console = Console(file=StringIO(), width=100)
+    display = ConsoleDisplay(mode="plain", console=console)
+    frame = pd.DataFrame({"mse": [0.2, 0.1]}, index=[1, 2])
+    frame.index.name = "epoch"
+    display.summary({"val": frame}, "Validation")
+    snapshot = display.snapshot()
+    view = TrainingView(console=console)
+    view.restore(snapshot)
+    pd.testing.assert_frame_equal(view.tables["val"], frame)
+    snapshot["tables"]["val"]["data"][0][0] = 99
+    assert display.tables["val"].iloc[0, 0] == 0.2

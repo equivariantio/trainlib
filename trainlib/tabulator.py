@@ -14,7 +14,7 @@ from trainlib.utils.tables import (
     write_summary,
     write_publication_table,
 )
-from trainlib.utils.console import compact_table
+from trainlib.console.tables import compact_table
 from trainlib.utils.artifacts import write_bytes
 
 
