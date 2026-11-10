@@ -116,7 +116,7 @@ class TrainingView(ConsoleView):
                 self.console.print(self.group_view(final=True))
 
                 if self.show_metrics:
-                    self.console.print(self.experiment_metrics())
+                    self.console.print(self.experiment_metrics(final=True))
             elif self.interactive and self.tables:
                 self.console.print(self.metric_view())
 
@@ -231,32 +231,34 @@ class TrainingView(ConsoleView):
         """Center active items and borrow spare slots from either side."""
         return preview_rows(rows, self.preview)
 
-    def group_view(self, *, final: bool = False):
-        """Render group summaries independently of the individual run view."""
+    def _group_rows(self) -> list[tuple[str, str]]:
+        """Share group ordering and statuses across progress and metrics."""
         groups = {}
         for group, status, _ in self.runs.values():
-            groups.setdefault(group, Counter())[status] += 1
+            groups.setdefault(group, set()).add(status)
 
-        rows = [
-            (
-                name,
-                "running"
-                if counts["running"]
-                else "queued"
-                if counts["queued"]
-                else "failed"
-                if counts["failed"]
-                else "done",
-            )
-            for name, counts in groups.items()
+        return [
+            (name, self._group_status(states))
+            for name, states in groups.items()
         ]
+
+    @staticmethod
+    def _group_status(states: set[str]) -> str:
+        for status in ("running", "queued", "failed"):
+            if status in states:
+                return status
+        return "done"
+
+    def group_view(self, *, final: bool = False):
+        """Render group summaries."""
+        rows = self._group_rows()
         visible = [
             name for name, _ in (rows if final else self._preview_rows(rows))
         ]
 
         group_table = self._tracker("Groups", visible)
         for name in visible:
-            self._aggregate_row(group_table, name, groups[name])
+            self._aggregate_row(group_table, name)
 
         return self._preview_block(group_table, rows, visible, "groups")
 
@@ -340,10 +342,11 @@ class TrainingView(ConsoleView):
         """
         return dots(states, self._dimensions()[1], self._active_style())
 
-    def _aggregate_row(self, table: Table, name: str, counts: Counter) -> None:
+    def _aggregate_row(self, table: Table, name: str) -> None:
         states = [
             status for group, status, _ in self.runs.values() if group == name
         ]
+        counts = Counter(states)
         members = [n for n, row in self.runs.items() if row[0] == name]
         times = [self.run_seconds(n) for n in members]
         known = [value for value in times if value is not None]
@@ -489,9 +492,11 @@ class TrainingView(ConsoleView):
 
         self.metric_frames = frames
 
-    def experiment_metrics(self) -> Group | Text:
+    def experiment_metrics(self, *, final: bool = False) -> Group | Text:
         """Render cached means with completion and activity color styles."""
-        groups = list(dict.fromkeys(row[0] for row in self.runs.values()))
+        rows = self._group_rows()
+        selected = rows if final else self._preview_rows(rows)
+        groups = [name for name, _ in selected]
         styles, labels = {}, {}
         for group in groups:
             names = [n for n, row in self.runs.items() if row[0] == group]
@@ -507,7 +512,7 @@ class TrainingView(ConsoleView):
         for scope, frame in self.metric_frames.items():
             tables.append(
                 compact_table(
-                    frame,
+                    frame.reindex(groups),
                     self.console.width,
                     title=f"Final metrics · {scope} (means)",
                     row_styles=styles,
@@ -533,22 +538,8 @@ class TrainingView(ConsoleView):
         )
         parts = []
         if self.runs and self.show_progress:
-            counts = Counter(row[1] for row in self.runs.values())
             experiment = self._tracker("", ["Experiment"])
-            groups = {}
-            for group, status, _ in self.runs.values():
-                groups.setdefault(group, []).append(status)
-
-            states = [
-                "running"
-                if "running" in items
-                else "queued"
-                if "queued" in items
-                else "failed"
-                if "failed" in items
-                else "done"
-                for items in groups.values()
-            ]
+            states = [status for _, status in self._group_rows()]
             experiment.add_row(
                 Text("Experiment"),
                 self._dots(states),
