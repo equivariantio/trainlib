@@ -62,7 +62,7 @@ def _prepare_component(
     if not isinstance(description, dict) or not isinstance(
         description.get("name"), str
     ):
-        raise ValueError(f"TrainRun requires a named {kind} description")
+        raise ValueError(f"Provide a named {kind} description")
 
     if description.keys() - {"name", "kwargs"}:
         raise ValueError(f"Unknown {kind} description fields")

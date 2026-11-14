@@ -9,11 +9,11 @@ from argparse import _SubParsersAction
 from trainlib.run import Component, RunConfig
 from trainlib.runs import run_map
 from trainlib.plotters import plotter_map
-from trainlib.run_group import RunGroup
 from trainlib.cli.config import add_parameters, read_reference, read_parameters
 from trainlib.experiment import Experiment, AnalysisKwargs
+from trainlib.run_groups import run_group_map
 from trainlib.tabulators import tabulator_map
-from trainlib.construction import get_cls_from_map
+from trainlib.construction import get_cls_from_map, _prepare_component
 from trainlib.utils.config import merge_config
 
 
@@ -24,10 +24,11 @@ class RunGroupConfig(TypedDict, total=False):
     common: RunConfig
     variants: dict[str, RunConfig]
     expand: dict[str, list[Any]]
+    execution: Component
 
 
 class FileReference(TypedDict):
-    """Path to a JSON/TOML document, relative to the containing file."""
+    """Path to a JSON/TOML document, relative to a parent config file."""
 
     file: str
 
@@ -128,11 +129,25 @@ def run(
             raise ValueError(f"Invalid run group configuration: {name}")
 
         cls = get_cls_from_map(run_map, description.get("run", "train"), "run")
-        groups[name] = RunGroup(
+        execution = description.get("execution", {"name": "serial"})
+        _prepare_component(execution, run_group_map, "execution")
+        group_cls = get_cls_from_map(
+            run_group_map, execution["name"], "run group execution"
+        )
+
+        execution_kwargs = execution["kwargs"]
+        reserved = {"run_cls", "variants", "common", "expand", "build"}
+        if execution_kwargs.keys() & reserved:
+            raise ValueError(
+                "Execution kwargs cannot override run group configuration"
+            )
+
+        groups[name] = group_cls(
             cls,
             description.get("variants"),
             common=description.get("common"),
             expand=description.get("expand"),
+            **execution_kwargs,
         )
 
     for field in ("metadata", "comparisons", "summary"):

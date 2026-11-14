@@ -25,8 +25,8 @@ from trainlib.construction import (
     construct_component,
 )
 from trainlib.utils.config import merge_config
-from trainlib.utils.console import ConsoleDisplay
 from trainlib.utils.session import preserve_rng_state
+from trainlib.console.output import RunOutput
 from trainlib.components.loss import loss_comp_map
 from trainlib.utils.artifacts import write_json
 from trainlib.constructions.data import prepare_data, construct_data
@@ -324,7 +324,7 @@ class TrainRun(Run[TrainRunConfig]):
         observations: Mapping[str, Any],
         progress: bool,
         console: bool,
-        output: ConsoleDisplay,
+        output: RunOutput,
     ) -> tuple[RecordIndex, Scores]:
         """Build components and execute the provided run spec."""
         spec = self.config

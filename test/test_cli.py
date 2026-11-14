@@ -12,6 +12,26 @@ from trainlib.runs.train import TrainRun
 EXAMPLES = Path(__file__).resolve().parents[1] / "example" / "cli"
 
 
+def test_multiprocessing_execution_runs_standard_training_from_config(
+    tmp_path,
+):
+    config = json.loads((EXAMPLES / "run.json").read_text())
+    group = config["groups"]["training"]
+    group["execution"] = {
+        "name": "multiprocessing",
+        "kwargs": {"max_workers": 1},
+    }
+    common = group["common"]
+    common["data"]["dataset"]["kwargs"]["num_samples"] = 12
+    common["estimator"]["kwargs"]["verbose"] = False
+    common["reporter"]["kwargs"].update(tensorboard=False)
+    common.update(max_epochs=1, chkpt_every=1)
+    config["summary"] = {"plots": False, "resamples": 10}
+    result = experiment.run(config, output=tmp_path / "parallel", quiet=True)
+    assert len(result["completed"]) == 1
+    assert list((tmp_path / "parallel").glob("runs/*/attempt-*/state.pt"))
+
+
 def test_cli_dispatches_non_training_experiment(tmp_path, monkeypatch):
     from trainlib.run import Run
     from trainlib.runs import run_map

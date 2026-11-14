@@ -15,7 +15,7 @@ from domainlib.environment import Environment
 from trainlib.record import RecordIndex
 from trainlib.channel import Channel
 from trainlib.utils.config import merge_config
-from trainlib.utils.console import ConsoleDisplay
+from trainlib.console.output import RunOutput
 from trainlib.utils.artifacts import (
     read_json,
     write_json,
@@ -133,7 +133,7 @@ class Run[C: RunConfig](ABC):
         observations: Mapping[str, Any],
         progress: bool,
         console: bool,
-        output: ConsoleDisplay,
+        output: RunOutput,
     ) -> tuple[RecordIndex, Scores]:
         """Construct and execute the trial, returning records and final scores.
 

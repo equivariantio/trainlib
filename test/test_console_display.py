@@ -7,6 +7,7 @@ import pytest
 from rich.console import Console
 
 from trainlib.utils.console import ConsoleDisplay
+from trainlib.console.output import RunProgress
 from trainlib.console.tables import compact_table
 from trainlib.console.training import TrainingView
 
@@ -198,3 +199,54 @@ def test_standalone_tables_roundtrip_through_presentation_state():
     pd.testing.assert_frame_equal(view.tables["val"], frame)
     snapshot["tables"]["val"]["data"][0][0] = 99
     assert display.tables["val"].iloc[0, 0] == 0.2
+
+
+def test_parallel_progress_preserves_other_rows_and_epoch_markers():
+    display = ConsoleDisplay(enabled=False)
+    display.set_runs([{"name": "a"}, {"name": "b"}])
+    display.status("a", "running")
+    display.status("b", "running")
+    display.apply_progress("a", RunProgress(epoch=4, stagnant={1, 3}))
+    display.apply_progress("b", RunProgress(epoch=2, stagnant={2}))
+    assert display.epochs["a"][0] == 4
+    assert display.stagnant == {"a": {1, 3}, "b": {2}}
+
+
+def test_preview_uses_finish_order_and_limits_active_rows(monkeypatch):
+    import trainlib.console.training as console_module
+
+    now = [0.0]
+    monkeypatch.setattr(console_module, "monotonic", lambda: now[0])
+    display = ConsoleDisplay(enabled=False, preview=3)
+    display.set_runs([{"name": str(i)} for i in range(7)])
+    for i in (4, 3, 2, 1, 0):
+        now[0] += 1
+        display.status(str(i), "done")
+    display.status("5", "running")
+    assert display._run_rows() == [
+        ("0", "done"),
+        ("5", "running"),
+        ("6", "queued"),
+    ]
+    for name in ("0", "1", "2", "3"):
+        display.status(name, "running")
+    assert len(display._run_rows()) == 3
+    with display.console.capture() as capture:
+        display.console.print(display.run_view())
+    assert "2 other active runs" in capture.get()
+
+
+def test_group_timer_merges_overlapping_intervals_and_restores_them():
+    display = ConsoleDisplay(enabled=False)
+    display.set_runs(
+        [
+            {"name": "a", "variant": "group"},
+            {"name": "b", "variant": "group"},
+        ]
+    )
+    display.restore_run("a", 2, 10, window=(100, 110))
+    display.restore_run("b", 2, 10, window=(105, 115))
+    assert display._group_seconds(["a", "b"]) == 15
+    view = TrainingView(enabled=False)
+    view.restore(display.snapshot())
+    assert view._group_seconds(["a", "b"]) == 15

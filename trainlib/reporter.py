@@ -16,6 +16,7 @@ from trainlib.objective import ObjectiveData
 from trainlib.tabulator import Tabulator
 from trainlib.utils.module import ModelWrapper
 from trainlib.utils.console import ConsoleDisplay
+from trainlib.console.output import RunOutput
 
 
 class ReporterKwargs(TypedDict, total=False):
@@ -50,7 +51,7 @@ class Reporter[D: ObjectiveData, O]:
         run_label: str = "",
         display: str = "auto",
         width: int | None = None,
-        output: ConsoleDisplay | None = None,
+        output: RunOutput | None = None,
         metadata: Mapping[str, Any] | None = None,
     ) -> None:
         self.run_label = run_label
@@ -134,7 +135,7 @@ class Reporter[D: ObjectiveData, O]:
         session: str,
         epoch: int,
         writer: SummaryWriter | None,
-        output: ConsoleDisplay | None = None,
+        output: RunOutput | None = None,
     ) -> None:
         """Export numeric columns from all reportable channels."""
         report = self.tabulator_type(records)
@@ -171,7 +172,7 @@ class ReportingSession[D: ObjectiveData, O]:
         reporter: Reporter[D, O],
         name: str,
         writer: SummaryWriter | None,
-        output: ConsoleDisplay,
+        output: RunOutput,
         summarize_every: int,
         start_position: int = 0,
     ) -> None:

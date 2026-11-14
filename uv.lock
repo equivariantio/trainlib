@@ -436,7 +436,7 @@ wheels = [
 
 [[package]]
 name = "domainlib"
-version = "0.3.0"
+version = "0.3.1"
 source = { registry = "https://git.ord.sh/api/packages/eqv-pkg/pypi/simple/" }
 dependencies = [
     { name = "colorama" },
@@ -445,9 +445,9 @@ dependencies = [
     { name = "torch" },
     { name = "tqdm" },
 ]
-sdist = { url = "https://git.ord.sh/api/packages/eqv-pkg/pypi/files/domainlib/0.3.0/domainlib-0.3.0.tar.gz", hash = "sha256:f066fa24fd07ba13c4d70b24f0e5b44d9141b0ba84a70333b974d8592303a9a3" }
+sdist = { url = "https://git.ord.sh/api/packages/eqv-pkg/pypi/files/domainlib/0.3.1/domainlib-0.3.1.tar.gz", hash = "sha256:85cac887e00b84106c2354bcaa6f549e24c77c9337cc6339cadc04b647d52284" }
 wheels = [
-    { url = "https://git.ord.sh/api/packages/eqv-pkg/pypi/files/domainlib/0.3.0/domainlib-0.3.0-py3-none-any.whl", hash = "sha256:ce44c22a34928d976c47afabdfc301e6ac3920e2a1bde8e4cb47ae19764b503d" },
+    { url = "https://git.ord.sh/api/packages/eqv-pkg/pypi/files/domainlib/0.3.1/domainlib-0.3.1-py3-none-any.whl", hash = "sha256:fafa0f41839461b75b5fd17d1823ce95b8fd9375fc1d364407f8d0e5c3bd3cab" },
 ]
 
 [[package]]
@@ -2038,7 +2038,7 @@ wheels = [
 
 [[package]]
 name = "trainlib"
-version = "0.9.1"
+version = "0.9.2"
 source = { editable = "." }
 dependencies = [
     { name = "colorama" },
@@ -2072,7 +2072,7 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "colorama", specifier = ">=0.4.6" },
-    { name = "domainlib", specifier = ">=0.3.0", index = "https://git.ord.sh/api/packages/eqv-pkg/pypi/simple/" },
+    { name = "domainlib", specifier = ">=0.3.1", index = "https://git.ord.sh/api/packages/eqv-pkg/pypi/simple/" },
     { name = "furo", marker = "extra == 'doc'" },
     { name = "ipykernel", marker = "extra == 'dev'" },
     { name = "keyring", marker = "extra == 'test'" },

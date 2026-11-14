@@ -5,8 +5,6 @@ from typing import Any
 from pathlib import Path
 from collections.abc import Mapping, Callable, Sequence
 
-from domainlib.environments import construct_environment
-
 from trainlib.run import Run, RunStore, RunConfig
 from trainlib.record import RecordIndex
 from trainlib.utils.config import (
@@ -16,9 +14,9 @@ from trainlib.utils.config import (
     apply_expansion,
     expansion_choices,
 )
+from trainlib.execution.run import execute_run, write_progress
 from trainlib.utils.console import ConsoleDisplay
-from trainlib.utils.session import seed_all_backends, preserve_rng_state
-from trainlib.utils.artifacts import read_json, write_json
+from trainlib.utils.artifacts import read_json
 
 
 class RunGroup[C: RunConfig]:
@@ -167,66 +165,29 @@ class RunGroup[C: RunConfig]:
             spec = run.config
             run_key = store.run_key(spec)
 
-            # skip the run config if it's already been completed
-            if store.result(spec) is not None:
+            if self.restore(run, store, output):
                 completed.append(run_key)
-                output.completed_scores(spec["name"], store.result(spec) or {})
-                directory = store.attempt_directory(spec)
-
-                # run result available so attempt directory must exist
-                assert directory is not None
-
-                metadata_path = directory / "progress.json"
-                if metadata_path.exists():
-                    metadata = read_json(metadata_path)
-                else:
-                    records_json = read_json(directory / "records.json")
-                    records = records_json["records"]
-                    epochs = [
-                        r["epoch"] for r in records if r["session"] != "final"
-                    ]
-                    metadata = {"epochs": max(epochs, default=0)}
-
-                output.restore_run(
-                    spec["name"],
-                    metadata["epochs"],
-                    metadata.get("seconds"),
-                )
                 continue
 
             output.status(spec["name"], "running")
             try:
                 with store.attempt(spec) as directory:
-                    # seed globally once and restore RNG after env construction
-                    seed_all_backends(spec["seed"])
-                    with preserve_rng_state():
-                        environment = construct_environment(
-                            spec.get("environment")
-                        )
-
-                    records, scores = run.execute(
+                    records, scores = execute_run(
+                        run,
                         directory,
-                        environment=environment,
-                        observations=deepcopy(spec.get("observations", {})),
+                        output,
                         progress=progress,
                         console=console,
-                        output=output,
                     )
 
                     store.save(directory, records, scores)
                     write_run(records, directory)
 
-                    epoch_list = [
-                        r.epoch for r in records if r.session != "final"
-                    ]
-                    epochs = max(epoch_list, default=0)
-
-                    write_json(
-                        directory / "progress.json",
-                        {
-                            "epochs": epochs,
-                            "seconds": output.run_seconds(spec["name"]),
-                        },
+                    write_progress(
+                        directory,
+                        records,
+                        output.run_seconds(spec["name"]),
+                        output.run_window(spec["name"]),
                     )
             except Exception as error:
                 failures[run_key] = str(error)
@@ -238,6 +199,9 @@ class RunGroup[C: RunConfig]:
 
                 if not continue_on_error:
                     raise
+            except BaseException:
+                output.status(spec["name"], "interrupted")
+                raise
             else:
                 completed.append(run_key)
 
@@ -245,3 +209,32 @@ class RunGroup[C: RunConfig]:
                 output.status(spec["name"], "done")
 
         return {"completed": completed, "failures": failures}
+
+    def restore(
+        self, run: Run[C], store: RunStore, output: ConsoleDisplay
+    ) -> bool:
+        """Restore a completed run's scores and progress when resuming."""
+        spec = run.config
+        scores = store.result(spec)
+        if scores is None:
+            return False
+
+        directory = store.attempt_directory(spec)
+        assert directory is not None
+        metadata_path = directory / "progress.json"
+        if metadata_path.exists():
+            metadata = read_json(metadata_path)
+        else:
+            records = read_json(directory / "records.json")["records"]
+            epochs = (r["epoch"] for r in records if r["session"] != "final")
+            metadata = {"epochs": max(epochs, default=0)}
+
+        output.completed_scores(spec["name"], scores)
+        output.restore_run(
+            spec["name"],
+            metadata["epochs"],
+            metadata.get("seconds"),
+            window=metadata.get("window"),
+        )
+
+        return True

@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 from math import isfinite
-from time import monotonic
+from time import time, monotonic
 from typing import Any
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -14,6 +14,7 @@ from rich.console import Group, Console
 from domainlib.console.view import ConsoleView
 from domainlib.console.layout import dots, timer, queue_block, preview_rows
 
+from trainlib.console.output import RunProgress
 from trainlib.console.tables import compact_table
 
 
@@ -65,6 +66,7 @@ class TrainingView(ConsoleView):
         self.runs: dict[str, tuple[str, str, float]] = {}
         self.started = {}
         self.elapsed = {}
+        self.windows = {}
         self.restored = set()
         self.session_started = monotonic()
         self.session_elapsed = None
@@ -94,6 +96,7 @@ class TrainingView(ConsoleView):
         self.session_elapsed = monotonic() - self.session_started
         for name in list(self.started):
             self.elapsed[name] = monotonic() - self.started.pop(name)
+            self.windows[name] = (self.windows[name][0], time())
 
     def report(self, interrupted=False):
         if self.enabled and self.final_report:
@@ -139,9 +142,17 @@ class TrainingView(ConsoleView):
         now = monotonic()
         self.runs[name] = (self.runs[name][0], status, now)
         if status == "running":
-            self.started[name] = now
+            if name not in self.started:
+                self.started[name] = now
+                self.windows[name] = (time(), None)
         elif name in self.started:
             self.elapsed[name] = now - self.started.pop(name)
+            self.windows[name] = (self.windows[name][0], time())
+        elif (
+            status in {"done", "failed", "interrupted"}
+            and name not in self.restored
+        ):
+            self.windows.setdefault(name, (time(), time()))
 
         if status == "running":
             self.run_name = name
@@ -156,19 +167,42 @@ class TrainingView(ConsoleView):
         self._changed(force=True)
 
     def restore_run(
-        self, name: str, epochs: int, seconds: float | None
+        self,
+        name: str,
+        epochs: int,
+        seconds: float | None,
+        *,
+        window: tuple[float, float] | None = None,
     ) -> None:
         """Restore a completed run attempt."""
         self.epochs[name] = (epochs, epochs)
         self.horizons[name] = epochs
         self.elapsed[name] = seconds
+        self.windows[name] = window
         self.restored.add(name)
         self.status(name, "done")
 
     def run_seconds(self, name: str) -> float | None:
-        if name in self.started:
-            return monotonic() - self.started[name]
+        started = self.started.get(name)
+        if started is not None:
+            return monotonic() - started
         return self.elapsed.get(name)
+
+    def run_window(self, name: str) -> tuple[float, float] | None:
+        """Return a wall-clock interval for recording and group aggregation."""
+        window = self.windows.get(name)
+        if window is None:
+            return None
+        start, end = window
+        return start, time() if end is None else end
+
+    def apply_progress(self, name: str, progress: RunProgress) -> None:
+        """Merge one worker's absolute progress into its run row."""
+        self.epochs[name] = (progress.epoch, progress.max_epochs)
+        self.horizons[name] = progress.horizon
+        self.stagnant[name] = progress.stagnant.copy()
+        self.details[name] = [progress.phase, progress.count, progress.total]
+        self._changed(force=False)
 
     @staticmethod
     def _timer(seconds: float | None, active: bool) -> Text:
@@ -178,9 +212,9 @@ class TrainingView(ConsoleView):
         self, label: str, total: int | None, *, name: str = ""
     ) -> None:
         if not self.runs:
-            self.started.setdefault(
-                name or self.run_name or "run", monotonic()
-            )
+            run_name = name or self.run_name or "run"
+            self.started.setdefault(run_name, monotonic())
+            self.windows.setdefault(run_name, (time(), None))
         self.phase, self.total, self.count, self.loss = label, total, 0, None
         self.details[name or self.run_name or "run"] = [label, 0, total]
 
@@ -229,7 +263,15 @@ class TrainingView(ConsoleView):
         self, rows: Sequence[tuple[str, str]]
     ) -> list[tuple[str, str]]:
         """Center active items and borrow spare slots from either side."""
-        return preview_rows(rows, self.preview)
+        completed = {}
+        for name, (group, status, changed) in self.runs.items():
+            if status in {"done", "failed", "interrupted"}:
+                window = self.windows.get(name)
+                end = window[1] if window is not None else 0.0
+                finished = (end, changed)
+                completed[name] = finished
+                completed[group] = max(completed.get(group, (0, 0)), finished)
+        return preview_rows(rows, self.preview, completed_order=completed)
 
     def _group_rows(self) -> list[tuple[str, str]]:
         """Share group ordering and statuses across progress and metrics."""
@@ -244,7 +286,7 @@ class TrainingView(ConsoleView):
 
     @staticmethod
     def _group_status(states: set[str]) -> str:
-        for status in ("running", "queued", "failed"):
+        for status in ("running", "queued", "failed", "interrupted"):
             if status in states:
                 return status
         return "done"
@@ -322,8 +364,9 @@ class TrainingView(ConsoleView):
     @staticmethod
     def _counts(counts: Counter) -> Text:
         text = f"{counts['done']} / {sum(counts.values())}"
-        if counts["failed"]:
-            text += f" (failed: {counts['failed']})"
+        failures = counts["failed"] + counts["interrupted"]
+        if failures:
+            text += f" (failed: {failures})"
 
         return Text(text)
 
@@ -348,12 +391,7 @@ class TrainingView(ConsoleView):
         ]
         counts = Counter(states)
         members = [n for n, row in self.runs.items() if row[0] == name]
-        times = [self.run_seconds(n) for n in members]
-        known = [value for value in times if value is not None]
-        unknown_past = any(
-            n in self.restored and self.run_seconds(n) is None for n in members
-        )
-        seconds = sum(known) if known and not unknown_past else None
+        seconds = self._group_seconds(members)
         table.add_row(
             Text(name),
             self._dots(states),
@@ -363,6 +401,30 @@ class TrainingView(ConsoleView):
             if not counts["running"] and not counts["queued"]
             else None,
         )
+
+    def _group_seconds(self, members: Sequence[str]) -> float | None:
+        """Measure active wall time by merging overlapping run intervals."""
+        unknown = (
+            name in self.restored and self.windows.get(name) is None
+            for name in members
+        )
+        if any(unknown):
+            return None
+
+        windows = [self.run_window(n) for n in members]
+        intervals = sorted(window for window in windows if window is not None)
+        if not intervals:
+            return None
+
+        seconds = 0.0
+        start, end = intervals[0]
+        for left, right in intervals[1:]:
+            if left > end:
+                seconds += end - start
+                start = left
+            end = max(end, right)
+
+        return seconds + end - start
 
     def training_progress(
         self,
@@ -404,7 +466,7 @@ class TrainingView(ConsoleView):
             for name, status in rows:
                 completed, total = self.epochs.get(name, (0, 0))
                 horizon = self.horizons.get(name, total)
-                if status in {"done", "failed"}:
+                if status in {"done", "failed", "interrupted"}:
                     horizon = completed
 
                 red = self.stagnant.get(name, set())
@@ -422,7 +484,7 @@ class TrainingView(ConsoleView):
                     self._run_detail(name, completed, horizon),
                     self._timer(self.run_seconds(name), status == "running"),
                     style="dim italic"
-                    if status in {"done", "failed"}
+                    if status in {"done", "failed", "interrupted"}
                     else None,
                 )
 
@@ -510,13 +572,25 @@ class TrainingView(ConsoleView):
 
         tables = []
         for scope, frame in self.metric_frames.items():
+            table = compact_table(
+                frame.reindex(groups),
+                self.console.width,
+                row_styles=styles,
+                label_styles=labels,
+            )
+            heading = Text(
+                f"Final metrics · {scope} (means)",
+                style="table.title",
+                justify="center",
+            )
             tables.append(
-                compact_table(
-                    frame.reindex(groups),
-                    self.console.width,
-                    title=f"Final metrics · {scope} (means)",
-                    row_styles=styles,
-                    label_styles=labels,
+                queue_block(
+                    self.console,
+                    table,
+                    rows,
+                    groups,
+                    "groups",
+                    heading=heading,
                 )
             )
 
@@ -551,7 +625,7 @@ class TrainingView(ConsoleView):
                     self.session_elapsed is None,
                 ),
                 style="dim italic"
-                if all(s in {"done", "failed"} for s in states)
+                if all(s in {"done", "failed", "interrupted"} for s in states)
                 else None,
             )
             parts.extend((experiment, Text(""), self.group_view(), Text("")))
@@ -567,6 +641,7 @@ class TrainingView(ConsoleView):
         "runs",
         "started",
         "elapsed",
+        "windows",
         "restored",
         "session_started",
         "session_elapsed",
