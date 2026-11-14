@@ -200,7 +200,7 @@ def test_experiment_common_and_domain_defaults_follow_specificity(
     experiment = Experiment(
         tmp_path,
         {"named": named, "grid": grid},
-        common=common,
+        run_common=common,
         domain=domain,
         observations=observations,
         expand={"seed": [7]},
@@ -224,7 +224,7 @@ def test_experiment_common_and_domain_defaults_follow_specificity(
     assert (domain, observations, common, group_common) == original
     plain["environment"]["kwargs"]["global"] = 99
     assert specific["environment"]["kwargs"]["global"] == 2
-    assert experiment.common["environment"]["kwargs"]["global"] == 2
+    assert experiment.run_common["environment"]["kwargs"]["global"] == 2
     assert named.common == group_common
 
 
@@ -249,4 +249,4 @@ def test_group_common_replaces_inherited_fields_without_mutation():
 @pytest.mark.parametrize("common", [[], "invalid", 1])
 def test_invalid_experiment_common_rejected(tmp_path, common):
     with pytest.raises(TypeError, match="common"):
-        Experiment(tmp_path, {"one": RunGroup(ExampleRun)}, common=common)
+        Experiment(tmp_path, {"one": RunGroup(ExampleRun)}, run_common=common)

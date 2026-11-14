@@ -1,7 +1,7 @@
 output = "example/runs/expanded-experiment"
 expand.seed = [1, 2, 3]
 
-[common]
+[run_common]
 summarize_every = 5
 
 [domain]

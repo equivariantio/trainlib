@@ -90,7 +90,7 @@ class Experiment:
         output: str | Path,
         groups: Mapping[str, RunGroup],
         *,
-        common: Mapping[str, Any] | None = None,
+        run_common: Mapping[str, Any] | None = None,
         expand: Mapping[str, Sequence[Any]] | None = None,
         domain: Mapping[str, Any] | None = None,
         observations: Mapping[str, Any] | None = None,
@@ -114,7 +114,7 @@ class Experiment:
                 raise ValueError(message)
 
         input_configs = (
-            ("common", common),
+            ("run_common", run_common),
             ("domain", domain),
             ("observations", observations),
         )
@@ -138,16 +138,16 @@ class Experiment:
         if observations is not None:
             defaults["observations"] = self.observations
 
-        self.common = merge_config(defaults, common or {})
-        if not isinstance(self.common, dict):
-            raise ValueError("Experiment common must resolve to a mapping")
+        self.run_common = merge_config(defaults, run_common or {})
+        if not isinstance(self.run_common, dict):
+            raise ValueError("Experiment run_common must resolve to a mapping")
 
         self.group_runs: dict[str, list[Run[Any]]] = {}
         for name, group in self.groups.items():
             self.group_runs[name] = group.expand(
                 name,
                 self.expansion,
-                common=self.common,
+                common=self.run_common,
             )
         self.runs: dict[str, RunConfig] = {}
         for runs in self.group_runs.values():

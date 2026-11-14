@@ -9,7 +9,12 @@ from argparse import _SubParsersAction
 from trainlib.run import Component, RunConfig
 from trainlib.runs import run_map
 from trainlib.plotters import plotter_map
-from trainlib.cli.config import add_parameters, read_reference, read_parameters
+from trainlib.cli.config import (
+    add_parameters,
+    read_reference,
+    read_parameters,
+    _overlay_reference,
+)
 from trainlib.experiment import Experiment, AnalysisKwargs
 from trainlib.run_groups import run_group_map
 from trainlib.tabulators import tabulator_map
@@ -37,7 +42,8 @@ class ExperimentConfig(TypedDict, total=False):
     """Named run groups sharing an output root and default seed schedule."""
 
     output: str
-    common: RunConfig
+    run_common: RunConfig
+    group_common: RunGroupConfig
     expand: dict[str, list[Any]]
     groups: dict[str, RunGroupConfig | FileReference]
     domain: dict[str, Any] | FileReference
@@ -74,13 +80,14 @@ def resolve_config(
     if "domain" in config:
         config["domain"] = read_reference(config["domain"], base_dir)
 
-    for name in ("domain", "observations", "common"):
+    for name in ("domain", "observations", "run_common", "group_common"):
         if not isinstance(config.get(name, {}), dict):
             raise ValueError(f"Experiment {name} must be a mapping")
 
     defaults = config.get("domain", {}).get("experiment", {})
     allowed_defaults = {
-        "common",
+        "run_common",
+        "group_common",
         "observations",
         "summary",
         "plotter",
@@ -88,15 +95,32 @@ def resolve_config(
     }
     if not isinstance(defaults, dict) or defaults.keys() - allowed_defaults:
         raise ValueError(
-            "Supported defaults: common, observations, summary, "
-            "plotter, tabulator"
+            "Supported defaults: run_common, group_common, observations, "
+            "summary, plotter, tabulator"
         )
 
     for key, value in defaults.items():
         if key in config:
-            config[key] = merge_config(value, config[key])
+            config[key] = (
+                _overlay_reference(value, config[key])
+                if key == "group_common"
+                else merge_config(value, config[key])
+            )
         else:
             config[key] = deepcopy(value)
+
+    group_common = config.get("group_common", {})
+    if (
+        not isinstance(group_common, dict)
+        or group_common.keys() - RunGroupConfig.__annotations__.keys()
+    ):
+        raise ValueError(
+            "group_common must contain RunGroup configuration fields"
+        )
+
+    for name, description in config["groups"].items():
+        # keep common/variant Run directives deferred until RunGroup expansion
+        config["groups"][name] = _overlay_reference(group_common, description)
 
     return config
 
@@ -128,8 +152,11 @@ def run(
         ):
             raise ValueError(f"Invalid run group configuration: {name}")
 
-        cls = get_cls_from_map(run_map, description.get("run", "train"), "run")
-        execution = description.get("execution", {"name": "serial"})
+        run_name = merge_config(None, description.get("run", "train"))
+        cls = get_cls_from_map(run_map, run_name, "run")
+        execution = merge_config(
+            None, description.get("execution", {"name": "serial"})
+        )
         _prepare_component(execution, run_group_map, "execution")
         group_cls = get_cls_from_map(
             run_group_map, execution["name"], "run group execution"
@@ -146,7 +173,7 @@ def run(
             cls,
             description.get("variants"),
             common=description.get("common"),
-            expand=description.get("expand"),
+            expand=merge_config(None, description.get("expand")),
             **execution_kwargs,
         )
 
@@ -193,7 +220,7 @@ def run(
     experiment = Experiment(
         directory,
         groups,
-        common=config.get("common"),
+        run_common=config.get("run_common"),
         expand=config.get("expand"),
         domain=config.get("domain"),
         observations=config.get("observations"),

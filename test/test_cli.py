@@ -188,7 +188,7 @@ def test_expansion_cli_keeps_nonseed_factors_separate(tmp_path, monkeypatch):
     result = experiment.run(
         {
             "output": str(tmp_path / "grid"),
-            "common": {"label": "inherited"},
+            "run_common": {"label": "inherited"},
             "expand": {"seed": [1, 2]},
             "groups": {
                 "grid": {"run": "grid_evaluation", "expand": {"value": [3, 5]}}

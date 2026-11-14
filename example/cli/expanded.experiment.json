@@ -36,7 +36,7 @@
             "regression.r2"
         ]
     },
-    "common": {
+    "run_common": {
         "summarize_every": 5
     }
 }
