@@ -52,6 +52,7 @@ class RunGroup[C: RunConfig]:
             raise ValueError(
                 "A run group accepts variants or expand, not both"
             )
+
         self._implicit_variant = variants is None
         variants = {"default": {}} if variants is None else variants
         message = "Provide named variants without '/' in names"

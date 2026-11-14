@@ -151,7 +151,7 @@ class Run[C: RunConfig](ABC):
         would not require a ``Trainer.train()`` call to facilitate
         optimization. So we don't presuppose any structure here given the
         ``Run's`` general positioning, but an otherwise canonical, concrete
-        in-package definition is provided with the ``TrainRun``
+        in-package definition is provided with the ``runs.train.TrainRun``
         subclass.
         """
         ...

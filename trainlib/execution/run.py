@@ -1,4 +1,4 @@
-"""Seeded execution and progress artifacts for independent runs."""
+"""Seeded execution and progress artifacts for runs."""
 
 from copy import deepcopy
 from pathlib import Path
@@ -20,7 +20,7 @@ def execute_run(
     progress: bool,
     console: bool,
 ) -> tuple[RecordIndex, Scores]:
-    """Construct a domainlib environment and execute the given Run."""
+    """Construct a domainlib environment and execute the provided Run."""
     spec = run.config
     seed_all_backends(spec["seed"])
     with preserve_rng_state():

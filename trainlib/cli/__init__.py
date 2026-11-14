@@ -3,7 +3,7 @@
 import logging
 import argparse
 
-from trainlib.cli import experiment
+from trainlib.cli import preview, experiment
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -23,5 +23,6 @@ def create_parser() -> argparse.ArgumentParser:
 
     subparsers = parser.add_subparsers(help="subcommand help")
     experiment.register_parser(subparsers)
+    preview.register_parser(subparsers)
 
     return parser

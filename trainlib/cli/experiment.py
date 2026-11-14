@@ -125,24 +125,13 @@ def resolve_config(
     return config
 
 
-def run(
+def prepare_experiment(
     config: ExperimentConfig,
     *,
     output: str | Path | None = None,
     base_dir: str | Path = ".",
-    resume: bool = False,
-    analyze_only: bool = False,
-    continue_on_error: bool = False,
-    quiet: bool = False,
-    display: str = "auto",
-    width: int | None = None,
-    preview: int = 7,
-) -> dict[str, Any]:
-    """Execute named runs or statically regenerate run analyses.
-
-    This function expands run groups over factors and merges in any common
-    config options, ultimately passing those to a wrapper ``Experiment``.
-    """
+) -> tuple[Experiment, ExperimentConfig]:
+    """Resolve and expand the provided experiment config."""
     config = resolve_config(config, base_dir=base_dir)
     descriptions = config["groups"]
     groups = {}
@@ -228,6 +217,31 @@ def run(
         comparisons=config.get("comparisons"),
         **reports,
     )
+    return experiment, config
+
+
+def run(
+    config: ExperimentConfig,
+    *,
+    output: str | Path | None = None,
+    base_dir: str | Path = ".",
+    resume: bool = False,
+    analyze_only: bool = False,
+    continue_on_error: bool = False,
+    quiet: bool = False,
+    display: str = "auto",
+    width: int | None = None,
+    preview: int = 7,
+) -> dict[str, Any]:
+    """Execute named runs or statically regenerate run analyses.
+
+    This function expands run groups over factors and merges in any common
+    config options, ultimately passing those to a wrapper ``Experiment``.
+    """
+    experiment, config = prepare_experiment(
+        config, output=output, base_dir=base_dir
+    )
+    summary = config.get("summary", {})
 
     if analyze_only:
         return experiment.analyze(**summary)
