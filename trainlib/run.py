@@ -56,6 +56,7 @@ class RunConfig(TypedDict, total=False):
     name: str
     run_group: str
     variant: str
+    base_variant: str | None
     seed: int
     factors: dict[str, Any]
     run_type: str
@@ -91,6 +92,12 @@ class Run[C: RunConfig](ABC):
                 not isinstance(values[key], str) or not values[key]
             ):
                 raise ValueError(f"Run {key} must be a non-empty string")
+
+        base_variant = values.get("base_variant")
+        if base_variant is not None and (
+            not isinstance(base_variant, str) or not base_variant
+        ):
+            raise ValueError("Run base_variant must be a name or null")
 
         seed = values["seed"]
         if type(seed) is not int or not 0 <= seed < 2**32:

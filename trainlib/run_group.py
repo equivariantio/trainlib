@@ -122,6 +122,9 @@ class RunGroup[C: RunConfig]:
                     "name": run_name,
                     "run_group": name,
                     "variant": f"{name}/{label}",
+                    "base_variant": (
+                        None if self._implicit_variant else variant
+                    ),
                     "seed": seed,
                     "factors": choices,
                 }

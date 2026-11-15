@@ -65,6 +65,7 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
         *,
         record_index: RecordIndex | None = None,
         prediction_data: Mapping[str, tuple[Any, Any]] | None = None,
+        method_labels: Mapping[str, str] | None = None,
     ) -> None:
         if record_index is None:
             if trainer is None:
@@ -76,6 +77,7 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
             )
 
         super().__init__(record_index)
+        self.method_labels = dict(method_labels or {})
         self.trainer = trainer
         self.dataloaders = dataloaders or []
         self.dataloader_labels = dataloader_labels or list(
@@ -128,7 +130,11 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
         self, summary: Mapping[str, Any], output: str | Path
     ) -> None:
         """Plot aggregated run performance for the provided summary."""
-        plot_run_summary(summary, Path(output) / "performance.pdf")
+        plot_run_summary(
+            summary,
+            Path(output) / "performance.pdf",
+            method_labels=self.method_labels,
+        )
 
     def write_comparison(
         self,

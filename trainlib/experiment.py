@@ -17,10 +17,16 @@ from trainlib.tabulator import Tabulator
 from trainlib.utils.plot import use_style, save_figure
 from trainlib.utils.config import merge_config, expansion_axes
 from trainlib.utils.console import ConsoleDisplay
+from trainlib.utils.analysis import (
+    rollup_specs,
+    ablation_summary,
+    checkpoint_trials,
+    trial_observations,
+    ablation_publication,
+)
 from trainlib.utils.statistics import (
     summarize,
     paired_differences,
-    score_observations,
 )
 
 
@@ -37,6 +43,8 @@ class AnalysisKwargs(TypedDict, total=False):
     resamples: int
     random_seed: int
     publication: Mapping[str, Any] | None
+    rollup: Mapping[str, Any] | None
+    views: Mapping[str, Any] | None
     plots: bool
     regenerate_runs: bool
 
@@ -307,6 +315,8 @@ class Experiment:
         resamples: int = 2000,
         random_seed: int = 0,
         publication: Mapping[str, Any] | None = None,
+        rollup: Mapping[str, Any] | None = None,
+        views: Mapping[str, Any] | None = None,
         plots: bool = True,
         regenerate_runs: bool = True,
     ) -> dict[str, Any]:
@@ -323,27 +333,69 @@ class Experiment:
         """
         self.runstore.verify(self.runs.values())
 
+        factor = None
+        if rollup is not None:
+            if (
+                set(rollup) - {"factor", "reduction"}
+                or rollup.get("reduction", "mean") != "mean"
+            ):
+                raise ValueError("Roll-up accepts factor and reduction='mean'")
+
+            factor = rollup.get("factor")
+            if not isinstance(factor, str) or not factor:
+                raise ValueError("Roll-up requires an expansion factor")
+
+        if views is not None and set(views) - {
+            "reference",
+            "labels",
+            "metrics",
+            "publication",
+        }:
+            raise ValueError(
+                "View reporting accepts reference, labels, metrics "
+                "and publication"
+            )
+
         specs = self.runstore.select(
-            run_groups=run_groups, variants=variants, seeds=seeds
+            run_groups=run_groups,
+            variants=None if factor else variants,
+            seeds=seeds,
         )
-        completed, results, missing = [], [], []
+        if factor:
+            specs = rollup_specs(specs, factor)
+            if variants is not None:
+                available = {spec["variant"] for spec in specs}
+                if not variants or set(variants) - available:
+                    raise ValueError("Select known, nonempty roll-up variants")
+                specs = [spec for spec in specs if spec["variant"] in variants]
+
+        completed, results, missing = [], {}, []
         for spec in specs:
-            scores = self.runstore.result(spec)
+            scores = self.runstore.result(self.runstore.spec(spec["name"]))
             if scores is None:
                 missing.append(self.runstore.run_key(spec))
             else:
                 completed.append(spec)
-                results.append(
-                    (spec.get("variant", spec["name"]), spec["seed"], scores)
-                )
+                results[spec["name"]] = scores
 
         if missing and not allow_partial:
             raise ValueError(
                 f"Incomplete runs: {missing}; resume or allow_partial=True"
             )
 
-        observations = score_observations(
-            results, groups=groups, metrics=metrics
+        trials = [(spec, results.get(spec["name"])) for spec in specs]
+        ablations, view_references = [], {}
+        if views is not None:
+            trials, ablations, view_references = checkpoint_trials(
+                specs, results, views.get("reference", "full")
+            )
+
+        observations, incomplete = trial_observations(
+            trials,
+            factor=factor,
+            groups=groups,
+            metrics=metrics,
+            allow_partial=allow_partial,
         )
         if not observations:
             raise ValueError("No completed observations")
@@ -354,7 +406,12 @@ class Experiment:
             resamples=resamples,
             random_seed=random_seed,
         )
-        summary.update(metadata=self.runstore.metadata, missing_runs=missing)
+        summary.update(
+            metadata=self.runstore.metadata,
+            missing_runs=missing,
+            incomplete_blocks=incomplete,
+            rollup=None if rollup is None else dict(rollup),
+        )
         output = self.runstore.output / "analysis"
 
         report = self.tabulator_cls(
@@ -365,6 +422,29 @@ class Experiment:
 
         if publication is not None:
             report.write_publication(summary, output, **dict(publication))
+
+        if ablations:
+            view_rows, _ = trial_observations(
+                ablations,
+                factor=factor,
+                groups=groups,
+                metrics=views.get("metrics", metrics),
+                allow_partial=allow_partial,
+            )
+            view_summary = summarize(
+                view_rows,
+                confidence=confidence,
+                resamples=resamples,
+                random_seed=random_seed,
+            )
+            view_summary = ablation_summary(view_summary, view_references)
+            report.write_summary(view_summary, output / "ablations")
+            if publication is not None:
+                report.write_publication(
+                    view_summary,
+                    output / "ablations",
+                    **ablation_publication(publication, views, view_summary),
+                )
 
         selected = {row["variant"] for row in observations}
         references = {
@@ -386,9 +466,10 @@ class Experiment:
 
         if regenerate_runs:
             for spec in completed:
+                original = self.runstore.spec(spec["name"])
                 self.write_run(
-                    self.runstore.records(spec, channels=self.channels),
-                    self.runstore.attempt_directory(spec),
+                    self.records(spec["name"]),
+                    self.runstore.attempt_directory(original),
                     plots=plots,
                 )
 
@@ -397,11 +478,24 @@ class Experiment:
                 record_index=RecordIndex(channels=self.channels),
                 **self.plotter_kwargs,
             )
+            if publication and publication.get("method_labels"):
+                plotter.method_labels = {
+                    **publication["method_labels"],
+                    **plotter.method_labels,
+                }
+
             plotter.write_summary(summary, output)
-            selected_runs = {spec["name"]: spec for spec in completed}
+            retained = {(row["variant"], row["seed"]) for row in observations}
+            selected_runs = {
+                spec["name"]: spec
+                for spec in completed
+                if (spec["variant"], spec["seed"]) in retained
+            }
             plotter.write_comparison(selected_runs, self.records, output)
 
-            completed_run_groups = [spec["run_group"] for spec in completed]
+            completed_run_groups = [
+                spec["run_group"] for spec in selected_runs.values()
+            ]
             for group_name in dict.fromkeys(completed_run_groups):
                 members = {
                     name: spec

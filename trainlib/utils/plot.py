@@ -68,7 +68,12 @@ def set_style(
     plt.style.use(style + [kwargs])
 
 
-def plot_run_summary(summary: Mapping[str, Any], path: str | Path) -> None:
+def plot_run_summary(
+    summary: Mapping[str, Any],
+    path: str | Path,
+    *,
+    method_labels: Mapping[str, str] | None = None,
+) -> None:
     """Produce and save a run summary plot.
 
     This plot attempts to layout one panel per scope/metric, with support for
@@ -114,7 +119,10 @@ def plot_run_summary(summary: Mapping[str, Any], path: str | Path) -> None:
 
                     ax.plot(row["mean"], y, "o", color="C0")
 
-                ax.set_yticks(range(len(methods)), methods)
+                labels = method_labels or {}
+                ax.set_yticks(
+                    range(len(methods)), [labels.get(m, m) for m in methods]
+                )
                 ax.invert_yaxis()
                 ax.set_title(f"{scope} · {metric}")
                 ax.set_xlabel("Mean (confidence interval when available)")

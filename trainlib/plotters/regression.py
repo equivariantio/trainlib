@@ -2,6 +2,7 @@
 
 from typing import Any
 from pathlib import Path
+from collections.abc import Mapping
 
 from trainlib.record import RecordIndex
 from trainlib.plotter import Plotter
@@ -15,7 +16,12 @@ from trainlib.channels.regression import (
 class RegressionPlotter(Plotter[Any, RegressionObservation]):
     """Interpret final RegressionChannel observations."""
 
-    def __init__(self, record_index: RecordIndex) -> None:
+    def __init__(
+        self,
+        record_index: RecordIndex,
+        *,
+        method_labels: Mapping[str, str] | None = None,
+    ) -> None:
         final = record_index.select(
             session="final", channel=RegressionChannel.name
         )
@@ -27,7 +33,9 @@ class RegressionPlotter(Plotter[Any, RegressionObservation]):
         }
 
         super().__init__(
-            record_index=record_index, prediction_data=pairs or None
+            record_index=record_index,
+            prediction_data=pairs or None,
+            method_labels=method_labels,
         )
 
     def write_run(self, output: str | Path) -> None:

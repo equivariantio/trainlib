@@ -356,6 +356,7 @@ class TrainRun(Run[TrainRunConfig]):
 
         # save trainer state checkpoint after completion
         trainer.save_state(directory / "state.pt")
+        self.finalize(trainer, train_args, output=output, progress=progress)
 
         # get records observed after model selection
         final = trainer.record_index.select(session="final")
@@ -367,3 +368,13 @@ class TrainRun(Run[TrainRunConfig]):
             scores = RecordProcessor(final).scores("final")
 
         return trainer.record_index, scores
+
+    def finalize(
+        self,
+        trainer: Trainer,
+        train_args: Mapping[str, Any],
+        *,
+        output: RunOutput,
+        progress: bool,
+    ) -> None:
+        """Optional method for recording additional model evaluations."""

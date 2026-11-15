@@ -156,7 +156,14 @@ def expansion_axes(axes: Mapping[str, Any] | None) -> dict[str, list[Any]]:
         raise TypeError("Expansion must map field paths to choices")
 
     result = {}
-    reserved = {"name", "run_group", "variant", "run_type", "factors"}
+    reserved = {
+        "name",
+        "run_group",
+        "variant",
+        "base_variant",
+        "run_type",
+        "factors",
+    }
     for path, choices in axes.items():
         if not isinstance(path, str) or not path:
             raise ValueError(f"Invalid expansion path: {path!r}")
