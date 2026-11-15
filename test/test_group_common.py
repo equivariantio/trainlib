@@ -48,17 +48,14 @@ def test_group_defaults_follow_file_resolution_and_preserve_run_directives(
     assert config == original
 
 
-def test_domain_group_and_run_defaults_can_be_overridden():
+def test_run_and_group_defaults_are_explicit_experiment_fields():
     config = {
-        "domain": {
-            "environment": {"name": "example"},
-            "experiment": {
-                "run_common": {"value": 1},
-                "group_common": {"run": "example", "common": {"width": 4}},
-            },
-        },
+        "domain": {"environment": {"name": "example"}},
         "run_common": {"value": 2},
-        "group_common": {"common": {"depth": 3}},
+        "group_common": {
+            "run": "example",
+            "common": {"width": 4, "depth": 3},
+        },
         "groups": {"a": {"common": {"width": 8}}},
     }
     resolved = resolve_config(config)

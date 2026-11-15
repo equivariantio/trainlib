@@ -128,25 +128,28 @@ def test_file_overrides_preserve_deferred_run_directives(tmp_path):
     ] == {"width": 4}
 
 
-def test_domain_experiment_defaults_and_explicit_override():
+def test_domain_metadata_does_not_supply_experiment_defaults():
     config = {
         "groups": {"a": {"run": "train"}},
         "domain": {
             "environment": {"name": "sphere"},
             "experiment": {
-                "observations": {"num_samples": 96, "split": {"train": 0.5}},
-                "run_common": {"device": "cpu", "summarize_every": 5},
+                "observations": {"num_samples": 96},
+                "run_common": {"device": "cpu"},
+                "group_common": {"execution": {"name": "multiprocessing"}},
                 "summary": {"groups": ["test"]},
             },
         },
-        "observations": {"$replace": {"num_samples": 64}},
+        "observations": {"num_samples": 64},
         "run_common": {"summarize_every": 10},
     }
     original = deepcopy(config)
     resolved = resolve_config(config)
     assert resolved["observations"] == {"num_samples": 64}
-    assert resolved["summary"] == {"groups": ["test"]}
-    assert resolved["run_common"] == {"device": "cpu", "summarize_every": 10}
+    assert resolved["run_common"] == {"summarize_every": 10}
+    assert "summary" not in resolved
+    assert "group_common" not in resolved
+    assert resolved["groups"]["a"] == {"run": "train"}
     assert config == original
 
 

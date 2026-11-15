@@ -10,8 +10,14 @@ from collections.abc import Mapping, Sequence
 
 from rich.text import Text
 from rich.table import Table
-from rich.pretty import Pretty
 from rich.console import Console
+from domainlib.utils.config import field_values
+from domainlib.console.preview import (
+    print_paths,
+    print_section,
+    write_preview,
+    add_preview_arguments,
+)
 
 from trainlib.run import Run, RunConfig
 from trainlib.run_group import RunGroup
@@ -22,17 +28,6 @@ from trainlib.cli.experiment import (
     ExperimentConfig,
     prepare_experiment,
 )
-
-
-def _run_axes(runs: Sequence[RunConfig]) -> dict[str, list[Any]]:
-    """Collect choices from the factors of concrete runs."""
-    axes = {}
-    for run in runs:
-        for field, value in run["factors"].items():
-            choices = axes.setdefault(field, {})
-            choices[json.dumps(value, sort_keys=True)] = value
-
-    return {field: list(choices.values()) for field, choices in axes.items()}
 
 
 def _group_summary(
@@ -55,7 +50,7 @@ def _group_summary(
         "execution": execution,
         "configurations": len({config["variant"] for config in configs}),
         "seeds": sorted({config["seed"] for config in configs}),
-        "expand": _run_axes(configs),
+        "expand": field_values(config["factors"] for config in configs),
         "runs": configs,
     }
 
@@ -151,10 +146,7 @@ def _run_examples(runs: Sequence[RunConfig]) -> Table:
 def _print_details(summary: Mapping[str, Any], console: Console) -> None:
     for field in ("domain", "observations", "metadata"):
         if summary[field]:
-            console.print(Text(field.capitalize(), style="bold"))
-            console.print(
-                Pretty(summary[field], max_length=10, max_string=120)
-            )
+            print_section(console, field.capitalize(), summary[field])
 
     for name, group in summary["groups"].items():
         console.print()
@@ -164,7 +156,7 @@ def _print_details(summary: Mapping[str, Any], console: Console) -> None:
             "execution": group["execution"],
             "expand": group["expand"],
         }
-        console.print(Pretty(settings, max_length=10, max_string=120))
+        print_section(console, None, settings)
         console.print(_run_examples(group["runs"]))
 
 
@@ -179,11 +171,11 @@ def print_preview(
     console.print(Text("Experiment preview", style="bold"))
     console.print()
 
-    console.print(Text("Paths", style="bold"))
+    paths = {}
     if "source" in summary:
-        console.print(Text(f"├─ source :: {str(summary['source'])}"))
-    console.print(Text(f"├─ output :: {summary['output']}"))
-    console.print()
+        paths["source"] = summary["source"]
+    paths["output"] = summary["output"]
+    print_paths(console, paths)
 
     console.print(Text("Counts", style="bold"))
     counts = summary["counts"]
@@ -201,9 +193,6 @@ def print_preview(
 
 
 def handle_preview(args: argparse.Namespace) -> None:
-    if args.width is not None and args.width < 20:
-        raise ValueError("Console width must be at least 20")
-
     config = read_parameters(args.parameters_json, args.parameters_file)
     path = (
         Path(args.parameters_file).resolve() if args.parameters_file else None
@@ -214,14 +203,13 @@ def handle_preview(args: argparse.Namespace) -> None:
         base_dir=path.parent if path is not None else Path.cwd(),
     )
     summary["source"] = str(path) if path is not None else "Inline JSON"
-    if args.format == "json":
-        print(
-            json.dumps(summary, indent=2, ensure_ascii=False, allow_nan=False)
-        )
-    else:
-        print_preview(
-            summary, details=args.details, console=Console(width=args.width)
-        )
+    write_preview(
+        summary,
+        print_preview,
+        output_format=args.format,
+        details=args.details,
+        width=args.width,
+    )
 
 
 def register_parser(subparsers: _SubParsersAction) -> None:
@@ -232,11 +220,5 @@ def register_parser(subparsers: _SubParsersAction) -> None:
     parser.add_argument(
         "--output", help="Override the experiment output directory"
     )
-    parser.add_argument("--format", choices=("table", "json"), default="table")
-    parser.add_argument(
-        "--details",
-        action="store_true",
-        help="Show axes, settings, and sample run names",
-    )
-    parser.add_argument("--width", type=int, help="Console table width")
+    add_preview_arguments(parser)
     parser.set_defaults(func=handle_preview)

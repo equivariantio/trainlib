@@ -84,31 +84,6 @@ def resolve_config(
         if not isinstance(config.get(name, {}), dict):
             raise ValueError(f"Experiment {name} must be a mapping")
 
-    defaults = config.get("domain", {}).get("experiment", {})
-    allowed_defaults = {
-        "run_common",
-        "group_common",
-        "observations",
-        "summary",
-        "plotter",
-        "tabulator",
-    }
-    if not isinstance(defaults, dict) or defaults.keys() - allowed_defaults:
-        raise ValueError(
-            "Supported defaults: run_common, group_common, observations, "
-            "summary, plotter, tabulator"
-        )
-
-    for key, value in defaults.items():
-        if key in config:
-            config[key] = (
-                _overlay_reference(value, config[key])
-                if key == "group_common"
-                else merge_config(value, config[key])
-            )
-        else:
-            config[key] = deepcopy(value)
-
     group_common = config.get("group_common", {})
     if (
         not isinstance(group_common, dict)

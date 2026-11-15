@@ -23,6 +23,12 @@ sample count and split fractions belong to the experiment's `observations`.
 through TrainRun. Model dimensions are explicit in each group. [RUN_GROUPS.md](../../RUN_GROUPS.md) describes the reference,
 environment-input and merge rules and their use with domainlib environment descriptions.
 
+Domain files describe source/environment construction. Observation requests,
+splits, `run_common`, `group_common`, summaries, and report component choices
+belong to the experiment config. The loader does not extract experiment defaults
+from a referenced domain file. The factored and expanded examples use this split
+in both JSON and TOML.
+
 ## Single-run setup
 
 `run.*` is an Experiment config with one group, a default variant, and seed 42.
