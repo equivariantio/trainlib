@@ -4,11 +4,13 @@ from typing import Any
 from pathlib import Path
 from contextlib import ExitStack
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import replace, dataclass
 from collections.abc import Callable, Sequence
 from multiprocessing import get_context
 from multiprocessing.process import BaseProcess
 from multiprocessing.connection import wait, Connection
+
+from domainlib.console.messages import OutputLine
 
 from trainlib.run import Run, RunStore
 from trainlib.record import RecordIndex
@@ -172,7 +174,12 @@ class ProcessRuns:
 
         for message in packet["messages"]:
             if self.options["console"]:
-                self.output.message(f"{spec['name']}: {message}")
+                prefix = f"{spec['name']}: "
+                self.output.message(
+                    replace(message, text=prefix + message.text)
+                    if isinstance(message, OutputLine)
+                    else prefix + message
+                )
 
     def _drain(self, job: RunProcess) -> None:
         while not job.pipe_closed and job.connection.poll():

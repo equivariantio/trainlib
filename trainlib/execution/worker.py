@@ -10,6 +10,7 @@ from importlib import import_module
 from threading import Thread
 
 from domainlib.console.streams import forward_output
+from domainlib.console.messages import OutputLine
 from domainlib.console.transport import Mailbox
 
 from trainlib.console.output import RunProgress
@@ -93,8 +94,9 @@ class WorkerOutput:
     def summary(self, tables, title):
         """Experiment metric tables from completed scores."""
 
-    def message(self, message):
-        self.log.write(message + "\n")
+    def message(self, message: str | OutputLine) -> None:
+        text = message.text if isinstance(message, OutputLine) else message
+        self.log.write(text + "\n")
         self.mailbox.message(message)
 
     def run_seconds(self, name):

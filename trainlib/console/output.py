@@ -4,6 +4,8 @@ from typing import Any, Protocol
 from dataclasses import field, dataclass
 from collections.abc import Mapping
 
+from domainlib.console.messages import OutputLine
+
 
 @dataclass
 class RunProgress:
@@ -40,6 +42,6 @@ class RunOutput(Protocol):
 
     def summary(self, tables: Mapping[str, Any], title: str) -> None: ...
 
-    def message(self, message: str) -> None: ...
+    def message(self, message: str | OutputLine) -> None: ...
 
     def run_seconds(self, name: str) -> float | None: ...

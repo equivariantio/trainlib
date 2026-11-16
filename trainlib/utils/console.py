@@ -4,6 +4,7 @@ from time import monotonic
 
 from rich.console import Console
 from domainlib.console.session import ConsoleSession
+from domainlib.console.messages import OutputLine
 
 from trainlib.console.training import TrainingView
 
@@ -68,8 +69,9 @@ class ConsoleDisplay(TrainingView):
         if self._session is not None:
             self._session.publish(force=force)
 
-    def message(self, message: str) -> None:
+    def message(self, message: str | OutputLine) -> None:
         if self._session is None:
-            super().message(message)
+            text = message.text if isinstance(message, OutputLine) else message
+            super().message(text)
         else:
             self._session.message(message)

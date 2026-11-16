@@ -213,3 +213,49 @@ def test_interrupt_joins_workers_and_releases_session_lock(tmp_path):
     assert all(store.status(run.config)[0] == "interrupted" for run in runs)
     assert {p.pid for p in multiprocessing.active_children()} <= previous
     assert not (tmp_path / ".experiment.lock").exists()
+
+
+def test_forwarded_worker_lines_keep_identity_and_bounded_history(tmp_path):
+    from io import StringIO
+    from types import SimpleNamespace
+
+    from rich.console import Console
+    from domainlib.console.messages import OutputLine, OutputBuffer
+
+    from trainlib.execution.process import ProcessRuns
+
+    buffer = OutputBuffer(limit=2)
+    output = SimpleNamespace(message=buffer.append)
+    executor = ProcessRuns.__new__(ProcessRuns)
+    executor.output, executor.options = output, {"console": True}
+
+    def receive(name, line):
+        packet = {
+            "name": name,
+            "attempt": "attempt",
+            "state": None,
+            "messages": [line],
+        }
+        job = SimpleNamespace(
+            run=SimpleNamespace(config={"name": name}),
+            directory=tmp_path / "attempt",
+            connection=SimpleNamespace(recv=lambda: packet),
+        )
+        executor._receive(job)
+
+    receive("first", OutputLine("10%", "first-stderr", False))
+    receive("second", OutputLine("20%", "second-stderr", False))
+    receive("first", OutputLine("90%", "first-stderr", False))
+    assert [line.text for line in buffer.lines] == [
+        "first: 90%",
+        "second: 20%",
+    ]
+    assert buffer.lines[0].source == "first-stderr"
+    receive("second", "warning")
+    assert [line.text for line in buffer.lines] == [
+        "second: 20%",
+        "second: warning",
+    ]
+    stream = StringIO()
+    Console(file=stream, width=40).print(buffer.render())
+    assert "first: 90%" not in stream.getvalue()
