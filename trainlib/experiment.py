@@ -8,6 +8,8 @@ from typing import Any, TypedDict
 from pathlib import Path
 from collections.abc import Mapping, Iterable, Sequence
 
+from domainlib.console import ProgressDisplay
+
 from trainlib.run import Run, RunStore, RunConfig
 from trainlib.record import RecordIndex
 from trainlib.channel import Channel
@@ -47,6 +49,10 @@ class AnalysisKwargs(TypedDict, total=False):
     views: Mapping[str, Any] | None
     plots: bool
     regenerate_runs: bool
+    progress: bool
+    display: str
+    width: int | None
+    preview: int
 
 
 class Experiment:
@@ -236,6 +242,7 @@ class Experiment:
                 width=width,
                 enabled=progress or console,
                 preview=preview,
+                progress_path=self.runstore.output / "web",
             ) as output,
         ):
             output.show_progress = progress
@@ -264,6 +271,10 @@ class Experiment:
             result["summary"] = self.analyze(
                 allow_partial=bool(failures),
                 regenerate_runs=False,
+                progress=progress or console,
+                display=display,
+                width=width,
+                preview=preview,
             )
 
         return result
@@ -319,6 +330,10 @@ class Experiment:
         views: Mapping[str, Any] | None = None,
         plots: bool = True,
         regenerate_runs: bool = True,
+        progress: bool = True,
+        display: str = "auto",
+        width: int | None = None,
+        preview: int = 7,
     ) -> dict[str, Any]:
         """Summarize completed runs.
 
@@ -331,190 +346,259 @@ class Experiment:
         On resampling:
 
         """
-        self.runstore.verify(self.runs.values())
+        with ProgressDisplay(
+            title="Post-processing",
+            mode=display,
+            enabled=progress,
+            width=width,
+            preview=preview,
+        ) as reporting:
+            with reporting.phase("Selecting runs"):
+                self.runstore.verify(self.runs.values())
 
-        factor = None
-        if rollup is not None:
-            if (
-                set(rollup) - {"factor", "reduction"}
-                or rollup.get("reduction", "mean") != "mean"
-            ):
-                raise ValueError("Roll-up accepts factor and reduction='mean'")
+                factor = None
+                if rollup is not None:
+                    if (
+                        set(rollup) - {"factor", "reduction"}
+                        or rollup.get("reduction", "mean") != "mean"
+                    ):
+                        raise ValueError(
+                            "Roll-up accepts factor and reduction='mean'"
+                        )
 
-            factor = rollup.get("factor")
-            if not isinstance(factor, str) or not factor:
-                raise ValueError("Roll-up requires an expansion factor")
+                    factor = rollup.get("factor")
+                    if not isinstance(factor, str) or not factor:
+                        raise ValueError(
+                            "Roll-up requires an expansion factor"
+                        )
 
-        if views is not None and set(views) - {
-            "reference",
-            "labels",
-            "metrics",
-            "publication",
-        }:
-            raise ValueError(
-                "View reporting accepts reference, labels, metrics "
-                "and publication"
-            )
+                if views is not None and set(views) - {
+                    "reference",
+                    "labels",
+                    "metrics",
+                    "publication",
+                }:
+                    raise ValueError(
+                        "View reporting accepts reference, labels, metrics "
+                        "and publication"
+                    )
 
-        specs = self.runstore.select(
-            run_groups=run_groups,
-            variants=None if factor else variants,
-            seeds=seeds,
-        )
-        if factor:
-            specs = rollup_specs(specs, factor)
-            if variants is not None:
-                available = {spec["variant"] for spec in specs}
-                if not variants or set(variants) - available:
-                    raise ValueError("Select known, nonempty roll-up variants")
-                specs = [spec for spec in specs if spec["variant"] in variants]
-
-        completed, results, missing = [], {}, []
-        for spec in specs:
-            scores = self.runstore.result(self.runstore.spec(spec["name"]))
-            if scores is None:
-                missing.append(self.runstore.run_key(spec))
-            else:
-                completed.append(spec)
-                results[spec["name"]] = scores
-
-        if missing and not allow_partial:
-            raise ValueError(
-                f"Incomplete runs: {missing}; resume or allow_partial=True"
-            )
-
-        trials = [(spec, results.get(spec["name"])) for spec in specs]
-        ablations, view_references = [], {}
-        if views is not None:
-            trials, ablations, view_references = checkpoint_trials(
-                specs, results, views.get("reference", "full")
-            )
-
-        observations, incomplete = trial_observations(
-            trials,
-            factor=factor,
-            groups=groups,
-            metrics=metrics,
-            allow_partial=allow_partial,
-        )
-        if not observations:
-            raise ValueError("No completed observations")
-
-        summary = summarize(
-            observations,
-            confidence=confidence,
-            resamples=resamples,
-            random_seed=random_seed,
-        )
-        summary.update(
-            metadata=self.runstore.metadata,
-            missing_runs=missing,
-            incomplete_blocks=incomplete,
-            rollup=None if rollup is None else dict(rollup),
-        )
-        output = self.runstore.output / "analysis"
-
-        report = self.tabulator_cls(
-            record_index=RecordIndex(channels=self.channels),
-            **self.tabulator_kwargs,
-        )
-        report.write_summary(summary, output)
-
-        if publication is not None:
-            report.write_publication(summary, output, **dict(publication))
-
-        if ablations:
-            view_rows, _ = trial_observations(
-                ablations,
-                factor=factor,
-                groups=groups,
-                metrics=views.get("metrics", metrics),
-                allow_partial=allow_partial,
-            )
-            view_summary = summarize(
-                view_rows,
-                confidence=confidence,
-                resamples=resamples,
-                random_seed=random_seed,
-            )
-            view_summary = ablation_summary(view_summary, view_references)
-            report.write_summary(view_summary, output / "ablations")
-            if publication is not None:
-                report.write_publication(
-                    view_summary,
-                    output / "ablations",
-                    **ablation_publication(publication, views, view_summary),
+                specs = self.runstore.select(
+                    run_groups=run_groups,
+                    variants=None if factor else variants,
+                    seeds=seeds,
                 )
+                if factor:
+                    specs = rollup_specs(specs, factor)
+                    if variants is not None:
+                        available = {spec["variant"] for spec in specs}
+                        if not variants or set(variants) - available:
+                            raise ValueError(
+                                "Select known, nonempty roll-up variants"
+                            )
+                        specs = [
+                            spec
+                            for spec in specs
+                            if spec["variant"] in variants
+                        ]
 
-        selected = {row["variant"] for row in observations}
-        references = {
-            group: reference
-            for group, reference in self.comparisons.items()
-            if group in selected and reference in selected
-        }
+            completed, results, missing = [], {}, []
+            with reporting.phase(
+                "Loading results", total=len(specs), unit="runs"
+            ) as task:
+                for spec in specs:
+                    reporting.detail(task, spec["name"])
+                    scores = self.runstore.result(
+                        self.runstore.spec(spec["name"])
+                    )
+                    if scores is None:
+                        missing.append(self.runstore.run_key(spec))
+                    else:
+                        completed.append(spec)
+                        results[spec["name"]] = scores
+                    reporting.advance(task)
 
-        if references:
-            deltas = paired_differences(summary, references)
-            report.write_summary(deltas, output / "paired-differences")
+            with reporting.phase("Summarizing metrics"):
+                if missing and not allow_partial:
+                    raise ValueError(
+                        f"Incomplete runs: {missing}; "
+                        "resume or allow_partial=True"
+                    )
 
-            if publication is not None:
-                report.write_publication(
-                    deltas,
-                    output / "paired-differences",
-                    **{**dict(publication), "rank": False},
+                trials = [(spec, results.get(spec["name"])) for spec in specs]
+                ablations, view_references = [], {}
+                if views is not None:
+                    trials, ablations, view_references = checkpoint_trials(
+                        specs, results, views.get("reference", "full")
+                    )
+
+                observations, incomplete = trial_observations(
+                    trials,
+                    factor=factor,
+                    groups=groups,
+                    metrics=metrics,
+                    allow_partial=allow_partial,
                 )
+                if not observations:
+                    raise ValueError("No completed observations")
 
-        if regenerate_runs:
-            for spec in completed:
-                original = self.runstore.spec(spec["name"])
-                self.write_run(
-                    self.records(spec["name"]),
-                    self.runstore.attempt_directory(original),
-                    plots=plots,
-                )
-
-        if plots:
-            plotter = self.plotter_cls(
-                record_index=RecordIndex(channels=self.channels),
-                **self.plotter_kwargs,
-            )
-            if publication and publication.get("method_labels"):
-                plotter.method_labels = {
-                    **publication["method_labels"],
-                    **plotter.method_labels,
-                }
-
-            plotter.write_summary(summary, output)
-            retained = {(row["variant"], row["seed"]) for row in observations}
-            selected_runs = {
-                spec["name"]: spec
-                for spec in completed
-                if (spec["variant"], spec["seed"]) in retained
-            }
-            plotter.write_comparison(selected_runs, self.records, output)
-
-            completed_run_groups = [
-                spec["run_group"] for spec in selected_runs.values()
-            ]
-            for group_name in dict.fromkeys(completed_run_groups):
-                members = {
-                    name: spec
-                    for name, spec in selected_runs.items()
-                    if spec["run_group"] == group_name
-                }
-                variants = {spec["variant"] for spec in members.values()}
-                group_summary = summarize(
-                    [
-                        row
-                        for row in observations
-                        if row["variant"] in variants
-                    ],
+                summary = summarize(
+                    observations,
                     confidence=confidence,
                     resamples=resamples,
                     random_seed=random_seed,
                 )
-                group_output = output / "run-groups" / group_name
-                plotter.write_summary(group_summary, group_output)
-                plotter.write_comparison(members, self.records, group_output)
+                summary.update(
+                    metadata=self.runstore.metadata,
+                    missing_runs=missing,
+                    incomplete_blocks=incomplete,
+                    rollup=None if rollup is None else dict(rollup),
+                )
+            output = self.runstore.output / "analysis"
 
-        return summary
+            with reporting.phase("Summary tables"):
+                report = self.tabulator_cls(
+                    record_index=RecordIndex(channels=self.channels),
+                    **self.tabulator_kwargs,
+                )
+                report.write_summary(summary, output)
+
+                if publication is not None:
+                    report.write_publication(
+                        summary, output, **dict(publication)
+                    )
+
+            if ablations:
+                with reporting.phase("Checkpoint ablations"):
+                    view_rows, _ = trial_observations(
+                        ablations,
+                        factor=factor,
+                        groups=groups,
+                        metrics=views.get("metrics", metrics),
+                        allow_partial=allow_partial,
+                    )
+                    view_summary = summarize(
+                        view_rows,
+                        confidence=confidence,
+                        resamples=resamples,
+                        random_seed=random_seed,
+                    )
+                    view_summary = ablation_summary(
+                        view_summary, view_references
+                    )
+                    report.write_summary(view_summary, output / "ablations")
+                    if publication is not None:
+                        report.write_publication(
+                            view_summary,
+                            output / "ablations",
+                            **ablation_publication(
+                                publication, views, view_summary
+                            ),
+                        )
+
+            selected = {row["variant"] for row in observations}
+            references = {
+                group: reference
+                for group, reference in self.comparisons.items()
+                if group in selected and reference in selected
+            }
+
+            if references:
+                with reporting.phase("Paired comparisons"):
+                    deltas = paired_differences(summary, references)
+                    report.write_summary(deltas, output / "paired-differences")
+
+                    if publication is not None:
+                        report.write_publication(
+                            deltas,
+                            output / "paired-differences",
+                            **{**dict(publication), "rank": False},
+                        )
+
+            if regenerate_runs:
+                with reporting.phase(
+                    "Run reports", total=len(completed), unit="runs"
+                ) as task:
+                    for spec in completed:
+                        reporting.detail(task, spec["name"])
+                        original = self.runstore.spec(spec["name"])
+                        self.write_run(
+                            self.records(spec["name"]),
+                            self.runstore.attempt_directory(original),
+                            plots=plots,
+                        )
+                        reporting.advance(task)
+
+            if plots:
+                with reporting.phase("Performance figures"):
+                    plotter = self.plotter_cls(
+                        record_index=RecordIndex(channels=self.channels),
+                        **self.plotter_kwargs,
+                    )
+                    if publication and publication.get("method_labels"):
+                        plotter.method_labels = {
+                            **publication["method_labels"],
+                            **plotter.method_labels,
+                        }
+
+                    plotter.write_summary(summary, output)
+                    retained = {
+                        (row["variant"], row["seed"]) for row in observations
+                    }
+                    selected_runs = {
+                        spec["name"]: spec
+                        for spec in completed
+                        if (spec["variant"], spec["seed"]) in retained
+                    }
+
+                def write_comparison(runs, directory, *, parent=None):
+                    with reporting.phase(
+                        "Comparison figures", unit="runs loaded", parent=parent
+                    ) as task:
+
+                        def load_records(name):
+                            reporting.detail(task, name)
+                            records = self.records(name)
+                            reporting.advance(task)
+                            return records
+
+                        plotter.write_comparison(runs, load_records, directory)
+
+                write_comparison(selected_runs, output)
+
+                completed_run_groups = list(
+                    dict.fromkeys(
+                        spec["run_group"] for spec in selected_runs.values()
+                    )
+                )
+                with reporting.phase(
+                    "Run-group figures",
+                    total=len(completed_run_groups),
+                    unit="groups",
+                ) as task:
+                    for group_name in completed_run_groups:
+                        reporting.detail(task, group_name)
+                        members = {
+                            name: spec
+                            for name, spec in selected_runs.items()
+                            if spec["run_group"] == group_name
+                        }
+                        variants = {
+                            spec["variant"] for spec in members.values()
+                        }
+                        group_summary = summarize(
+                            [
+                                row
+                                for row in observations
+                                if row["variant"] in variants
+                            ],
+                            confidence=confidence,
+                            resamples=resamples,
+                            random_seed=random_seed,
+                        )
+                        group_output = output / "run-groups" / group_name
+                        plotter.write_summary(group_summary, group_output)
+                        write_comparison(members, group_output, parent=task)
+                        reporting.advance(task)
+
+            return summary

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from math import isfinite
 from typing import Any, TypedDict
 from pathlib import Path
 from contextlib import ExitStack, contextmanager
@@ -139,6 +140,26 @@ class Reporter[D: ObjectiveData, O]:
     ) -> None:
         """Export numeric columns from all reportable channels."""
         report = self.tabulator_type(records)
+        tables = report.tables(session)
+        if output is not None:
+            rows: list[dict[str, Any]] = []
+            for group, table in tables.items():
+                for step, row in table.iterrows():
+                    values = {
+                        str(key): float(value)
+                        for key, value in row.dropna().items()
+                        if isfinite(float(value))
+                    }
+                    row_data = {
+                        "group": group,
+                        "epoch": int(step),
+                        "values": values,
+                    }
+                    rows.append(row_data)
+
+            if rows:
+                output.metrics(self.run_label, session, rows)
+
         if self.console:
             title = "Final evaluation" if session == "final" else "Epoch"
             target = output or ConsoleDisplay(mode="plain", width=self.width)
@@ -148,7 +169,7 @@ class Reporter[D: ObjectiveData, O]:
             )
 
         if writer is not None:
-            for group, table in report.tables(session).items():
+            for group, table in tables.items():
                 for step, row in table.iterrows():
                     for name, value in row.dropna().items():
                         prefix = "final/" if session == "final" else ""

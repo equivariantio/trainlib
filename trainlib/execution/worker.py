@@ -5,9 +5,11 @@ import signal
 import traceback
 from copy import deepcopy
 from time import monotonic
+from typing import Any
 from pathlib import Path
 from importlib import import_module
-from threading import Thread
+from threading import Lock, Thread
+from collections.abc import Mapping, Sequence
 
 from domainlib.console.streams import forward_output
 from domainlib.console.messages import OutputLine
@@ -30,6 +32,8 @@ class WorkerOutput:
         self.started = monotonic()
         self.next_publish = 0.0
         self.outcome = None
+        self.metric_updates: list[dict[str, Any]] = []
+        self.metric_lock = Lock()
         self.sender = Thread(target=self._send, daemon=True)
 
     def __enter__(self):
@@ -63,6 +67,9 @@ class WorkerOutput:
         try:
             while True:
                 packet = self.mailbox.receive()
+                with self.metric_lock:
+                    packet["metrics"] = self.metric_updates
+                    self.metric_updates = []
                 packet.update(name=self.name, attempt=self.attempt)
                 self.connection.send(packet)
                 if packet["close"]:
@@ -93,6 +100,17 @@ class WorkerOutput:
 
     def summary(self, tables, title):
         """Experiment metric tables from completed scores."""
+
+    def metrics(
+        self, name: str, session: str, rows: Sequence[Mapping[str, Any]]
+    ) -> None:
+        """Provide epoch metrics."""
+        with self.metric_lock:
+            self.metric_updates.append(
+                {"session": session, "rows": list(rows)}
+            )
+
+        self.publish(force=True)
 
     def message(self, message: str | OutputLine) -> None:
         text = message.text if isinstance(message, OutputLine) else message

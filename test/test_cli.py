@@ -12,6 +12,42 @@ from trainlib.runs.train import TrainRun
 EXAMPLES = Path(__file__).resolve().parents[1] / "example" / "cli"
 
 
+@pytest.mark.parametrize("analyze_only", [False, True])
+@pytest.mark.parametrize("quiet", [False, True])
+def test_analysis_inherits_cli_display_settings(
+    monkeypatch, analyze_only, quiet
+):
+    from types import SimpleNamespace
+
+    calls = []
+    prepared = SimpleNamespace(
+        runs={"one": {}},
+        runstore=SimpleNamespace(result=lambda spec: {"test": {"mse": 1}}),
+        run=lambda **kwargs: {"completed": ["one"], "failures": {}},
+        analyze=lambda **kwargs: calls.append(kwargs),
+    )
+    config = {"summary": {"plots": False}}
+    monkeypatch.setattr(
+        experiment, "prepare_experiment", lambda *a, **kw: (prepared, config)
+    )
+
+    experiment.run(
+        config,
+        analyze_only=analyze_only,
+        quiet=quiet,
+        display="plain",
+        width=60,
+        preview=3,
+    )
+
+    (options,) = calls
+    assert options["progress"] is (not quiet)
+    assert options["display"] == "plain"
+    assert options["width"] == 60
+    assert options["preview"] == 3
+    assert options["plots"] is False
+
+
 def test_multiprocessing_execution_runs_standard_training_from_config(
     tmp_path,
 ):

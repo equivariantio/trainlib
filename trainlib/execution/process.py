@@ -168,18 +168,21 @@ class ProcessRuns:
             raise ValueError("Worker progress belongs to another run attempt")
 
         state = packet["state"]
+        for update in packet.get("metrics", []):
+            self.output.metrics(
+                spec["name"], update["session"], update["rows"]
+            )
         if state is not None:
             self.output.apply_progress(spec["name"], state["progress"])
             job.outcome = state["outcome"]
 
         for message in packet["messages"]:
-            if self.options["console"]:
-                prefix = f"{spec['name']}: "
-                self.output.message(
-                    replace(message, text=prefix + message.text)
-                    if isinstance(message, OutputLine)
-                    else prefix + message
-                )
+            prefix = f"{spec['name']}: "
+            self.output.message(
+                replace(message, text=prefix + message.text)
+                if isinstance(message, OutputLine)
+                else prefix + message
+            )
 
     def _drain(self, job: RunProcess) -> None:
         while not job.pipe_closed and job.connection.poll():

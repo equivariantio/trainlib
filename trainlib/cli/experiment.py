@@ -217,9 +217,16 @@ def run(
         config, output=output, base_dir=base_dir
     )
     summary = config.get("summary", {})
+    analysis_options = {
+        **summary,
+        "progress": not quiet,
+        "display": display,
+        "width": width,
+        "preview": preview,
+    }
 
     if analyze_only:
-        return experiment.analyze(**summary)
+        return experiment.analyze(**analysis_options)
 
     result = experiment.run(
         resume=resume,
@@ -239,7 +246,7 @@ def run(
             **{
                 "regenerate_runs": False,
                 "allow_partial": bool(result["failures"]),
-                **summary,
+                **analysis_options,
             }
         )
 

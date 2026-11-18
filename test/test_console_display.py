@@ -5,6 +5,7 @@ from io import StringIO
 import pandas as pd
 import pytest
 from rich.console import Console
+from domainlib.console import ProgressDisplay
 
 from trainlib.utils.console import ConsoleDisplay
 from trainlib.console.output import RunProgress
@@ -110,6 +111,59 @@ def test_experiment_metrics_average_completed_runs():
         display.console.print(display.experiment_metrics())
     assert "model" in capture.get()
     assert "3" in capture.get()
+
+
+def test_final_report_expands_groups_but_keeps_metrics_bounded():
+    stream = StringIO()
+    display = ConsoleDisplay(
+        mode="plain", preview=3, console=Console(file=stream, width=100)
+    )
+    display.set_runs(
+        [{"name": f"g{i}", "variant": f"g{i}"} for i in range(10)]
+    )
+    for i in range(10):
+        display.completed_scores(f"g{i}", {"test": {"mse": float(i)}})
+        display.status(f"g{i}", "done")
+    stream.seek(0)
+    stream.truncate()
+
+    display.finish()
+    display.report()
+
+    groups, metrics = stream.getvalue().split("Final metrics", 1)
+    assert "g0" in groups and "g9" in groups
+    assert "g0" not in metrics and "g6" not in metrics
+    assert all(f"g{i}" in metrics for i in range(7, 10))
+    assert "7 completed groups" in metrics
+
+
+def test_postprocessing_has_a_separate_timer(monkeypatch):
+    import domainlib.console.tasks as tasks
+
+    import trainlib.utils.console as console_module
+    import trainlib.console.training as training
+
+    now = [100.0]
+    for module in (tasks, training, console_module):
+        monkeypatch.setattr(module, "monotonic", lambda: now[0])
+    stream = StringIO()
+    console = Console(file=stream, width=100)
+    display = ConsoleDisplay(mode="plain", console=console)
+    with display:
+        display.set_runs([{"name": "one"}])
+        display.status("one", "done")
+        now[0] += 5
+    postprocessing = ProgressDisplay(
+        title="Post-processing", mode="plain", console=console
+    )
+    with postprocessing, postprocessing.phase("Figures"):
+        now[0] += 20
+
+    assert display.session_elapsed == 5
+    assert postprocessing.view.elapsed == 20
+    text = stream.getvalue()
+    assert text.index("Experiment completed") < text.index("Post-processing")
+    assert "Post-processing completed" in text
 
 
 def test_run_counter_is_not_ellipsized():

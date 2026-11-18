@@ -119,7 +119,7 @@ class TrainingView(ConsoleView):
                 self.console.print(self.group_view(final=True))
 
                 if self.show_metrics:
-                    self.console.print(self.experiment_metrics(final=True))
+                    self.console.print(self.experiment_metrics())
             elif self.interactive and self.tables:
                 self.console.print(self.metric_view())
 

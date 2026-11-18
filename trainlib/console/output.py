@@ -2,7 +2,7 @@
 
 from typing import Any, Protocol
 from dataclasses import field, dataclass
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 from domainlib.console.messages import OutputLine
 
@@ -41,6 +41,10 @@ class RunOutput(Protocol):
     ) -> None: ...
 
     def summary(self, tables: Mapping[str, Any], title: str) -> None: ...
+
+    def metrics(
+        self, name: str, session: str, rows: Sequence[Mapping[str, Any]]
+    ) -> None: ...
 
     def message(self, message: str | OutputLine) -> None: ...
 
