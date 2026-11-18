@@ -93,7 +93,13 @@ def test_comparison_hook_receives_group_and_experiment_selections(
         def write_summary(self, summary, output):
             pass
 
+        def comparison_runs(self, runs):
+            return tuple(runs)
+
         def write_comparison(self, runs, load_records, output):
+            current = list(displays[-1].view.tasks.values())[-1]
+            assert current.total == len(runs)
+            assert current.completed == 0
             for name in runs:
                 assert isinstance(load_records(name), RecordIndex)
             selections.append((set(runs), output))
@@ -123,6 +129,7 @@ def test_comparison_hook_receives_group_and_experiment_selections(
         task for task in tasks if task.label == "Comparison figures"
     ]
     assert [task.completed for task in comparisons] == [2, 1, 1]
+    assert [task.total for task in comparisons] == [2, 1, 1]
     groups = next(task for task in tasks if task.label == "Run-group figures")
     assert groups.completed == groups.total == 2
     assert not display.session.active

@@ -552,8 +552,12 @@ class Experiment:
                     }
 
                 def write_comparison(runs, directory, *, parent=None):
+                    planned = plotter.comparison_runs(runs)
                     with reporting.phase(
-                        "Comparison figures", unit="runs loaded", parent=parent
+                        "Comparison figures",
+                        total=None if planned is None else len(planned),
+                        unit="runs loaded",
+                        parent=parent,
                     ) as task:
 
                         def load_records(name):

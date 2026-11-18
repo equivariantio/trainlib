@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 from pathlib import Path
-from collections.abc import Mapping, Callable
+from collections.abc import Mapping, Callable, Sequence
 
 import numpy as np
 import torch
@@ -135,6 +135,15 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
             Path(output) / "performance.pdf",
             method_labels=self.method_labels,
         )
+
+    def comparison_runs(
+        self, runs: Mapping[str, RunConfig]
+    ) -> Sequence[str] | None:
+        """Provide expected record loads needed for comparison progress.
+
+        Return run names when the selection is known before loading records.
+        """
+        return None
 
     def write_comparison(
         self,

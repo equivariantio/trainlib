@@ -127,6 +127,8 @@ class ConsoleDisplay(TrainingView):
                 "epoch": epoch,
                 "max_epochs": total,
                 "horizon": self.horizons.get(name, total),
+                "stagnant": sorted(self.stagnant.get(name, ())),
+                "window": self.windows.get(name),
                 "phase": phase,
                 "count": count,
                 "total": batches,
