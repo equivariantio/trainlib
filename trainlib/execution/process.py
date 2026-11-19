@@ -56,12 +56,14 @@ class ProcessRuns:
         output: ConsoleDisplay,
         write_run: Callable[[RecordIndex, Path], None],
         *,
+        load_records: Callable[..., RecordIndex] = read_records,
         max_workers: int,
         options: dict[str, Any],
         continue_on_error: bool,
     ) -> None:
         self.store, self.output = store, output
         self.write_run = write_run
+        self.load_records = load_records
         self.max_workers, self.options = max_workers, options
         self.continue_on_error = continue_on_error
         self.context = get_context("spawn")
@@ -229,7 +231,7 @@ class ProcessRuns:
     def _write_result(self, job: RunProcess) -> None:
         name = job.run.config["name"]
         self.output.start_phase("writing reports", None, name=name)
-        records = read_records(
+        records = self.load_records(
             job.directory / "records.json", job.run.channels()
         )
         self.write_run(records, job.directory)

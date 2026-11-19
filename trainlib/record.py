@@ -292,14 +292,55 @@ class RecordIndex:
         return result
 
 
+type MetricHistory = dict[str, dict[str, dict[str, dict[int, float]]]]
+
+
+class ReportIndex(RecordIndex):
+    """Dedicated report index for final observations and metric history.
+
+    The full raw observations are still retained in the complete record
+    archive, but this construct is intended for leaner operations used in
+    preparing standard tables and figures without requiring reads to an entire
+    archive (which anecdotally can very large/slow).
+    """
+
+    def __init__(
+        self,
+        final: RecordIndex,
+        metric_history: MetricHistory,
+        *,
+        last_session: str | None,
+        epochs: int,
+    ) -> None:
+        super().__init__(final, channels=final.channels)
+        self.metric_history = metric_history
+        self.last_session = last_session
+        self.epochs = epochs
+
+
 class RecordProcessor:
     """Generic record processing for tables and figures.
 
     This class is built around a provided ``RecordIndex``
+
+    Custom processors inspecting raw non-final observations should set
+    ``requires_full_records = True`` for regenerating experiment reports.
     """
+
+    requires_full_records = False
 
     def __init__(self, record_index: RecordIndex) -> None:
         self.record_index = record_index
+
+    @property
+    def sessions(self) -> tuple[str, ...]:
+        """Get recorded sessions, including cached metric-only histories."""
+        if isinstance(self.record_index, ReportIndex):
+            return tuple(self.record_index.metric_history)
+
+        return tuple(
+            dict.fromkeys(record.session for record in self.record_index)
+        )
 
     @property
     def records(self) -> tuple[Record[Any], ...]:
@@ -446,6 +487,14 @@ class RecordProcessor:
         Parameters:
             session: name of the training session to process
         """
+        if isinstance(self.record_index, ReportIndex):
+            if session is None:
+                session = self.record_index.last_session
+            if session is None:
+                return {}
+
+            return self.record_index.metric_history[session]
+
         # if session not provided, attempt to infer based on most recent record
         if session is None:
             if not len(self.record_index):

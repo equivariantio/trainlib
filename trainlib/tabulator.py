@@ -56,10 +56,10 @@ class Tabulator(RecordProcessor):
     def write_run(self, output: str | Path) -> None:
         """Write the standard training history and final-evaluation tables."""
         output = Path(output)
-        if len(self.record_index.select(session="train")):
+        if "train" in self.sessions:
             self.write(output / "history.csv", session="train")
 
-        if len(self.record_index.select(session="final")):
+        if "final" in self.sessions:
             for extension in ("csv", "txt", "tex"):
                 self.write(output / f"final.{extension}", session="final")
 

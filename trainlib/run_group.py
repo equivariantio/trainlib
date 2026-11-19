@@ -16,7 +16,7 @@ from trainlib.utils.config import (
 )
 from trainlib.execution.run import execute_run, write_progress
 from trainlib.utils.console import ConsoleDisplay
-from trainlib.utils.artifacts import read_json
+from trainlib.utils.artifacts import read_json, read_records
 
 
 class RunGroup[C: RunConfig]:
@@ -153,6 +153,7 @@ class RunGroup[C: RunConfig]:
         *,
         output: ConsoleDisplay,
         write_run: Callable[[RecordIndex, Path], None],
+        load_records: Callable[..., RecordIndex] = read_records,
         progress: bool = True,
         console: bool = True,
         continue_on_error: bool = False,
@@ -163,6 +164,9 @@ class RunGroup[C: RunConfig]:
         during their execution. The ``store`` and ``output`` arguments allow
         for such an outer scope to specify where results from individual runs
         should be written and to receive status updates as runs complete.
+        ``load_records`` selects the reader to use when running via
+        process-based execution, while serial execution already has the records
+        in memory.
         """
         completed, failures = [], {}
         for run in runs:
@@ -229,9 +233,10 @@ class RunGroup[C: RunConfig]:
         if metadata_path.exists():
             metadata = read_json(metadata_path)
         else:
-            records = read_json(directory / "records.json")["records"]
-            epochs = (r["epoch"] for r in records if r["session"] != "final")
-            metadata = {"epochs": max(epochs, default=0)}
+            records = store.report_records(
+                spec, run.channels(), include_final=False
+            )
+            metadata = {"epochs": records.epochs}
 
         output.completed_scores(spec["name"], scores)
         output.restore_run(

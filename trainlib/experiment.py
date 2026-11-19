@@ -6,12 +6,13 @@ Experiments coordinate registered Run types through RunGroups.
 from copy import deepcopy
 from typing import Any, TypedDict
 from pathlib import Path
+from functools import lru_cache
 from collections.abc import Mapping, Iterable, Sequence
 
 from domainlib.console import ProgressDisplay
 
 from trainlib.run import Run, RunStore, RunConfig
-from trainlib.record import RecordIndex
+from trainlib.record import RecordIndex, ReportIndex
 from trainlib.channel import Channel
 from trainlib.plotter import Plotter, RecordFigure
 from trainlib.run_group import RunGroup
@@ -26,10 +27,12 @@ from trainlib.utils.analysis import (
     trial_observations,
     ablation_publication,
 )
+from trainlib.utils.artifacts import read_records
 from trainlib.utils.statistics import (
     summarize,
     paired_differences,
 )
+from trainlib.utils.record_reports import read_record_reports
 
 
 class AnalysisKwargs(TypedDict, total=False):
@@ -254,6 +257,7 @@ class Experiment:
                     self.runstore,
                     output=output,
                     write_run=self.write_run,
+                    load_records=read_record_reports,
                     progress=progress,
                     console=console,
                     continue_on_error=continue_on_error,
@@ -297,6 +301,14 @@ class Experiment:
         selection) is represented across several formats, including a final TeX
         summary table.
         """
+        needs_archive = self.tabulator_cls.requires_full_records or (
+            plots
+            and (bool(self.figures) or self.plotter_cls.requires_full_records)
+        )
+        if isinstance(records, ReportIndex) and needs_archive:
+            records = read_records(
+                Path(output) / "records.json", records.channels
+            )
         tabulator = self.tabulator_cls(
             record_index=records, **self.tabulator_kwargs
         )
@@ -523,7 +535,11 @@ class Experiment:
                         reporting.detail(task, spec["name"])
                         original = self.runstore.spec(spec["name"])
                         self.write_run(
-                            self.records(spec["name"]),
+                            self.runstore.report_records(
+                                original,
+                                channels=self.channels,
+                                include_final=plots,
+                            ),
                             self.runstore.attempt_directory(original),
                             plots=plots,
                         )
@@ -551,6 +567,13 @@ class Experiment:
                         if (spec["variant"], spec["seed"]) in retained
                     }
 
+                @lru_cache(maxsize=8)
+                def comparison_records(name):
+                    records = self.runstore.report_records(
+                        self.runstore.spec(name), channels=self.channels
+                    )
+                    return plotter.comparison_records(records)
+
                 def write_comparison(runs, directory, *, parent=None):
                     planned = plotter.comparison_runs(runs)
                     with reporting.phase(
@@ -562,7 +585,11 @@ class Experiment:
 
                         def load_records(name):
                             reporting.detail(task, name)
-                            records = self.records(name)
+                            records = (
+                                self.records(name)
+                                if plotter.requires_full_records
+                                else comparison_records(name)
+                            )
                             reporting.advance(task)
                             return records
 

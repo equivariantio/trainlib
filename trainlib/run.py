@@ -12,7 +12,7 @@ from collections.abc import Mapping, Iterable, Sequence, Generator
 
 from domainlib.environment import Environment
 
-from trainlib.record import RecordIndex
+from trainlib.record import RecordIndex, ReportIndex
 from trainlib.channel import Channel
 from trainlib.utils.config import merge_config
 from trainlib.console.output import RunOutput
@@ -22,6 +22,10 @@ from trainlib.utils.artifacts import (
     read_records,
     write_records,
     exclusive_directory,
+)
+from trainlib.utils.record_reports import (
+    read_record_reports,
+    write_record_reports,
 )
 
 type Scores = Mapping[str, Mapping[str, float]]
@@ -529,6 +533,26 @@ class RunStore[R: RunConfig]:
         result = read_json(attempt_dir / "result.json")
         return self.scores(result["scores"])
 
+    def report_records(
+        self,
+        spec: R,
+        channels: Iterable[type[Channel[Any, Any]]],
+        *,
+        refresh: bool = False,
+        include_final: bool = True,
+    ) -> ReportIndex:
+        """Read metric history and final records needed for basic reports."""
+        attempt_dir = self.attempt_directory(spec)
+        if attempt_dir is None:
+            raise ValueError("Run is not complete")
+
+        return read_record_reports(
+            attempt_dir / "records.json",
+            channels,
+            refresh=refresh,
+            include_final=include_final,
+        )
+
     def save(
         self,
         attempt_dir: Path,
@@ -540,6 +564,7 @@ class RunStore[R: RunConfig]:
         config = read_json(attempt_dir / "config.json")
 
         write_records(attempt_dir / "records.json", records)
+        write_record_reports(attempt_dir / "records.json", records)
         write_json(
             attempt_dir / "result.json",
             {

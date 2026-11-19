@@ -6,7 +6,7 @@ from pathlib import Path
 from domainlib.environments import construct_environment
 
 from trainlib.run import Run, Scores
-from trainlib.record import RecordIndex
+from trainlib.record import RecordIndex, ReportIndex
 from trainlib.utils.session import seed_all_backends, preserve_rng_state
 from trainlib.console.output import RunOutput
 from trainlib.utils.artifacts import write_json
@@ -43,11 +43,15 @@ def write_progress(
     window: tuple[float, float] | None,
 ) -> None:
     """Save completed epochs and the run attempt's execution interval."""
-    epochs = (r.epoch for r in records if r.session != "final")
+    epochs = (
+        records.epochs
+        if isinstance(records, ReportIndex)
+        else max((r.epoch for r in records if r.session != "final"), default=0)
+    )
     write_json(
         directory / "progress.json",
         {
-            "epochs": max(epochs, default=0),
+            "epochs": epochs,
             "seconds": seconds,
             "window": window,
         },

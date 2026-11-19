@@ -145,6 +145,10 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
         """
         return None
 
+    def comparison_records(self, records: RecordIndex) -> RecordIndex:
+        """Select records to retain in the comparison cache."""
+        return records
+
     def write_comparison(
         self,
         runs: Mapping[str, RunConfig],
@@ -171,9 +175,7 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
         """Write session epoch-wise metric traces from reportable channels."""
         output = Path(output)
         with use_style():
-            if len(
-                self.record_index.select(session=session)
-            ) and self.metric_groups(session):
+            if session in self.sessions and self.metric_groups(session):
                 figure, _ = self.estimator_diagnostic(session_name=session)
                 save_figure(figure, output / "learning-curves.pdf")
 

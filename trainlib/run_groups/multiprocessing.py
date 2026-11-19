@@ -8,6 +8,7 @@ from trainlib.run import Run, RunStore, RunConfig
 from trainlib.record import RecordIndex
 from trainlib.run_group import RunGroup
 from trainlib.utils.console import ConsoleDisplay
+from trainlib.utils.artifacts import read_records
 from trainlib.execution.process import ProcessRuns
 
 
@@ -52,6 +53,7 @@ class MultiprocessingRunGroup[C: RunConfig](RunGroup[C]):
         *,
         output: ConsoleDisplay,
         write_run: Callable[[RecordIndex, Path], None],
+        load_records: Callable[..., RecordIndex] = read_records,
         progress: bool = True,
         console: bool = True,
         continue_on_error: bool = False,
@@ -83,6 +85,7 @@ class MultiprocessingRunGroup[C: RunConfig](RunGroup[C]):
             store,
             output,
             write_run,
+            load_records=load_records,
             max_workers=self.max_workers,
             options=options,
             continue_on_error=continue_on_error,
