@@ -2,8 +2,12 @@ import torch
 import pytest
 from torch import nn
 
+from trainlib.losses import loss_map
+from trainlib.channels import LossChannel
+from trainlib.construction import construct_component
 from trainlib.losses.simple import SupervisedLoss
 from trainlib.estimators.mlp import MLP
+from trainlib.components.loss import loss_comp_map
 from trainlib.optimizers.simple import SimpleOptimizer
 
 
@@ -29,6 +33,39 @@ def test_supervised_loss_reports_same_mean_for_both_reductions(
     assert value.item() == pytest.approx(expected_loss)
     assert value.requires_grad
     assert loss.reporting_statistics(value, 0, batch) == (30.0, 4.0)
+
+
+def test_composite_loss_combines_components_and_weights_batches() -> None:
+    model = MLP(input_dim=1, output_dim=1, verbose=False)
+    for parameter in model.parameters():
+        nn.init.zeros_(parameter)
+    loss = construct_component(
+        {
+            "name": "composite_loss",
+            "kwargs": {
+                "loss_comp_tuple": ["mse_loss", "l1_loss"],
+                "loss_kwargs_tuple": [{}, {}],
+                "weights": [0.75, 0.25],
+            },
+        },
+        loss_map,
+        "loss",
+        loss_comp_map,
+    ).bind(model)
+
+    statistics = []
+    values = []
+    for targets in ([1.0, 3.0], [2.0]):
+        batch = {
+            "inputs": torch.ones(len(targets), 1),
+            "labels": torch.tensor(targets).unsqueeze(1),
+        }
+        (value,) = loss(batch)
+        values.append(value.item())
+        statistics.append((loss.reporting_statistics(value, 0, batch),))
+
+    assert values == pytest.approx([4.25, 3.5])
+    assert LossChannel.reduce(statistics) == pytest.approx((4.0,))
 
 
 def test_optimizer_binding_deduplicates_model_and_loss_parameters() -> None:

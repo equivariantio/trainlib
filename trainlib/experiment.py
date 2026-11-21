@@ -425,12 +425,18 @@ class Experiment:
                 for spec in specs:
                     name = spec["name"]
                     reporting.detail(task, name)
-                    saved = self.runstore.completed_result(originals[name])
-                    if saved is None:
+                    original = originals[name]
+                    directory = self.runstore.attempt_directory(
+                        original, validate=False
+                    )
+                    if directory is None:
                         missing.append(self.runstore.run_key(spec))
                     else:
+                        result = self.runstore.check(directory, original)
                         completed.append(spec)
-                        attempts[name], results[name] = saved
+                        attempts[name] = directory
+                        results[name] = self.runstore.scores(result["scores"])
+
                     reporting.advance(task)
 
             with reporting.phase("Summarizing metrics"):

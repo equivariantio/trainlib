@@ -38,11 +38,7 @@ def test_references_resolve_relative_to_containing_files(
     assert config == original
 
 
-def test_invalid_and_cyclic_references_fail(tmp_path):
-    (tmp_path / "a.json").write_text('{"file": "b.toml"}')
-    (tmp_path / "b.toml").write_text('file = "a.json"\n')
-    with pytest.raises(ValueError, match="cycle"):
-        read_reference({"file": "a.json"}, tmp_path)
+def test_invalid_references_fail(tmp_path):
     with pytest.raises(ValueError, match="Cannot read"):
         read_reference({"file": "absent.json"}, tmp_path)
     for reference in (
@@ -154,23 +150,7 @@ def test_domain_metadata_does_not_supply_experiment_defaults():
 
 
 def test_file_overlay_cycle_is_detected(tmp_path):
-    (tmp_path / "a.toml").write_text('file = "b.toml"\n[common]\nx = 1\n')
-    (tmp_path / "b.toml").write_text('file = "a.toml"\n[common]\ny = 2\n')
+    (tmp_path / "a.toml").write_text('file = "b.json"\n[common]\nx = 1\n')
+    (tmp_path / "b.json").write_text('{"file": "a.toml", "common": {"y": 2}}')
     with pytest.raises(ValueError, match="cycle"):
         read_reference({"file": "a.toml"}, tmp_path)
-
-
-def test_inherited_variants_conflict_with_group_expansion(tmp_path):
-    from trainlib.run import Run
-    from trainlib.run_group import RunGroup
-
-    class ExampleRun(Run):
-        def execute(self, directory, **kwargs):
-            raise NotImplementedError
-
-    (tmp_path / "base.toml").write_text("[variants.a]\n")
-    resolved = read_reference(
-        {"file": "base.toml", "expand": {"x": [1, 2]}}, tmp_path
-    )
-    with pytest.raises(ValueError, match="variants or expand"):
-        RunGroup(ExampleRun, resolved["variants"], expand=resolved["expand"])

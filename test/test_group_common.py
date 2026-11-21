@@ -8,7 +8,7 @@ from trainlib.run import Run
 from trainlib.runs import run_map
 from trainlib.record import RecordIndex
 from trainlib.utils.config import merge_config
-from trainlib.cli.experiment import run, resolve_config
+from trainlib.cli.experiment import run, resolve_config, prepare_experiment
 
 
 def test_group_defaults_follow_file_resolution_and_preserve_run_directives(
@@ -114,13 +114,15 @@ def test_old_experiment_common_is_rejected():
         resolve_config({"common": {}, "groups": {"a": {}}})
 
 
-def test_inherited_variants_conflict_with_group_expansion(tmp_path):
+@pytest.mark.parametrize("source", ["group_common", "file"])
+def test_inherited_variants_conflict_with_group_expansion(tmp_path, source):
+    group = {"run": "train", "expand": {"value": [1, 2]}}
+    config = {"groups": {"a": group}}
+    if source == "file":
+        (tmp_path / "base.toml").write_text("[variants.named]\n")
+        group["file"] = "base.toml"
+    else:
+        config["group_common"] = {"variants": {"named": {}}}
+
     with pytest.raises(ValueError, match="variants or expand"):
-        run(
-            {
-                "output": str(tmp_path),
-                "group_common": {"variants": {"named": {}}},
-                "groups": {"a": {"expand": {"value": [1, 2]}}},
-            },
-            quiet=True,
-        )
+        prepare_experiment(config, output=tmp_path / "runs", base_dir=tmp_path)

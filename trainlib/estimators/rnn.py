@@ -214,10 +214,14 @@ class MultiheadLSTM[D: SupervisedObjectiveData[Tensor, Tensor]](
         x = self._clamp_rand(x)
         x, hidden = self.lstm(x)
 
-        z = self.dense_z_out(x)
-        zs = torch.cat([head(x) for head in self.dense_z_heads], dim=-1)
-
-        return z[:, -1, :], zs[:, -1, :]
+        prediction = self.dense_z_out(x)[:, -1, :]
+        heads = [head(x)[:, -1, :] for head in self.dense_z_heads]
+        auxiliary = (
+            torch.cat(heads, dim=-1)
+            if heads
+            else prediction.new_empty((prediction.size(0), 0))
+        )
+        return prediction, auxiliary
 
     def loss(self, data: D) -> Generator[Tensor]:
         pred, pred_aux = self(data)

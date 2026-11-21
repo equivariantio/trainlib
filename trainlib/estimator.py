@@ -144,5 +144,6 @@ class AdversarialEstimator[D: SupervisedObjectiveData[Tensor, Tensor]](
     Estimator[D]
 ):
     def __init__(self, estimator_a: Estimator, estimator_b: Estimator) -> None:
+        super().__init__()
         self.estimator_a = estimator_a
         self.estimator_b = estimator_b

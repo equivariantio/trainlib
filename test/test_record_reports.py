@@ -10,6 +10,7 @@ from trainlib.record import RecordIndex, ReportIndex, RecordProcessor
 from trainlib.channel import Channel
 from trainlib.plotter import Plotter
 from trainlib.channels import LossChannel, RegressionChannel
+from trainlib.plotters import RegressionPlotter
 from trainlib.run_group import RunGroup
 from trainlib.tabulator import Tabulator
 from trainlib.experiment import Experiment
@@ -227,11 +228,34 @@ def saved_experiment(directory, *, variants=None, **kwargs):
     return experiment
 
 
+@pytest.mark.filterwarnings("error:constrained_layout not applied")
+def test_regression_figures_regenerate_from_saved_records(tmp_path):
+    experiment = saved_experiment(
+        tmp_path, variants={"one": {}}, plotter_cls=RegressionPlotter
+    )
+    (spec,) = experiment.runs.values()
+    attempt = experiment.runstore.attempt_directory(spec)
+    assert attempt is not None
+
+    experiment.analyze(progress=False, resamples=10)
+
+    plots = [
+        attempt / "learning-curves.pdf",
+        attempt / "actual-predicted.pdf",
+        attempt / "residuals.pdf",
+        attempt / "residual-distribution.pdf",
+        tmp_path / "analysis" / "performance.pdf",
+    ]
+    for path in plots:
+        assert path.read_bytes().startswith(b"%PDF-")
+
+
 @pytest.mark.parametrize("count", [2, 10])
 def test_standard_analysis_reads_reports_and_reuses_comparisons(
     tmp_path, monkeypatch, count
 ):
     from trainlib import run
+    from trainlib import experiment as experiment_module
     from trainlib.utils import record_reports
 
     CheckingPlotter.projected, CheckingPlotter.loaded = [], []
@@ -253,12 +277,8 @@ def test_standard_analysis_reads_reports_and_reuses_comparisons(
         return read(path, channels)
 
     monkeypatch.setattr(record_reports, "read_records", forbid_archive)
+    monkeypatch.setattr(experiment_module, "read_records", forbid_archive)
     monkeypatch.setattr(run, "read_json", count_metadata)
-    monkeypatch.setattr(
-        experiment,
-        "records",
-        lambda name: pytest.fail("Standard reports reopened the archive"),
-    )
     result = experiment.analyze(progress=False, resamples=10)
     assert result["rows"]
     assert paths == {

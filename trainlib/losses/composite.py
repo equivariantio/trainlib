@@ -2,14 +2,12 @@ from collections.abc import Generator
 
 from torch import Tensor
 
+from trainlib.loss import Loss
 from trainlib.objective import SupervisedObjectiveData
 from trainlib.utils.type import LossComp, LossKwargs
-from trainlib.losses.simple import SupervisedLoss
 
 
-class CompositeLoss[D: SupervisedObjectiveData[Tensor, Tensor]](
-    SupervisedLoss[D]
-):
+class CompositeLoss[D: SupervisedObjectiveData[Tensor, Tensor]](Loss[D]):
     def __init__(
         self,
         loss_comp_tuple: tuple[type[LossComp], ...],
@@ -48,6 +46,13 @@ class CompositeLoss[D: SupervisedObjectiveData[Tensor, Tensor]](
 
         yield sum(values)
 
-    # The default reporting contract is an example-weighted mean of this
-    # composite scalar. Override reporting_statistics if component denominators
-    # vary within/across batches (e.g., distinct token masks).
+    def reporting_statistics(
+        self, value: Tensor, term: int, data: D
+    ) -> tuple[float, float]:
+        """Weight the mean loss by the number of examples in the batch.
+
+        Override when component denominators vary across batches independently
+        of the number of examples, as with token masks.
+        """
+        weight = float(data["labels"].shape[0])
+        return value.detach().item() * weight, weight

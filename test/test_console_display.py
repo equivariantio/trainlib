@@ -61,7 +61,6 @@ def test_run_preview_retains_global_counts():
     assert "1 / 100" in text
     assert "run-1" in text
     assert "run-99" not in text
-    assert "1 / 100" in text
     assert "Experiment" in text
 
 

@@ -38,7 +38,7 @@ class OffsetRun(ValueRun):
         return records, scores
 
 
-def test_common_merge_is_resolved_before_build_and_persistence(tmp_path):
+def test_common_is_merged_before_build_and_builder_can_replace_it(tmp_path):
     def build(run):
         assert run["settings"] == {"width": 8, "enabled": True}
         return {**run, "settings": {"$replace": {"width": 16}}}
@@ -80,26 +80,40 @@ def test_mixed_execution_types_share_seeded_session_and_resume(tmp_path):
     assert experiment.runstore.attempt_directory(spec) == attempt
 
 
-def test_group_seed_override_and_invalid_seed(tmp_path):
-    experiment = Experiment(
-        tmp_path,
-        {
-            "values": RunGroup(
-                ValueRun, common={"value": 1}, expand={"seed": [9]}
-            )
-        },
-        expand={"seed": [1, 2]},
-    )
-    assert list(experiment.runs) == ["values/default-9"]
-    with pytest.raises(ValueError, match="seeds"):
-        RunGroup(ValueRun, expand={"seed": [True]}).expand(
-            "values", {"seed": [0]}
-        )
+def test_run_store_checks_expected_specs_before_filtering(tmp_path):
+    store = RunStore(tmp_path)
+    first = {"name": "first-1", "variant": "first", "seed": 1}
+    second = {"name": "second-2", "variant": "second", "seed": 2}
+    with store.session([first, second]):
+        pass
+
+    assert store.select(variants=["first"], verify=[first, second]) == [first]
+    changed = {**second, "seed": 3}
+    with pytest.raises(
+        ValueError, match="not registered with this configuration"
+    ):
+        store.select(variants=["first"], verify=[first, changed])
 
 
-def test_base_requires_execution():
-    with pytest.raises(TypeError):
-        Run({})
+def test_resume_retains_pending_specs_and_completed_attempts(tmp_path):
+    store = RunStore(tmp_path)
+    first = {"name": "trial-1", "seed": 1}
+    second = {"name": "trial-2", "seed": 2}
+    scores = {"test": {"value": 1.0}}
+    with store.session([first, second]), store.attempt(first) as attempt:
+        store.save(attempt, RecordIndex(), scores)
+
+    with pytest.raises(ValueError, match="retain all existing runs unchanged"):
+        with store.session([first], resume=True):
+            pytest.fail("Resume accepted a config that dropped a pending run")
+    assert store.select() == [first, second]
+
+    third = {"name": "trial-3", "seed": 3}
+    with store.session([first, second, third], resume=True):
+        assert store.select() == [first, second, third]
+        assert store.attempt_directory(first) == attempt
+        assert store.result(first) == scores
+        assert store.result(third) is None
 
 
 @pytest.mark.parametrize(

@@ -1,15 +1,24 @@
 from io import StringIO
+from pathlib import Path
 
+import torch
 import pytest
 from rich.console import Console
 from domainlib.console import ProgressDisplay
+from torch.utils.tensorboard import SummaryWriter
+from tensorboard.backend.event_processing.event_accumulator import (
+    EventAccumulator,
+)
 
 from trainlib.run import Run
 from trainlib.record import RecordIndex
 from trainlib.plotter import Plotter
+from trainlib.channels import LossChannel
+from trainlib.reporter import Reporter
 from trainlib.run_group import RunGroup
 from trainlib.tabulator import Tabulator
 from trainlib.experiment import Experiment
+from trainlib.estimators.mlp import MLP
 
 
 class ReportRun(Run):
@@ -24,6 +33,42 @@ class ReportRun(Run):
         output,
     ):
         return RecordIndex(), {"test": {"mse": 1.0}}
+
+
+@pytest.mark.filterwarnings(
+    r"ignore:`torch\.jit\.trace(_method)?` is deprecated:"
+    r"FutureWarning:torch\.jit\._trace"
+)
+def test_tensorboard_traces_model_and_writes_new_records(
+    tmp_path: Path,
+) -> None:
+    records = RecordIndex()
+    records.add(
+        LossChannel, ((9.0, 1.0),), session="train", group="val", epoch=1
+    )
+    reporter = Reporter(
+        progress=False, console=False, tensorboard=False, trace_graph=True
+    )
+    model = MLP(input_dim=1, output_dim=1, verbose=False)
+    batch = {"inputs": torch.ones(2, 1), "labels": torch.zeros(2, 1)}
+
+    with (
+        SummaryWriter(str(tmp_path)) as writer,
+        reporter.session(
+            "train", summary_writer=writer, start_position=len(records)
+        ) as session,
+    ):
+        session.trace(model, batch)
+        records.add(
+            LossChannel, ((6.0, 2.0),), session="train", group="val", epoch=2
+        )
+        session.summarize(2, records)
+        session.summarize(2, records)
+
+    events = EventAccumulator(str(tmp_path)).Reload()
+    assert events.Graph().node
+    scalars = events.Scalars("val-loss.loss_0")
+    assert [(event.step, event.value) for event in scalars] == [(2, 3.0)]
 
 
 def test_custom_processors_receive_run_and_summary_calls(tmp_path):

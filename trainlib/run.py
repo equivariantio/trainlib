@@ -316,13 +316,16 @@ class RunStore[R: RunConfig]:
         status_data = read_json(status_file)
         return status_data["state"], status_data["attempt"]
 
-    def attempt_directory(self, spec: R) -> Path | None:
+    def attempt_directory(
+        self, spec: R, *, validate: bool = True
+    ) -> Path | None:
         """Get the path to the completed attempt for the provided run spec.
 
         Note that this method filters out unsuccessful attempts, returning
         ``None`` if there's not a completed attempt in the run directory. If
         one is present, key artifacts and the consistency of their contents is
         checked, throwing errors on failure (thanks to the ``check()`` call).
+        Set ``validate=False`` if the caller will check the attempt directly.
         """
         # check the run has a recorded status (or exists at all)
         status = self.status(spec)
@@ -338,17 +341,19 @@ class RunStore[R: RunConfig]:
         attempt_dir = run_dir / attempt
 
         # verify all key artifacts are present and consistent in the attempt
-        self.check(attempt_dir, spec)
+        if validate:
+            self.check(attempt_dir, spec)
+
         return attempt_dir
 
-    def check(self, attempt_dir: Path, spec: R) -> None:
+    def check(self, attempt_dir: Path, spec: R) -> dict[str, Any]:
         """Check consistency of artifacts in an attempt with the provided spec.
 
-        This method returns nothing, just throws an error if there are issues
-        if there are missing items or inconsistencies. Note that this does
-        *not* require the attempt be completed; barring an outer run status,
-        this is effectively a prerequisite check for determining completeness.
-        State artifacts are owned by the execution subclass and are optional.
+        This method throws an error if there are missing items or
+        inconsistencies. Note that this does *not* require the attempt be
+        completed; barring an outer run status, this is effectively a
+        prerequisite check for determining completeness. The read result JSON
+        content is returned if checks pass.
         """
         artifacts = ("config.json", "result.json", "records.json")
         for artifact in artifacts:
@@ -368,8 +373,10 @@ class RunStore[R: RunConfig]:
         if not (spec_valid and scheme_valid and config_valid):
             raise ValueError("Run configuration invalid")
 
-    def verify(self, specs: Iterable[R]) -> None:
-        """Check provided run specs against the stored manifest.
+        return result
+
+    def verify(self, specs: Iterable[R]) -> dict[str, R]:
+        """Check provided run specs and return the stored manifest's runs.
 
         This just ensures each of the provided runs in ``specs`` are actually
         present in the recorded run spec at the store's path (there needs to be
@@ -385,6 +392,7 @@ class RunStore[R: RunConfig]:
                 raise ValueError(
                     f"Run is not registered with this configuration: {run_key}"
                 )
+        return saved
 
     @contextmanager
     def session(
@@ -480,10 +488,7 @@ class RunStore[R: RunConfig]:
         provided groups and/or seeds. Any specs supplied for verification are
         checked against the same manifest before filtering.
         """
-        saved_runs = self.manifest["runs"]
-        self.verify(saved_runs)
-
-        specs = list(saved_runs.values())
+        specs = list(self.verify(verify).values())
         available = {spec.get("variant", spec["name"]) for spec in specs}
         selected = available if variants is None else set(variants)
 
@@ -533,11 +538,11 @@ class RunStore[R: RunConfig]:
 
     def result(self, spec: R) -> Scores | None:
         """Read and sanitize results (scores) from a completed run spec."""
-        attempt_dir = self.attempt_directory(spec)
+        attempt_dir = self.attempt_directory(spec, validate=False)
         if attempt_dir is None:
             return None
 
-        result = read_json(attempt_dir / "result.json")
+        result = self.check(attempt_dir, spec)
         return self.scores(result["scores"])
 
     def report_records(
