@@ -139,15 +139,13 @@ class ProgressWriter:
             events = list(self.pending)
             self.pending.clear()
             if self.dropped:
-                events.insert(
-                    0,
-                    {
-                        "kind": "output",
-                        "time": time(),
-                        "source": "",
-                        "text": f"{self.dropped} pending events omitted",
-                    },
-                )
+                omission = {
+                    "kind": "output",
+                    "time": time(),
+                    "source": "",
+                    "text": f"{self.dropped} pending events omitted",
+                }
+                events.insert(0, omission)
                 self.dropped = 0
 
             lines = list(self.lines.values())
@@ -189,23 +187,21 @@ class ProgressWriter:
             )
             self.metric_paths[name] = relative
 
-        _write_json(
-            self.directory / "state.json",
-            {
-                "schema": 1,
-                **state,
-                "session": self.session,
-                "started_at": self.started,
-                "ended_at": ended,
-                "interrupted": interrupted,
-                "heartbeat_at": time(),
-                "sequence": self.sequence,
-                "history": {
-                    "directory": self.session,
-                    "chunks": self.chunk + 1 if self.chunk_size else 0,
-                },
-                "metrics": self.metric_paths,
-                "recent": list(self.recent),
-                "streams": lines,
+        snapshot = {
+            "schema": 1,
+            **state,
+            "session": self.session,
+            "started_at": self.started,
+            "ended_at": ended,
+            "interrupted": interrupted,
+            "heartbeat_at": time(),
+            "sequence": self.sequence,
+            "history": {
+                "directory": self.session,
+                "chunks": self.chunk + 1 if self.chunk_size else 0,
             },
-        )
+            "metrics": self.metric_paths,
+            "recent": list(self.recent),
+            "streams": lines,
+        }
+        _write_json(self.directory / "state.json", snapshot)

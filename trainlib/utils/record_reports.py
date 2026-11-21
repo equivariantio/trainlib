@@ -1,7 +1,7 @@
 """Utilities for reporting artifacts.
 
 These principally focus on handling readers/writers for light weight report
-operations, outside of larger reads/writes for the full record store. 
+operations, outside of larger reads/writes for the full record store.
 """
 
 from json import JSONDecodeError
@@ -40,17 +40,15 @@ def write_record_reports(path: Path, records: RecordIndex) -> ReportIndex:
     write_records(final_path, final)
 
     # publish the history last
-    write_json(
-        path.with_name("metric-history.json"),
-        {
-            "schema": 1,
-            "archive": _signature(path),
-            "final": _signature(final_path),
-            "metrics": history,
-            "last_session": last_session,
-            "epochs": epochs,
-        },
-    )
+    payload = {
+        "schema": 1,
+        "archive": _signature(path),
+        "final": _signature(final_path),
+        "metrics": history,
+        "last_session": last_session,
+        "epochs": epochs,
+    }
+    write_json(path.with_name("metric-history.json"), payload)
 
     return ReportIndex(
         final, history, last_session=last_session, epochs=epochs

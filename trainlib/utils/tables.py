@@ -170,12 +170,14 @@ def _prepare_table(
             raise ValueError(f"Duplicate summary row: {key}")
         index[key] = row
 
-    columns = [
-        (scope, metric)
-        for scope in selected_scopes
-        for metric in selected_metrics
-        if any((method, scope, metric) in index for method in selected_methods)
-    ]
+    columns = []
+    for scope in selected_scopes:
+        for metric in selected_metrics:
+            has_scores = any(
+                (method, scope, metric) in index for method in selected_methods
+            )
+            if has_scores:
+                columns.append((scope, metric))
 
     if not selected_methods or not columns:
         raise ValueError("No selected table cells")
@@ -286,13 +288,12 @@ def _panel_header(
     unit_width: float,
 ) -> list[str]:
     header, rules = ["Method"], []
+    column_spans = list(zip(panel.columns, panel.spans, strict=False))
     start = 2  # The first TeX column holds method names.
     for scope in panel.scopes:
         count = sum(
             span
-            for (column_scope, _), span in zip(
-                panel.columns, panel.spans, strict=False
-            )
+            for (column_scope, _), span in column_spans
             if column_scope == scope
         )
         label = tex_escape(scope_labels.get(scope, scope))
@@ -302,7 +303,7 @@ def _panel_header(
 
     metrics = [
         _cell(tex_escape(metric_labels.get(metric, metric)), span, unit_width)
-        for (_, metric), span in zip(panel.columns, panel.spans, strict=False)
+        for (_, metric), span in column_spans
     ]
 
     return [
@@ -368,9 +369,8 @@ def _render_publication(
         )
         for method in data.methods:
             cells = [tex_escape(method_labels.get(method, method))]
-            for (scope, metric), span in zip(
-                panel.columns, panel.spans, strict=True
-            ):
+            column_spans = zip(panel.columns, panel.spans, strict=True)
+            for (scope, metric), span in column_spans:
                 key = (method, scope, metric)
                 text = _format_estimate(
                     data.index.get(key),

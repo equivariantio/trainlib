@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from collections.abc import Mapping, Iterable, Sequence, Generator
 
 from domainlib.environment import Environment
+from domainlib.environments import environment_map
 
 from trainlib.record import RecordIndex, ReportIndex
 from trainlib.channel import Channel
@@ -109,18 +110,19 @@ class Run[C: RunConfig](ABC):
 
         environment = values.get("environment")
         if environment is not None:
-            from domainlib.environments import environment_map
+            message = "Environment requires name and optional kwargs"
+            if not isinstance(environment, dict):
+                raise ValueError(message)
+            if environment.keys() - {"name", "kwargs"}:
+                raise ValueError(message)
 
-            if (
-                not isinstance(environment, dict)
-                or environment.keys() - {"name", "kwargs"}
-                or not isinstance(environment.get("name"), str)
-                or not isinstance(environment.get("kwargs", {}), dict)
-            ):
-                raise ValueError(
-                    "Environment requires name and optional kwargs"
-                )
-            environment_map[environment["name"]]
+            name = environment.get("name")
+            kwargs = environment.get("kwargs", {})
+            if not isinstance(name, str) or not isinstance(kwargs, dict):
+                raise ValueError(message)
+
+            environment_map[name]
+
         if not isinstance(values.get("observations", {}), dict):
             raise ValueError("Observations must be a mapping")
 
@@ -470,13 +472,18 @@ class RunStore[R: RunConfig]:
         variants: Sequence[str] | None = None,
         run_groups: Sequence[str] | None = None,
         seeds: Sequence[int] | None = None,
+        verify: Iterable[R] = (),
     ) -> list[R]:
         """Select registered runs by variant, execution group, and seed.
 
         This just grabs all run specs found in the manifest and filters by the
-        provided groups and/or seeds.
+        provided groups and/or seeds. Any specs supplied for verification are
+        checked against the same manifest before filtering.
         """
-        specs = list(self.manifest["runs"].values())
+        saved_runs = self.manifest["runs"]
+        self.verify(saved_runs)
+
+        specs = list(saved_runs.values())
         available = {spec.get("variant", spec["name"]) for spec in specs}
         selected = available if variants is None else set(variants)
 

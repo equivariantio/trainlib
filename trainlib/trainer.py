@@ -249,10 +249,9 @@ class Trainer[I, D: ObjectiveData, O]:
         for batch_kwargs in loader:
             batch_kwargs = ensure_same_device(batch_kwargs, self.device)
             loss_terms = self.loss(batch_kwargs)
+            updates = zip(loss_terms, self.optimizer.components, strict=True)
 
-            for term_idx, (loss_term, optimizer_comp) in enumerate(
-                zip(loss_terms, self.optimizer.components, strict=True)
-            ):
+            for term_idx, (loss_term, optimizer_comp) in enumerate(updates):
                 if len(loss_sums) <= term_idx:
                     loss_sums.append(0.0)
                     loss_weights.append(0.0)
@@ -758,9 +757,10 @@ class Trainer[I, D: ObjectiveData, O]:
         if isinstance(self.measure, TorchMeasure):
             self.measure.modules.load_state_dict(state["measure"])
 
-        for optimizer, saved in zip(
+        optimizer_states = zip(
             self.optimizer.components, state["optimizers"], strict=True
-        ):
+        )
+        for optimizer, saved in optimizer_states:
             optimizer.load_state_dict(saved)
 
     def save_state(self, path: str | Path | None = None) -> Path:

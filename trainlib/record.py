@@ -427,24 +427,22 @@ class RecordProcessor:
         if not selected or set(selected) - metrics.keys():
             raise ValueError("Select known, non-empty score groups")
 
-        epochs = {
-            epoch
-            for group in selected
-            for values in metrics[group].values()
-            for epoch in values
-        }
+        epochs = set()
+        for group in selected:
+            for values in metrics[group].values():
+                epochs.update(values)
 
         # check our records only include observations from a single epoch
         if len(epochs) != 1:
             raise ValueError("Scores must describe one model snapshot")
 
-        return {
-            group: {
+        scores = {}
+        for group in selected:
+            scores[group] = {
                 name: next(iter(values.values()))
                 for name, values in metrics[group].items()
             }
-            for group in selected
-        }
+        return scores
 
     def metric_groups(
         self,

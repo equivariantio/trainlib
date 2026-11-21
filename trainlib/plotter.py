@@ -209,9 +209,10 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
         try:
             estimator.eval()
             with torch.no_grad():
-                for loader, label in zip(
+                named_loaders = zip(
                     self.dataloaders, self.dataloader_labels, strict=True
-                ):
+                )
+                for loader, label in named_loaders:
                     actual, output = [], []
                     for batch in loader:
                         batch = ensure_same_device(batch, self.trainer.device)

@@ -1,5 +1,7 @@
 """Derived reports preserve metrics without reopening the raw archive."""
 
+from collections import Counter
+
 import pandas as pd
 import pytest
 
@@ -196,6 +198,9 @@ class CheckingPlotter(Plotter):
     def write_summary(self, summary, output):
         pass
 
+    def comparison_runs(self, runs):
+        return tuple(runs)
+
     def comparison_records(self, index):
         self.projected.append(index)
         return index
@@ -205,10 +210,10 @@ class CheckingPlotter(Plotter):
             self.loaded.append(load_records(name))
 
 
-def saved_experiment(directory, **kwargs):
+def saved_experiment(directory, *, variants=None, **kwargs):
     experiment = Experiment(
         directory,
-        {"models": RunGroup(SavedRun, {"a": {}, "b": {}})},
+        {"models": RunGroup(SavedRun, variants or {"a": {}, "b": {}})},
         **kwargs,
     )
     index = records()
@@ -222,20 +227,33 @@ def saved_experiment(directory, **kwargs):
     return experiment
 
 
+@pytest.mark.parametrize("count", [2, 10])
 def test_standard_analysis_reads_reports_and_reuses_comparisons(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, count
 ):
+    from trainlib import run
     from trainlib.utils import record_reports
 
     CheckingPlotter.projected, CheckingPlotter.loaded = [], []
-    experiment = saved_experiment(tmp_path, plotter_cls=CheckingPlotter)
+    experiment = saved_experiment(
+        tmp_path,
+        variants={f"m{i:02d}": {} for i in range(count)},
+        plotter_cls=CheckingPlotter,
+    )
     read = record_reports.read_records
+    paths = Counter()
+    read_metadata = run.read_json
+
+    def count_metadata(path):
+        paths[path.name] += 1
+        return read_metadata(path)
 
     def forbid_archive(path, channels):
         assert path.name == "final-records.json"
         return read(path, channels)
 
     monkeypatch.setattr(record_reports, "read_records", forbid_archive)
+    monkeypatch.setattr(run, "read_json", count_metadata)
     monkeypatch.setattr(
         experiment,
         "records",
@@ -243,8 +261,22 @@ def test_standard_analysis_reads_reports_and_reuses_comparisons(
     )
     result = experiment.analyze(progress=False, resamples=10)
     assert result["rows"]
-    assert len(CheckingPlotter.projected) == 2
-    assert CheckingPlotter.loaded[:2] == CheckingPlotter.loaded[2:]
+    assert paths == {
+        "experiment.json": 1,
+        "status.json": count,
+        "config.json": count,
+        "result.json": count,
+    }
+    assert count <= len(CheckingPlotter.projected) < 2 * count
+    assert len(CheckingPlotter.loaded) == 2 * count
+    assert all(
+        one.values(NoteChannel) == other.values(NoteChannel)
+        for one, other in zip(
+            CheckingPlotter.loaded[:count],
+            CheckingPlotter.loaded[count:],
+            strict=True,
+        )
+    )
 
 
 def test_full_archive_remains_available_to_custom_processors(tmp_path):

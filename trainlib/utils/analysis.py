@@ -5,10 +5,11 @@ from typing import Any
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 
+from trainlib.run import Scores
 from trainlib.utils.config import merge_config, expansion_name
 from trainlib.utils.statistics import paired_differences, score_observations
 
-type Trial = tuple[Mapping[str, Any], Mapping[str, Mapping[str, float]] | None]
+type Trial = tuple[Mapping[str, Any], Scores | None]
 
 
 def rollup_specs(specs: Sequence[Mapping], factor: str) -> list[dict]:
@@ -129,15 +130,11 @@ def trial_observations(
     expected, blocks = defaultdict(set), defaultdict(dict)
     for spec, scores in trials:
         task = spec["factors"][factor]
-        if (
-            not isinstance(task, str)
-            or not task
-            or "/" in task
-            or task == "overall"
-        ):
-            raise ValueError(
-                "Roll-up values must be names without '/' other than overall"
-            )
+        message = "Roll-up values must be names without '/' other than overall"
+        if not isinstance(task, str) or not task:
+            raise ValueError(message)
+        if "/" in task or task == "overall":
+            raise ValueError(message)
 
         variant, seed = spec["variant"], spec["seed"]
         expected[variant].add(task)
@@ -174,7 +171,14 @@ def trial_observations(
     return observations, incomplete
 
 
-def _rollup_block(variant, seed, tasks, *, groups, metrics):
+def _rollup_block(
+    variant: str,
+    seed: int,
+    tasks: Mapping[str, Scores],
+    *,
+    groups: Sequence[str] | None,
+    metrics: Sequence[str] | None,
+) -> list[dict[str, Any]]:
     rows, coverage, totals = [], None, defaultdict(list)
     for task, scores in tasks.items():
         selected = score_observations(
@@ -192,15 +196,14 @@ def _rollup_block(variant, seed, tasks, *, groups, metrics):
             rows.append({**row, "scope": f"{row['scope']}/{task}"})
 
     for (scope, metric), values in totals.items():
-        rows.append(
-            {
-                "variant": variant,
-                "seed": seed,
-                "scope": f"{scope}/overall",
-                "metric": metric,
-                "value": sum(values) / len(values),
-            }
-        )
+        overall = {
+            "variant": variant,
+            "seed": seed,
+            "scope": f"{scope}/overall",
+            "metric": metric,
+            "value": sum(values) / len(values),
+        }
+        rows.append(overall)
 
     return rows
 
@@ -212,34 +215,32 @@ def ablation_summary(summary: Mapping, references: Mapping[str, str]) -> dict:
         f"{view} minus {parent}": view for view, parent in references.items()
     }
     rows = list(summary["rows"])
-    rows.extend(
-        [
-            {
-                **row,
-                "variant": names[row["variant"]],
-                "metric": f"delta/{row['metric']}",
-            }
-            for row in differences["rows"]
-        ]
-    )
+    for row in differences["rows"]:
+        view_delta = {
+            **row,
+            "variant": names[row["variant"]],
+            "metric": f"delta/{row['metric']}",
+        }
+        rows.append(view_delta)
 
     # the reference is a baseline w/ zero change, having the same seed coverage
     parents = set(references.values())
-    rows.extend(
-        [
-            {
-                **row,
-                "metric": f"delta/{row['metric']}",
-                "mean": 0.0,
-                "std": 0.0 if row["n_seeds"] > 1 else None,
-                "values": [0.0] * row["n_seeds"],
-                "ci_low": 0.0 if row["n_seeds"] > 1 else None,
-                "ci_high": 0.0 if row["n_seeds"] > 1 else None,
-            }
-            for row in summary["rows"]
-            if row["variant"] in parents
-        ]
-    )
+    for row in summary["rows"]:
+        if row["variant"] not in parents:
+            continue
+
+        seed_count = row["n_seeds"]
+        spread = 0.0 if seed_count > 1 else None
+        baseline_delta = {
+            **row,
+            "metric": f"delta/{row['metric']}",
+            "mean": 0.0,
+            "std": spread,
+            "values": [0.0] * seed_count,
+            "ci_low": spread,
+            "ci_high": spread,
+        }
+        rows.append(baseline_delta)
 
     return {**summary, "rows": rows, "references": references}
 
@@ -282,11 +283,10 @@ def ablation_publication(
             if not row["metric"].startswith("delta/")
         )
 
-    options["metrics"] = [
-        column
-        for metric in selected
-        for column in (metric, f"delta/{metric}")
-        if column in available
-    ]
+    columns = []
+    for metric in selected:
+        metric_columns = (metric, f"delta/{metric}")
+        columns.extend(c for c in metric_columns if c in available)
+    options["metrics"] = columns
 
     return options

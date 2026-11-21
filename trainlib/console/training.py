@@ -470,14 +470,16 @@ class TrainingView(ConsoleView):
                     horizon = completed
 
                 red = self.stagnant.get(name, set())
-                states = [
-                    ("failed" if i in red else "done")
-                    if i <= completed
-                    else "running"
-                    if i == completed + 1 and status == "running"
-                    else "queued"
-                    for i in range(1, horizon + 1)
-                ]
+                states = []
+                for epoch in range(1, horizon + 1):
+                    if epoch <= completed:
+                        state = "failed" if epoch in red else "done"
+                    elif epoch == completed + 1 and status == "running":
+                        state = "running"
+                    else:
+                        state = "queued"
+                    states.append(state)
+
                 runs.add_row(
                     Text(name),
                     self._dots(states),
@@ -488,14 +490,10 @@ class TrainingView(ConsoleView):
                     else None,
                 )
 
-            parts.append(
-                self._preview_block(
-                    runs,
-                    [(name, row[1]) for name, row in self.runs.items()],
-                    {name for name, _ in rows},
-                    "runs",
-                )
-            )
+            queue_rows = [(name, row[1]) for name, row in self.runs.items()]
+            visible = {name for name, _ in rows}
+            queue = self._preview_block(runs, queue_rows, visible, "runs")
+            parts.append(queue)
 
         if not self.runs and self.tables:
             parts.extend((Text(""), self.metric_view()))
@@ -540,15 +538,14 @@ class TrainingView(ConsoleView):
 
         frames = {}
         for scope, metrics in values.items():
-            frame = pd.DataFrame(
-                {
-                    metric: {
-                        group: sum(samples) / len(samples)
-                        for group, samples in by_group.items()
-                    }
-                    for metric, by_group in metrics.items()
+            means = {}
+            for metric, by_group in metrics.items():
+                means[metric] = {
+                    group: sum(samples) / len(samples)
+                    for group, samples in by_group.items()
                 }
-            ).reindex(groups)
+
+            frame = pd.DataFrame(means).reindex(groups)
             frame.index.name = "group"
             frames[scope] = frame
 
@@ -583,16 +580,10 @@ class TrainingView(ConsoleView):
                 style="table.title",
                 justify="center",
             )
-            tables.append(
-                queue_block(
-                    self.console,
-                    table,
-                    rows,
-                    groups,
-                    "groups",
-                    heading=heading,
-                )
+            block = queue_block(
+                self.console, table, rows, groups, "groups", heading=heading
             )
+            tables.append(block)
 
         return (
             Group(*tables)

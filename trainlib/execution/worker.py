@@ -1,15 +1,19 @@
 """Spawn entry point and progress management for runs."""
 
+from __future__ import annotations
+
 import os
 import signal
 import traceback
 from copy import deepcopy
 from time import monotonic
-from typing import Any
+from types import TracebackType
+from typing import Any, Self, TextIO, TYPE_CHECKING
 from pathlib import Path
 from importlib import import_module
 from threading import Lock, Thread
 from collections.abc import Mapping, Sequence
+from multiprocessing.connection import Connection
 
 from domainlib.console.streams import forward_output
 from domainlib.console.messages import OutputLine
@@ -17,11 +21,20 @@ from domainlib.console.transport import Mailbox
 
 from trainlib.console.output import RunProgress
 
+if TYPE_CHECKING:
+    from trainlib.run import Run, RunConfig
+
 
 class WorkerOutput:
     """Managed worker-wrapped run progress."""
 
-    def __init__(self, config, directory, connection, log):
+    def __init__(
+        self,
+        config: Mapping[str, Any],
+        directory: Path,
+        connection: Connection,
+        log: TextIO,
+    ) -> None:
         self.name = config["name"]
         self.attempt = directory.name
         self.connection, self.log = connection, log
@@ -36,12 +49,17 @@ class WorkerOutput:
         self.metric_lock = Lock()
         self.sender = Thread(target=self._send, daemon=True)
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         self.sender.start()
         self.publish(force=True)
         return self
 
-    def __exit__(self, kind, error, tb):
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
         if error is not None:
             description = "".join(traceback.format_exception(kind, error, tb))
             self.log.write(description)
@@ -54,16 +72,16 @@ class WorkerOutput:
         self.sender.join()
         self.connection.close()
 
-    def snapshot(self):
+    def snapshot(self) -> dict[str, Any]:
         return {"progress": deepcopy(self.progress), "outcome": self.outcome}
 
-    def publish(self, *, force=False):
+    def publish(self, *, force: bool = False) -> None:
         now = monotonic()
         if force or now >= self.next_publish:
             self.next_publish = now + 0.1
             self.mailbox.update(self.snapshot())
 
-    def _send(self):
+    def _send(self) -> None:
         try:
             while True:
                 packet = self.mailbox.receive()
@@ -77,16 +95,25 @@ class WorkerOutput:
         except (OSError, EOFError):
             return
 
-    def start_phase(self, label, total, *, name=""):
+    def start_phase(
+        self, label: str, total: int | None, *, name: str = ""
+    ) -> None:
         self.progress.phase = label
         self.progress.count, self.progress.total = 0, total
         self.publish(force=True)
 
-    def advance(self, loss=None, *, name=""):
+    def advance(self, loss: float | None = None, *, name: str = "") -> None:
         self.progress.count += 1
         self.publish()
 
-    def training_progress(self, name, epoch, total, patience=None, stagnant=0):
+    def training_progress(
+        self,
+        name: str,
+        epoch: int,
+        total: int,
+        patience: int | None = None,
+        stagnant: int = 0,
+    ) -> None:
         self.progress.epoch, self.progress.max_epochs = epoch, total
         self.progress.horizon = total
         if patience is not None:
@@ -98,7 +125,7 @@ class WorkerOutput:
 
         self.publish(force=True)
 
-    def summary(self, tables, title):
+    def summary(self, tables: Mapping[str, Any], title: str) -> None:
         """Experiment metric tables from completed scores."""
 
     def metrics(
@@ -117,11 +144,11 @@ class WorkerOutput:
         self.log.write(text + "\n")
         self.mailbox.message(message)
 
-    def run_seconds(self, name):
+    def run_seconds(self, name: str) -> float:
         return monotonic() - self.started
 
 
-def construct_run(config):
+def construct_run(config: RunConfig) -> Run:
     """Resolve the importable Run type recorded in the given config."""
     module, name = config["run_type"].split(":", 1)
     cls = import_module(module)
@@ -130,7 +157,13 @@ def construct_run(config):
     return cls(config)
 
 
-def execute_worker(config, directory, root, connection, options):
+def execute_worker(
+    config: RunConfig,
+    directory: str | Path,
+    root: str | Path,
+    connection: Connection,
+    options: Mapping[str, Any],
+) -> None:
     """Construct, execute, and save a run in a spawned process."""
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     directory = Path(directory)
@@ -158,7 +191,13 @@ def interrupt_worker(signum, frame):
     raise KeyboardInterrupt("Run interrupted")
 
 
-def _execute(config, directory, root, options, output):
+def _execute(
+    config: RunConfig,
+    directory: Path,
+    root: str | Path,
+    options: Mapping[str, Any],
+    output: WorkerOutput,
+) -> None:
     import torch
 
     torch.set_num_threads(options["threads_per_worker"])

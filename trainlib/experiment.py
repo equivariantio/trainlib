@@ -7,6 +7,7 @@ from copy import deepcopy
 from typing import Any, TypedDict
 from pathlib import Path
 from functools import lru_cache
+from collections import Counter
 from collections.abc import Mapping, Iterable, Sequence
 
 from domainlib.console import ProgressDisplay
@@ -301,11 +302,7 @@ class Experiment:
         selection) is represented across several formats, including a final TeX
         summary table.
         """
-        needs_archive = self.tabulator_cls.requires_full_records or (
-            plots
-            and (bool(self.figures) or self.plotter_cls.requires_full_records)
-        )
-        if isinstance(records, ReportIndex) and needs_archive:
+        if isinstance(records, ReportIndex) and self._needs_archive(plots):
             records = read_records(
                 Path(output) / "records.json", records.channels
             )
@@ -324,6 +321,12 @@ class Experiment:
         with use_style():
             for name, figure in self.figures.items():
                 save_figure(figure(records), output / f"{name}.pdf")
+
+    def _needs_archive(self, plots: bool) -> bool:
+        return self.tabulator_cls.requires_full_records or (
+            plots
+            and (bool(self.figures) or self.plotter_cls.requires_full_records)
+        )
 
     def analyze(
         self,
@@ -366,8 +369,6 @@ class Experiment:
             preview=preview,
         ) as reporting:
             with reporting.phase("Selecting runs"):
-                self.runstore.verify(self.runs.values())
-
                 factor = None
                 if rollup is not None:
                     if (
@@ -399,7 +400,9 @@ class Experiment:
                     run_groups=run_groups,
                     variants=None if factor else variants,
                     seeds=seeds,
+                    verify=self.runs.values(),
                 )
+                originals = {spec["name"]: spec for spec in specs}
                 if factor:
                     specs = rollup_specs(specs, factor)
                     if variants is not None:
@@ -408,26 +411,26 @@ class Experiment:
                             raise ValueError(
                                 "Select known, nonempty roll-up variants"
                             )
+
                         specs = [
                             spec
                             for spec in specs
                             if spec["variant"] in variants
                         ]
 
-            completed, results, missing = [], {}, []
+            completed, attempts, results, missing = [], {}, {}, []
             with reporting.phase(
                 "Loading results", total=len(specs), unit="runs"
             ) as task:
                 for spec in specs:
-                    reporting.detail(task, spec["name"])
-                    scores = self.runstore.result(
-                        self.runstore.spec(spec["name"])
-                    )
-                    if scores is None:
+                    name = spec["name"]
+                    reporting.detail(task, name)
+                    saved = self.runstore.completed_result(originals[name])
+                    if saved is None:
                         missing.append(self.runstore.run_key(spec))
                     else:
                         completed.append(spec)
-                        results[spec["name"]] = scores
+                        attempts[name], results[name] = saved
                     reporting.advance(task)
 
             with reporting.phase("Summarizing metrics"):
@@ -454,18 +457,19 @@ class Experiment:
                 if not observations:
                     raise ValueError("No completed observations")
 
-                summary = summarize(
+                statistics = summarize(
                     observations,
                     confidence=confidence,
                     resamples=resamples,
                     random_seed=random_seed,
                 )
-                summary.update(
-                    metadata=self.runstore.metadata,
-                    missing_runs=missing,
-                    incomplete_blocks=incomplete,
-                    rollup=None if rollup is None else dict(rollup),
-                )
+                summary = {
+                    **statistics,
+                    "metadata": self.runstore.metadata,
+                    "missing_runs": missing,
+                    "incomplete_blocks": incomplete,
+                    "rollup": None if rollup is None else dict(rollup),
+                }
             output = self.runstore.output / "analysis"
 
             with reporting.phase("Summary tables"):
@@ -474,7 +478,6 @@ class Experiment:
                     **self.tabulator_kwargs,
                 )
                 report.write_summary(summary, output)
-
                 if publication is not None:
                     report.write_publication(
                         summary, output, **dict(publication)
@@ -531,18 +534,21 @@ class Experiment:
                 with reporting.phase(
                     "Run reports", total=len(completed), unit="runs"
                 ) as task:
+                    needs_archive = self._needs_archive(plots)
                     for spec in completed:
                         reporting.detail(task, spec["name"])
-                        original = self.runstore.spec(spec["name"])
-                        self.write_run(
-                            self.runstore.report_records(
-                                original,
+                        directory = attempts[spec["name"]]
+                        archive = directory / "records.json"
+                        if needs_archive:
+                            records = read_records(archive, self.channels)
+                        else:
+                            records = read_record_reports(
+                                archive,
                                 channels=self.channels,
                                 include_final=plots,
-                            ),
-                            self.runstore.attempt_directory(original),
-                            plots=plots,
-                        )
+                            )
+
+                        self.write_run(records, directory, plots=plots)
                         reporting.advance(task)
 
             if plots:
@@ -567,15 +573,56 @@ class Experiment:
                         if (spec["variant"], spec["seed"]) in retained
                     }
 
-                @lru_cache(maxsize=8)
-                def comparison_records(name):
-                    records = self.runstore.report_records(
-                        self.runstore.spec(name), channels=self.channels
+                comparison_groups = {}
+                for name, spec in selected_runs.items():
+                    members = comparison_groups.setdefault(
+                        spec["run_group"], {}
                     )
+                    members[name] = spec
+
+                overall_plan = plotter.comparison_runs(selected_runs)
+                group_plans = {
+                    group: plotter.comparison_runs(members)
+                    for group, members in comparison_groups.items()
+                }
+                plans = [overall_plan, *group_plans.values()]
+                cache_size = 8
+                future = Counter()
+                cache = {}
+                planned_loads = all(plan is not None for plan in plans)
+                if planned_loads:
+                    for plan in plans:
+                        future.update(set(plan or ()))
+
+                def comparison_records(name):
+                    archive = attempts[name] / "records.json"
+                    records = read_record_reports(archive, self.channels)
                     return plotter.comparison_records(records)
 
-                def write_comparison(runs, directory, *, parent=None):
-                    planned = plotter.comparison_runs(runs)
+                recent_records = lru_cache(maxsize=cache_size)(
+                    comparison_records
+                )
+
+                def load_comparison(name):
+                    if plotter.requires_full_records:
+                        return read_records(
+                            attempts[name] / "records.json", self.channels
+                        )
+                    if not planned_loads:
+                        return recent_records(name)
+                    if name in cache:
+                        return cache[name]
+
+                    records = comparison_records(name)
+
+                    if future[name] > 0 and len(cache) < cache_size:
+                        cache[name] = records
+
+                    return records
+
+                def write_comparison(runs, directory, planned, *, parent=None):
+                    if planned_loads and planned is not None:
+                        future.subtract(set(planned))
                     with reporting.phase(
                         "Comparison figures",
                         total=None if planned is None else len(planned),
@@ -585,51 +632,44 @@ class Experiment:
 
                         def load_records(name):
                             reporting.detail(task, name)
-                            records = (
-                                self.records(name)
-                                if plotter.requires_full_records
-                                else comparison_records(name)
-                            )
+                            records = load_comparison(name)
                             reporting.advance(task)
                             return records
 
                         plotter.write_comparison(runs, load_records, directory)
 
-                write_comparison(selected_runs, output)
+                    for name in tuple(cache):
+                        if future[name] <= 0:
+                            del cache[name]
 
-                completed_run_groups = list(
-                    dict.fromkeys(
-                        spec["run_group"] for spec in selected_runs.values()
-                    )
-                )
+                write_comparison(selected_runs, output, overall_plan)
+
                 with reporting.phase(
                     "Run-group figures",
-                    total=len(completed_run_groups),
+                    total=len(comparison_groups),
                     unit="groups",
                 ) as task:
-                    for group_name in completed_run_groups:
+                    for group_name, members in comparison_groups.items():
                         reporting.detail(task, group_name)
-                        members = {
-                            name: spec
-                            for name, spec in selected_runs.items()
-                            if spec["run_group"] == group_name
-                        }
                         variants = {
                             spec["variant"] for spec in members.values()
                         }
-                        group_summary = summarize(
-                            [
+                        group_summary = {
+                            **statistics,
+                            "rows": [
                                 row
-                                for row in observations
+                                for row in statistics["rows"]
                                 if row["variant"] in variants
                             ],
-                            confidence=confidence,
-                            resamples=resamples,
-                            random_seed=random_seed,
-                        )
+                        }
                         group_output = output / "run-groups" / group_name
                         plotter.write_summary(group_summary, group_output)
-                        write_comparison(members, group_output, parent=task)
+                        write_comparison(
+                            members,
+                            group_output,
+                            group_plans[group_name],
+                            parent=task,
+                        )
                         reporting.advance(task)
 
             return summary
