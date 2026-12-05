@@ -1,15 +1,15 @@
 """Configuration and execution for standard Trainer runs."""
 
+from abc import abstractmethod
 from copy import deepcopy
 from typing import Any
 from pathlib import Path
-from collections.abc import Mapping
+from collections.abc import Mapping, Callable
 
 from domainlib.environment import Environment
 from domainlib.environments import construct_environment
 
 from trainlib.run import Run, Scores, Component, RunConfig, DataConfig
-from trainlib.losses import loss_map
 from trainlib.record import RecordIndex, RecordProcessor
 from trainlib.channel import Channel
 from trainlib.trainer import Trainer
@@ -17,20 +17,15 @@ from trainlib.channels import channel_map, LossChannel, DurationChannel
 from trainlib.measures import measure_map
 from trainlib.reporters import reporter_map
 from trainlib.dataloader import DataLoader
-from trainlib.estimators import estimator_map
-from trainlib.optimizers import optimizer_map
 from trainlib.construction import (
     get_cls_from_map,
     _prepare_component,
     construct_component,
 )
 from trainlib.utils.config import merge_config
-from trainlib.utils.session import preserve_rng_state
 from trainlib.console.output import RunOutput
-from trainlib.components.loss import loss_comp_map
 from trainlib.utils.artifacts import write_json
 from trainlib.constructions.data import prepare_data, construct_data
-from trainlib.components.optimizer import optimizer_comp_map
 
 
 class TrainRunConfig(RunConfig, total=False):
@@ -42,14 +37,13 @@ class TrainRunConfig(RunConfig, total=False):
     val_loss: Component | None
     measure: Component | None
     measure_channel: str | None
+    measures: dict[str, Component]
     reporter: Component
     data: DataConfig
     auxiliary_splits: list[str]
     final_splits: list[str]
     device: str
     chkpt_dir: str
-    tblog_dir: str
-    trace_graph: bool
     max_epochs: int
     stop_after_epochs: int
     summarize_every: int
@@ -62,21 +56,62 @@ class TrainRun(Run[TrainRunConfig]):
     """Preparation and component assembly for standard training runs."""
 
     config_type = TrainRunConfig
+    final_state_name: str | None = None
+    evaluation_exclude: tuple[str, ...] = ()
 
-    def prepare(self, run: TrainRunConfig) -> TrainRunConfig:
+    @property
+    @abstractmethod
+    def registries(self) -> Mapping[str, Mapping[str, Callable[..., Any]]]:
+        """Constructor maps for the estimator, optimizer, loss and data."""
+        ...
+
+    @abstractmethod
+    def build_trainer(self, **kwargs: Any) -> Trainer:
+        """Create the backend's Trainer from the assembled components."""
+        ...
+
+    def _construct_objective(
+        self, field: str, component: Component, run: TrainRunConfig
+    ) -> Any:
+        return construct_component(component, self.registries[field], field)
+
+    def _measure_components(self, run: TrainRunConfig) -> dict[str, Component]:
+        measures = run.get("measures", {})
+        if not isinstance(measures, dict):
+            raise ValueError("measures must map channel names to measures")
+
+        measure, channel = run["measure"], run["measure_channel"]
+        if (measure is None) != (channel is None):
+            raise ValueError("Provide measure and measure_channel together")
+        if measure is None:
+            return measures
+        if not isinstance(channel, str):
+            raise ValueError(
+                "measure_channel must name a registered Channel class"
+            )
+        if channel in measures:
+            raise ValueError(f"Duplicate measure channel: {channel}")
+        return {**measures, channel: measure}
+
+    def prepare(self, config: TrainRunConfig) -> TrainRunConfig:
         """Fill and check a complete run config object.
 
-        The provided ``TrainRunConfig`` mapping should include all desired components
-        for the run instance in question. This method then extends that object
-        with default settings and performs consistency checks on key attributes.
+        The provided ``TrainRunConfig`` mapping should include all desired
+        components for the run instance in question. This method then extends
+        that object with default settings and performs consistency checks on
+        key attributes.
         """
-        run = super().prepare(run)
+        run = super().prepare(config)
         if not isinstance(run, dict):
             raise ValueError("TrainRun must resolve to a mapping")
 
         unknown = run.keys() - self.config_type.__annotations__.keys()
         if unknown:
             raise ValueError(f"Unknown run fields: {sorted(unknown)}")
+
+        device = run.get("device", "cpu")
+        if not isinstance(device, str) or not device:
+            raise ValueError("Device must be a non-empty string")
 
         values: TrainRunConfig = {
             "name": "run",
@@ -88,8 +123,6 @@ class TrainRun(Run[TrainRunConfig]):
             "auxiliary_splits": [],
             "device": "cpu",
             "chkpt_dir": "chkpt/",
-            "tblog_dir": "tblog/",
-            "trace_graph": False,
             "max_epochs": 10,
             "stop_after_epochs": 5,
             "summarize_every": 1,
@@ -99,33 +132,23 @@ class TrainRun(Run[TrainRunConfig]):
             **run,
         }
 
-        if not isinstance(values["device"], str) or not values["device"]:
-            raise ValueError("Device must be a non-empty string")
-
-        measure_channel = values["measure_channel"]
-        if (values["measure"] is None) != (measure_channel is None):
-            raise ValueError("Provide measure and measure_channel together")
-        if measure_channel is not None:
-            if not isinstance(measure_channel, str):
-                raise ValueError(
-                    "measure_channel must name a registered Channel class"
-                )
-            get_cls_from_map(channel_map, measure_channel, "measure channel")
-
-        registries = {
-            "estimator": estimator_map,
-            "optimizer": optimizer_map,
-            "loss": loss_map,
-            "val_loss": loss_map,
-            "measure": measure_map,
-            "reporter": reporter_map,
-        }
-        for field, registry in registries.items():
-            description = values.get(field)
-            if description is None and field in {"val_loss", "measure"}:
-                continue
-
-            _prepare_component(description, registry, field)
+        for field in ("estimator", "optimizer", "loss"):
+            _prepare_component(
+                values.get(field), self.registries[field], field
+            )
+        if values["val_loss"] is not None:
+            _prepare_component(
+                values["val_loss"], self.registries["loss"], "val_loss"
+            )
+        _prepare_component(
+            values["reporter"],
+            self.registries.get("reporter", reporter_map),
+            "reporter",
+        )
+        measures = self.registries.get("measure", measure_map)
+        for channel, measure in self._measure_components(values).items():
+            get_cls_from_map(channel_map, channel, "measure channel")
+            _prepare_component(measure, measures, "measure")
 
         available = self.prepare_data(values)
         values.setdefault("final_splits", available)
@@ -170,7 +193,11 @@ class TrainRun(Run[TrainRunConfig]):
                 if key != "num_samples"
             },
         )
-        available = prepare_data(run["data"])
+        available = prepare_data(
+            run["data"],
+            dataset_map=self.registries["dataset"],
+            dataloader_map=self.registries["dataloader"],
+        )
         selected = (
             run["data"]["datasets"].values()
             if "datasets" in run["data"]
@@ -218,48 +245,38 @@ class TrainRun(Run[TrainRunConfig]):
         """
         run = self.config if run is None else run
 
-        with preserve_rng_state():
-            if environment is None:
-                environment = construct_environment(run.get("environment"))
+        with self.preserve_rng_state():
+            description = run.get("environment")
+            if environment is None and description is not None:
+                environment = construct_environment(dict(description))
             train_loader, evaluation = self.construct_data(run, environment)
 
         # build core train flow objects (model and optimizer/loss strategies)
-        estimator = construct_component(
-            run["estimator"], estimator_map, "estimator"
+        estimator = self._construct_objective(
+            "estimator", run["estimator"], run
         )
-        optimizer = construct_component(
-            run["optimizer"], optimizer_map, "optimizer", optimizer_comp_map
+        optimizer = self._construct_objective(
+            "optimizer", run["optimizer"], run
         )
-        loss = construct_component(
-            run["loss"], loss_map, "loss", loss_comp_map
-        )
+        loss = self._construct_objective("loss", run["loss"], run)
         val_loss = (
-            construct_component(
-                run["val_loss"], loss_map, "validation loss", loss_comp_map
-            )
+            self._construct_objective("loss", run["val_loss"], run)
             if run["val_loss"] is not None
             else None
         )
 
         # construct additional model measurement and reporting equipment
-        measure = (
-            construct_component(run["measure"], measure_map, "measure")
-            if run["measure"] is not None
-            else None
-        )
-        measure_channel = (
-            get_cls_from_map(
-                channel_map, run["measure_channel"], "measure channel"
+        measure_registry = self.registries.get("measure", measure_map)
+        measures = {
+            channel_map[channel]: construct_component(
+                component, measure_registry, "measure"
             )
-            if run["measure_channel"] is not None
-            else None
-        )
+            for channel, component in self._measure_components(run).items()
+        }
         reporter = construct_component(
             run["reporter"],
-            reporter_map,
+            self.registries.get("reporter", reporter_map),
             "reporter",
-            tblog_dir=run["tblog_dir"],
-            trace_graph=run["trace_graph"],
         )
 
         trainer_args = {
@@ -267,13 +284,10 @@ class TrainRun(Run[TrainRunConfig]):
             "optimizer": optimizer,
             "loss": loss,
             "val_loss": val_loss,
-            "measure": measure,
-            "measure_channel": measure_channel,
+            "measures": measures,
             "reporter": reporter,
             "device": run["device"],
             "chkpt_dir": run["chkpt_dir"],
-            "tblog_dir": run["tblog_dir"],
-            "trace_graph": run["trace_graph"],
         }
         train_args = {
             "train_loader": train_loader,
@@ -300,10 +314,14 @@ class TrainRun(Run[TrainRunConfig]):
         return trainer_args, train_args
 
     def channels(self) -> list[type[Channel[Any, Any]]]:
-        channels = [LossChannel, DurationChannel]
-        if self.config["measure_channel"] is not None:
-            channels.append(channel_map[self.config["measure_channel"]])
-        return channels
+        return [
+            LossChannel,
+            DurationChannel,
+            *(
+                channel_map[name]
+                for name in self._measure_components(self.config)
+            ),
+        ]
 
     def construct_data(
         self, run: TrainRunConfig, environment: Environment | None
@@ -311,6 +329,9 @@ class TrainRun(Run[TrainRunConfig]):
         """Construct data loaders."""
         return construct_data(
             run["data"],
+            dataset_map=self.registries["dataset"],
+            dataloader_map=self.registries["dataloader"],
+            evaluation_exclude=self.evaluation_exclude,
             environment=environment,
             num_samples=run.get("observations", {}).get("num_samples"),
             seed=run["seed"],
@@ -331,7 +352,6 @@ class TrainRun(Run[TrainRunConfig]):
         execution = deepcopy(spec)
         execution["observations"] = deepcopy(dict(observations))
         execution["chkpt_dir"] = str(directory / "checkpoints")
-        execution["tblog_dir"] = str(directory / "tensorboard")
 
         # update reporting config to play nice with outer experiment logging
         reporting = execution["reporter"].setdefault("kwargs", {})
@@ -341,6 +361,7 @@ class TrainRun(Run[TrainRunConfig]):
             console=console and reporting.get("console", True),
             metadata={**(reporting.get("metadata") or {}), "run": spec},
         )
+        self._configure_reporter(execution["reporter"], directory)
 
         # record the runtime configuration (can be re-run later independently)
         write_json(directory / "runtime.json", execution)
@@ -349,13 +370,16 @@ class TrainRun(Run[TrainRunConfig]):
             execution, environment=environment
         )
         trainer_args["reporter"].output = output
-        trainer = Trainer(**trainer_args)
+        trainer = self.build_trainer(**trainer_args)
 
         # run training session
         trainer.train(**train_args)
 
         # save trainer state checkpoint after completion
-        trainer.save_state(directory / "state.pt")
+        state_name = (
+            self.final_state_name or f"state{trainer.checkpoint_suffix}"
+        )
+        trainer.save_state(directory / state_name)
         self.finalize(trainer, train_args, output=output, progress=progress)
 
         # get records observed after model selection
@@ -368,6 +392,11 @@ class TrainRun(Run[TrainRunConfig]):
             scores = RecordProcessor(final).scores("final")
 
         return trainer.record_index, scores
+
+    def _configure_reporter(
+        self, component: Component, directory: Path
+    ) -> None:
+        """Optionally configure backend-specific artifacts for this attempt."""
 
     def finalize(
         self,

@@ -1,29 +1,34 @@
+"""Session-based plotting constructs."""
+
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, TYPE_CHECKING
 from pathlib import Path
+from contextlib import AbstractContextManager
 from collections.abc import Mapping, Callable, Sequence
 
 import numpy as np
-import torch
 import matplotlib.pyplot as plt
-from torch import Tensor
+from numpy.typing import NDArray, ArrayLike
 
 from trainlib.run import RunConfig
 from trainlib.record import (
     RecordIndex,
     RecordProcessor,
 )
-from trainlib.trainer import Trainer
 from trainlib.objective import ObjectiveData
-from trainlib.dataloader import DataLoader
 from trainlib.utils.plot import use_style, save_figure, plot_run_summary
 from trainlib.utils.type import AxesArray, SubplotsKwargs
-from trainlib.utils.session import ensure_same_device
+
+if TYPE_CHECKING:
+    from trainlib.trainer import Trainer
+    from trainlib.dataloader import DataLoader
 
 type RecordFigure = Callable[[RecordIndex], plt.Figure]
 
-type SubplotFn = Callable[[plt.Axes, int, Tensor, Tensor], None]
+type PlotArray = NDArray[Any]
+type PredictionBatch[D] = Callable[[D], tuple[PlotArray, PlotArray]]
+type SubplotFn = Callable[[plt.Axes, int, PlotArray, PlotArray], None]
 type ContextFn = Callable[[plt.Axes, str], None]
 
 
@@ -35,8 +40,8 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
 
     History plots can take a RecordIndex alone,
     including saved run records. Prediction plots accept saved prediction_data
-    or a Trainer, loaders and kw_to_actual. Channels supply history metrics for
-    both live/offline use.
+    or use a backend Plotter with a Trainer, loaders and kw_to_actual.
+    Channels supply history metrics for both live/offline use.
 
     TODOs:
 
@@ -58,13 +63,15 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
 
     def __init__(
         self,
-        trainer: Trainer[Any, D, O] | None = None,
+        trainer: Trainer[Any, Any, D, Any, O, Any] | None = None,
         dataloaders: list[DataLoader[Any, D]] | None = None,
-        kw_to_actual: Callable[[D], Tensor] | None = None,
+        kw_to_actual: Callable[[D], ArrayLike] | None = None,
         dataloader_labels: list[str] | None = None,
         *,
         record_index: RecordIndex | None = None,
-        prediction_data: Mapping[str, tuple[Any, Any]] | None = None,
+        prediction_data: (
+            Mapping[str, tuple[ArrayLike, ArrayLike]] | None
+        ) = None,
         method_labels: Mapping[str, str] | None = None,
     ) -> None:
         if record_index is None:
@@ -88,9 +95,8 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
             raise ValueError("Provide one label per dataloader")
 
         self.kw_to_actual = kw_to_actual
-        self._outputs: list[list[Tensor]] | None = None
 
-        self._data_tuples = None
+        self._data_tuples: list[tuple[PlotArray, PlotArray, str]] | None = None
         if prediction_data is not None:
             if trainer is not None or self.dataloaders:
                 raise ValueError(
@@ -101,8 +107,8 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
 
             self._data_tuples = []
             for label, (actual, predicted) in prediction_data.items():
-                actual = torch.as_tensor(actual).detach().cpu()
-                predicted = torch.as_tensor(predicted).detach().cpu()
+                actual = self._as_array(actual)
+                predicted = self._as_array(predicted)
 
                 if (
                     actual.shape != predicted.shape
@@ -179,8 +185,20 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
                 figure, _ = self.estimator_diagnostic(session_name=session)
                 save_figure(figure, output / "learning-curves.pdf")
 
+    @staticmethod
+    def _as_array(value: ArrayLike) -> PlotArray:
+        return np.asarray(value)
+
+    def _prediction_session(
+        self,
+        trainer: Trainer[Any, Any, D, Any, O, Any],
+        kw_to_actual: Callable[[D], ArrayLike],
+    ) -> AbstractContextManager[PredictionBatch[D]]:
+        """Provide a batch prediction function in the backend's eval mode."""
+        raise ValueError("Use a backend Plotter for live inference")
+
     @property
-    def data_tuples(self) -> list[tuple[Tensor, Tensor, str]]:
+    def data_tuples(self) -> list[tuple[PlotArray, PlotArray, str]]:
         """Prepare and return coupled prediction-target tuples.
 
         This method iterates over attached dataloaders, collects predictions
@@ -202,34 +220,25 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
                 "Trainer, loaders and kw_to_actual"
             )
 
-        estimator = self.trainer.estimator
-        modes = [(module, module.training) for module in estimator.modules()]
         data_tuples = []
+        named_loaders = zip(
+            self.dataloaders, self.dataloader_labels, strict=True
+        )
+        session = self._prediction_session(self.trainer, self.kw_to_actual)
+        with session as predict:
+            for loader, label in named_loaders:
+                actual, output = [], []
+                for batch in loader:
+                    target, prediction = predict(batch)
+                    actual.append(target.reshape(len(target), -1))
+                    output.append(prediction.reshape(len(prediction), -1))
 
-        try:
-            estimator.eval()
-            with torch.no_grad():
-                named_loaders = zip(
-                    self.dataloaders, self.dataloader_labels, strict=True
+                if not actual:
+                    raise ValueError(f"Cannot plot empty loader: {label}")
+
+                data_tuples.append(
+                    (np.concatenate(actual), np.concatenate(output), label)
                 )
-                for loader, label in named_loaders:
-                    actual, output = [], []
-                    for batch in loader:
-                        batch = ensure_same_device(batch, self.trainer.device)
-                        target = self.kw_to_actual(batch).detach().cpu()
-                        prediction = estimator(batch)[0].detach().cpu()
-                        actual.append(target.reshape(len(target), -1))
-                        output.append(prediction.reshape(len(prediction), -1))
-
-                    if not actual:
-                        raise ValueError(f"Cannot plot empty loader: {label}")
-
-                    data_tuples.append(
-                        (torch.cat(actual), torch.cat(output), label)
-                    )
-        finally:
-            for module, training in modes:
-                module.training = training
 
         self._data_tuples = data_tuples
         return self._data_tuples
@@ -243,12 +252,11 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
         return handles, labels
 
     def _lstsq_dim(
-        self, dim_actual: Tensor, dim_output: Tensor
-    ) -> tuple[Tensor, Tensor]:
-        A = torch.stack([dim_actual, torch.ones_like(dim_actual)], dim=1)
-        m, b = torch.linalg.lstsq(A, dim_output).solution
-
-        return m, b
+        self, dim_actual: PlotArray, dim_output: PlotArray
+    ) -> tuple[float, float]:
+        design = np.column_stack((dim_actual, np.ones(len(dim_actual))))
+        slope, intercept = np.linalg.lstsq(design, dim_output, rcond=None)[0]
+        return float(slope), float(intercept)
 
     def _prepare_figure_kwargs(
         self,
@@ -350,7 +358,7 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
         Returns:
             matplotlib figure, array of subplot axes
         """
-        ndims = self.data_tuples[0][0].size(-1)
+        ndims = self.data_tuples[0][0].shape[-1]
         fig, axes = self._create_subplots(
             rows=len(self.data_tuples),
             cols=1 if (norm_samples or combine_dims) else ndims,
@@ -363,8 +371,8 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
             actual, output, loader_label = data_tuple
 
             if norm_samples:
-                actual = actual.norm(dim=1, keepdim=True)
-                output = output.norm(dim=1, keepdim=True)
+                actual = np.linalg.norm(actual, axis=1, keepdims=True)
+                output = np.linalg.norm(output, axis=1, keepdims=True)
 
             for dim in range(ndims):
                 ax = axes_row[0 if combine_dims else dim]
@@ -412,7 +420,7 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
         colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
 
         def subplot_fn(
-            ax: plt.Axes, dim: int, actual: Tensor, output: Tensor
+            ax: plt.Axes, dim: int, actual: PlotArray, output: PlotArray
         ) -> None:
             dim_color = colors[dim % len(colors)]
             group_name = "norm" if norm_samples else f"$d_{dim}$"
@@ -479,7 +487,7 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
         colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
 
         def subplot_fn(
-            ax: plt.Axes, dim: int, actual: Tensor, output: Tensor
+            ax: plt.Axes, dim: int, actual: PlotArray, output: PlotArray
         ) -> None:
             dim_color = colors[dim % len(colors)]
             group_name = "norm" if norm_samples else f"$d_{dim}$"
@@ -491,7 +499,7 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
             X, Y = dim_actual, residuals
 
             if order_residuals:
-                X = range(1, residuals.size(0) + 1)
+                X = range(1, len(residuals) + 1)
                 Y = residuals[residuals.argsort()]
 
             ax.scatter(
@@ -547,7 +555,7 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
         colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
 
         def subplot_fn(
-            ax: plt.Axes, dim: int, actual: Tensor, output: Tensor
+            ax: plt.Axes, dim: int, actual: PlotArray, output: PlotArray
         ) -> None:
             dim_color = colors[dim % len(colors)]
             group_name = "norm" if norm_samples else f"$d_{dim}$"
@@ -555,11 +563,11 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
             dim_actual = actual[:, dim]
             dim_output = output[:, dim]
 
-            N = dim_actual.size(0)
+            N = len(dim_actual)
             residuals = dim_actual - dim_output
 
             _, _, patches = ax.hist(
-                residuals.abs(),
+                np.abs(residuals),
                 bins=int(np.sqrt(N)),
                 density=True,
                 alpha=0.3,
@@ -568,7 +576,7 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
                 **subplot_kwargs,
             )
 
-            mu = residuals.abs().mean().item()
+            mu = np.abs(residuals).mean().item()
             ax.axvline(mu, linestyle=":", c=dim_color, label=f"$\\mu_{dim}$")
 
         def context_fn(ax: plt.Axes, loader_label: str) -> None:

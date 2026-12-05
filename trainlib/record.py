@@ -151,10 +151,12 @@ class RecordIndex:
                 raise TypeError(
                     "Select a Channel class or its registered name"
                 )
+
             if self.channel(channel.name) is not channel:
                 raise ValueError(
                     f"Conflicting channel definition: {channel.name}"
                 )
+
             fields["channel"] = channel.name
 
         return self.where(
@@ -442,6 +444,7 @@ class RecordProcessor:
                 name: next(iter(values.values()))
                 for name, values in metrics[group].items()
             }
+
         return scores
 
     def metric_groups(

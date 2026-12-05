@@ -3,19 +3,22 @@
 from copy import copy
 from math import isclose, isfinite
 from random import Random
-from collections.abc import Mapping
+from collections.abc import Mapping, Callable, Collection
 
 from domainlib.dataset import BatchedDataset
 from domainlib.environment import Environment
 
 from trainlib.run import Component, DataConfig
-from trainlib.datasets import dataset_map
 from trainlib.dataloader import DataLoader
-from trainlib.dataloaders import dataloader_map
 from trainlib.construction import _prepare_component, construct_component
 
 
-def prepare_data(data: DataConfig | None) -> list[str]:
+def prepare_data(
+    data: DataConfig | None,
+    *,
+    dataset_map: Mapping[str, Callable[..., BatchedDataset]],
+    dataloader_map: Mapping[str, Callable[..., DataLoader]],
+) -> list[str]:
     """Validate and prepare data-specific config.
 
     This is factored out due to the marginally more involved composite data
@@ -123,6 +126,9 @@ def prepare_data(data: DataConfig | None) -> list[str]:
 def construct_data(
     data: DataConfig,
     *,
+    dataset_map: Mapping[str, Callable[..., BatchedDataset]],
+    dataloader_map: Mapping[str, Callable[..., DataLoader]],
+    evaluation_exclude: Collection[str] = (),
     environment: Environment | None = None,
     num_samples: int | None = None,
     seed: int = 0,
@@ -182,11 +188,20 @@ def construct_data(
         else:
             datasets = {"train": dataset}
 
-    return construct_loaders(data["dataloader"], datasets)
+    return construct_loaders(
+        data["dataloader"],
+        datasets,
+        dataloader_map=dataloader_map,
+        evaluation_exclude=evaluation_exclude,
+    )
 
 
 def construct_loaders(
-    loader: Component, datasets: Mapping[str, BatchedDataset]
+    loader: Component,
+    datasets: Mapping[str, BatchedDataset],
+    *,
+    dataloader_map: Mapping[str, Callable[..., DataLoader]],
+    evaluation_exclude: Collection[str] = (),
 ) -> tuple[DataLoader, dict[str, DataLoader]]:
     """Wrap prepared datasets with training and complete evaluation loaders."""
     empty = [name for name, dataset in datasets.items() if not len(dataset)]
@@ -202,7 +217,7 @@ def construct_loaders(
     eval_kwargs = {
         key: value
         for key, value in loader["kwargs"].items()
-        if key not in {"sampler", "batch_sampler", "shuffle", "drop_last"}
+        if key not in evaluation_exclude
     }
     eval_kwargs.update(shuffle=False, drop_last=False)
 
@@ -214,7 +229,6 @@ def construct_loaders(
             dataset=data,
         )
         for name, data in datasets.items()
-        if len(data)
     }
 
     return train_loader, evaluation

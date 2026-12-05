@@ -63,10 +63,9 @@ class Experiment:
     """Execution manager for model evaluation/update experiments.
 
     Named RunGroups expand configurations across experiment-level axes.
-    Each Run owns its preparation and execution. Experiment supplies a common
-    store/display session and analyzes compatible recorded results across
-    groups. Domain and observation descriptions are recorded and passed to each
-    Run.
+    Experiment supplies a common store/display session and analyzes compatible
+    recorded results across groups. Domain and observation descriptions are
+    recorded and passed to each Run.
 
     Other involved constructs:
 
@@ -91,9 +90,9 @@ class Experiment:
             │   │   ├── config.json
             │   │   ├── result.json
             │   │   ├── records.json
-            │   │   ├── runtime.json
+            │   │   ├── runtime.json (for TrainRun)
             │   │   │
-            │   │   ├── state.pt (optional)
+            │   │   ├── state.* (optional backend checkpoint)
             │   │   │
             │   │   └── history.csv
             │   │   ...
@@ -167,6 +166,7 @@ class Experiment:
                 self.expansion,
                 common=self.run_common,
             )
+
         self.runs: dict[str, RunConfig] = {}
         for runs in self.group_runs.values():
             for run in runs:
@@ -306,6 +306,7 @@ class Experiment:
             records = read_records(
                 Path(output) / "records.json", records.channels
             )
+
         tabulator = self.tabulator_cls(
             record_index=records, **self.tabulator_kwargs
         )

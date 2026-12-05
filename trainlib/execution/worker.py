@@ -148,12 +148,17 @@ class WorkerOutput:
         return monotonic() - self.started
 
 
-def construct_run(config: RunConfig) -> Run:
+def construct_run(config: RunConfig, *, threads: int) -> Run:
     """Resolve the importable Run type recorded in the given config."""
+    from trainlib.run import Run
+
     module, name = config["run_type"].split(":", 1)
-    cls = import_module(module)
+    cls: object = import_module(module)
     for part in name.split("."):
         cls = getattr(cls, part)
+    if not isinstance(cls, type) or not issubclass(cls, Run):
+        raise TypeError(f"Invalid run type: {config['run_type']}")
+    cls.configure_worker(threads)
     return cls(config)
 
 
@@ -198,17 +203,13 @@ def _execute(
     options: Mapping[str, Any],
     output: WorkerOutput,
 ) -> None:
-    import torch
-
-    torch.set_num_threads(options["threads_per_worker"])
-    torch.set_num_interop_threads(1)
     for module in options["imports"]:
         import_module(module)
 
     from trainlib.run import RunStore
     from trainlib.execution.run import execute_run
 
-    run = construct_run(config)
+    run = construct_run(config, threads=options["threads_per_worker"])
     records, scores = execute_run(
         run,
         directory,

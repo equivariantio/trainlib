@@ -1,26 +1,39 @@
 # Experiment CLI examples
 
-`experiment` is the single CLI entry point, including for one model and one
-seed. From the trainlib package directory in an installed environment:
+`experiment` runs configurations ranging from one model and one seed to
+multiple run groups. Run these Torch examples from the trainlib package directory.
 
 ```sh
 # One MLP, SGD/MSE, one seed.
-uv run trainlib experiment --parameters-file example/cli/run.toml
+uv run --extra torch trainlib experiment --parameters-file example/cli/run.toml
 
 # Three MLP sizes with Adam/MSE over three seeds; everything inline.
-uv run trainlib experiment --parameters-file example/cli/experiment.toml
+uv run --extra torch trainlib experiment --parameters-file example/cli/experiment.toml
 
 # Two referenced run groups and a shared source description.
-uv run trainlib experiment --parameters-file example/cli/factored.experiment.toml
+uv run --extra torch trainlib experiment --parameters-file example/cli/factored.experiment.toml
 ```
 
 Equivalent JSON files are provided. Use `python -m trainlib experiment` if
 preferred. `--parameters-json` accepts inline JSON instead of a file.
 
+Every resolved group specifies a registered executor with `run`. This value
+can come from `group_common` or a referenced group file. Use `torch_train` for
+the Torch recipes here and `jax_train` with the `jax` extra for JAX recipes.
+The configured backend also needs to be available for `preview` and
+`experiment --analyze`, which validate the resolved run configs.
+
+Component names resolve within the selected executor. Both built-in executors
+accept `estimator.name = "mlp"`. Torch also provides `lstm`, `multihead_lstm`,
+`conv_gru`, and `sequence_transformer`. Both use `simple_optimizer` and
+`supervised_loss` for the standard regression recipe. Torch specifies
+`optimizer_comp` and `loss_comp`. JAX specifies an Optax `transformation`
+and a `criterion` such as `squared_error`.
+
 The factored example keeps source dimensions in `domains/regression.*`, while
 sample count and split fractions belong to the experiment's `observations`.
 `groups/adam.*` and `groups/sgd.*` consume the named environment dataset
-through TrainRun. Model dimensions are explicit in each group. [RUN_GROUPS.md](../../RUN_GROUPS.md) describes the reference,
+through `TorchTrainRun`. Model dimensions are explicit in each group. [RUN_GROUPS.md](../../note/RUN_GROUPS.md) describes the reference,
 environment-input and merge rules and their use with domainlib environment descriptions.
 
 Domain files describe source/environment construction. Observation requests,
@@ -57,10 +70,10 @@ suppresses console/progress output. `--output` overrides the experiment root.
 
 ```sh
 # Resume unchanged completed trials, or add seeds/variants/groups.
-uv run trainlib experiment --parameters-file example/cli/factored.experiment.toml --resume
+uv run --extra torch trainlib experiment --parameters-file example/cli/factored.experiment.toml --resume
 
-# Regenerate reports from recorded results; no training/inference.
-uv run trainlib experiment --parameters-file example/cli/factored.experiment.toml --analyze
+# Regenerate reports from recorded results.
+uv run --extra torch trainlib experiment --parameters-file example/cli/factored.experiment.toml --analyze
 ```
 
 The reference paths in a factored config resolve relative to its file. Output
@@ -77,19 +90,20 @@ recipe = json.loads(Path("PATH/config.json").read_text())
 run(
     {
         "output": "runs/replay",
-        "seeds": [recipe["seed"]],
-        "groups": {"replay": {"run": "train", "common": recipe}},
+        "expand": {"seed": [recipe["seed"]]},
+        "groups": {"replay": {"run": "torch_train", "common": recipe}},
     }
 )
 ```
 
 The same mapping can be saved as JSON and passed to the CLI. Custom components
 must be installed/registered; non-training groups select their own registered
-Run class instead of `train`. Replay constructs fresh components with the same
+run class by name. Replay constructs fresh components with the same
 settings; it does not load the previous trained checkpoint.
 
 Python callers needing construction without execution can use
-`TrainRun(recipe).construct()` directly to obtain Trainer and train arguments.
+`TorchTrainRun(recipe).construct()` directly to obtain Trainer and train
+arguments.
 There is no separate `train`, `group`, or `--load-only` CLI path.
 
 `expanded.experiment.toml` (or its JSON equivalent) demonstrates generic

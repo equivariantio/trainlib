@@ -12,7 +12,7 @@ _dataloaders = [
     SupervisedDataLoader,
     UnsupervisedDataLoader,
 ]
-dataloader_map = ClassRegistry(
+dataloader_map: ClassRegistry[DataLoader] = ClassRegistry(
     "trainlib.dataloaders",
     DataLoader,
     {

@@ -7,7 +7,7 @@ from domainlib.environments import construct_environment
 
 from trainlib.run import Run, Scores
 from trainlib.record import RecordIndex, ReportIndex
-from trainlib.utils.session import seed_all_backends, preserve_rng_state
+from trainlib.utils.session import seed_host
 from trainlib.console.output import RunOutput
 from trainlib.utils.artifacts import write_json
 
@@ -22,9 +22,13 @@ def execute_run(
 ) -> tuple[RecordIndex, Scores]:
     """Construct a domainlib environment and execute the provided Run."""
     spec = run.config
-    seed_all_backends(spec["seed"])
-    with preserve_rng_state():
-        environment = construct_environment(spec.get("environment"))
+    seed = spec["seed"]
+    seed_host(seed)
+    run.seed_backend(seed)
+    environment = None
+    if (description := spec.get("environment")) is not None:
+        with run.preserve_rng_state():
+            environment = construct_environment(dict(description))
 
     return run.execute(
         directory,

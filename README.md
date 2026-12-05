@@ -9,6 +9,13 @@ The `trainlib` package can be installed from PyPI:
 pip install trainlib
 ```
 
+For built-in training runs, install the backend extra you use.
+
+```sh
+pip install 'trainlib[torch]'  # PyTorch and TensorBoard
+pip install 'trainlib[jax]'    # JAX, Flax NNX, and Optax
+```
+
 # Development
 - Initialize/synchronize the project with `uv sync`, creating a virtual
   environment with base package dependencies.
@@ -16,8 +23,8 @@ pip install trainlib
   --extra dev`.
 
 ## Testing
-- To run the unit tests, make sure to first have the test dependencies
-  installed with `uv sync --extra test`, then run `make test`.
+- Run the [test suites](test/README.md) with the extras for the backends under
+  test.
 - For notebook testing, run `make install-kernel` to make the environment
   available as a Jupyter kernel (to be selected when running notebooks).
 

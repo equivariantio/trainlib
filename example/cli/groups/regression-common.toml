@@ -1,10 +1,8 @@
-run = "train"
+run = "torch_train"
 
 [common]
 device = "cpu"
-measure_channel = "regression_channel"
 final_splits = ["train", "val", "test"]
-trace_graph = true
 max_epochs = 100
 stop_after_epochs = 20
 
@@ -18,12 +16,13 @@ name = "supervised_loss"
 kwargs.loss_comp = "mse_loss"
 kwargs.loss_kwargs.reduction = "mean"
 
-[common.measure]
+[common.measures.regression_channel]
 name = "regression_measure"
 
 [common.reporter]
-name = "reporter"
+name = "torch_reporter"
 kwargs.console = true
+kwargs.trace_graph = true
 
 [common.data.dataloader]
 name = "supervised_data_loader"

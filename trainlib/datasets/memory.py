@@ -1,13 +1,13 @@
+from abc import ABC, abstractmethod
 from typing import Unpack
+from collections.abc import Iterable
 
-import torch
-from torch import Tensor
+import numpy as np
 from domainlib.domain import SequenceDomain
-from torch.utils.data import TensorDataset
 from domainlib.dataset import TupleDataset, DatasetKwargs
 
 
-class RandomXYDataset(TupleDataset[Tensor]):
+class RandomXYDataset[A](TupleDataset[A], ABC):
     def __init__(
         self,
         num_samples: int,
@@ -19,15 +19,24 @@ class RandomXYDataset(TupleDataset[Tensor]):
 
         Note that the primary purpose of this dataset is positional rather than
         functional. It can be used as a toy setup for sample run demos, but it
-        serves as one concrete definition to use in the package-provided
-        dataset registry. Other entries there should be externally supplied
+        serves as a base for the package-provided dataset registry examples.
+        Other entries there should be externally supplied
         via the plugin ecosystem and build on the ``domainlib.Dataset`` base.
         """
-        domain = SequenceDomain[tuple[Tensor, Tensor]](
-            TensorDataset(
-                torch.randn((num_samples, input_dim)),
-                torch.randn((num_samples, output_dim)),
-            ),
+        inputs = self._normal(num_samples, input_dim)
+        labels = self._normal(num_samples, output_dim)
+        super().__init__(
+            SequenceDomain(list(zip(inputs, labels, strict=True))), **kwargs
         )
 
-        super().__init__(domain, **kwargs)
+    @abstractmethod
+    def _normal(self, count: int, width: int) -> Iterable[A]:
+        """Draw an iterable of independent standard normal rows."""
+        ...
+
+
+class NumpyRandomXYDataset(RandomXYDataset[np.ndarray]):
+    """Generate random input and target rows as NumPy arrays."""
+
+    def _normal(self, count: int, width: int) -> np.ndarray:
+        return np.random.standard_normal((count, width)).astype(np.float32)

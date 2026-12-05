@@ -7,7 +7,7 @@ from math import isfinite
 from uuid import uuid4
 from typing import Any, cast, TypedDict, NotRequired
 from pathlib import Path
-from contextlib import contextmanager
+from contextlib import nullcontext, contextmanager, AbstractContextManager
 from collections.abc import Mapping, Iterable, Sequence, Generator
 
 from domainlib.environment import Environment
@@ -16,6 +16,7 @@ from domainlib.environments import environment_map
 from trainlib.record import RecordIndex, ReportIndex
 from trainlib.channel import Channel
 from trainlib.utils.config import merge_config
+from trainlib.utils.session import preserve_host_rng_state
 from trainlib.console.output import RunOutput
 from trainlib.utils.artifacts import (
     read_json,
@@ -136,6 +137,23 @@ class Run[C: RunConfig](ABC):
     def channels(self) -> Iterable[type[Channel[Any, Any]]]:
         """Channels required to reload this run's records without execution."""
         return ()
+
+    def seed_backend(self, seed: int) -> None:
+        """Optionally seed a backend that uses global random state."""
+
+    @classmethod
+    def configure_worker(cls, threads: int) -> None:
+        """Optionally configure the backend before building a spawned run."""
+
+    def preserve_backend_rng(self) -> AbstractContextManager[None]:
+        """Optionally preserve backend RNGs around data preparation."""
+        return nullcontext()
+
+    @contextmanager
+    def preserve_rng_state(self) -> Generator[None]:
+        """Isolate preparation draws from the run's global RNG streams."""
+        with preserve_host_rng_state(), self.preserve_backend_rng():
+            yield
 
     @abstractmethod
     def execute(
@@ -269,7 +287,7 @@ class RunStore[R: RunConfig]:
             │   ├── records.json
             │   ├── runtime.json
             │   │
-            │   ├── state.pt (optional)
+            │   ├── state.* (optional backend checkpoint)
             │   │
             │   └── history.csv
             │   ...

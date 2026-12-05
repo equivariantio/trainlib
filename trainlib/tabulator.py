@@ -19,7 +19,7 @@ from trainlib.utils.artifacts import write_bytes
 
 
 class Tabulator(RecordProcessor):
-    """The textual/tabular counterpart to Plotter.
+    """Textual/tabular counterpart to ``Plotter``.
 
     This class can be used live (during training as records are being written)
     or entirely for post-processing after a run has completed. In experiment
@@ -77,6 +77,7 @@ class Tabulator(RecordProcessor):
         rows = pd.DataFrame(summary.get("rows", []))
         if rows.empty:
             return
+
         console = Console(width=width)
         for scope, frame in rows.groupby("scope", sort=False):
             table = frame.pivot(

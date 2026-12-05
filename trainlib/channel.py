@@ -1,3 +1,9 @@
+"""Processing methods for Record values.
+
+Channels organize what gets recorded to a ``RecordIndex`` and how that
+class of record should be processed/reduced/printed/etc.
+"""
+
 from __future__ import annotations
 
 from abc import ABCMeta, abstractmethod
@@ -6,21 +12,18 @@ from collections.abc import Mapping, Iterable
 
 
 class Channel[V, E]:
-    """Processing equipment for a category of training events.
-
-    Channels organize what gets recorded to a ``RecordIndex`` and how that
-    class of record should be processed/reduced/printed/etc. Pass concrete
-    classes directly; names and processing rules remain fixed.
-    """
+    """Base Channel class."""
 
     name: str
 
     @classmethod
     def encode(cls, value: V) -> E:
+        """Encode value types."""
         return cast(E, value)
 
     @classmethod
     def decode(cls, encoded: E) -> V:
+        """Decode encoded values."""
         return cast(V, encoded)
 
 

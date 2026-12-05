@@ -1,65 +1,39 @@
-# Repeated regression using package defaults
+# Repeated regression with Torch and JAX
 
-This example uses a RunGroup of named variants and shared `common` configuration. Its custom dataset, estimator, and response plot serve the sinusoidal
-task rather than an older Experiment interface. For a built-in-only JSON
-experiment with three MLP sizes and no custom code, see
-[RUN_GROUPS.md](../../RUN_GROUPS.md) and [experiment.json](../cli/experiment.json).
+From the trainlib package directory, with the relevant backend installed:
 
-From the trainlib package directory, with dependencies installed:
+```sh
+uv run --extra torch python example/experiment/torch_regression.py
+uv run --extra jax python example/experiment/jax_regression.py --jit-batch
+```
 
-    uv run python example/experiment/repeated_regression.py
+Both entry points train the package's MLP in three sizes over seeds 1, 2, and 3.
+They use Adam to minimize MSE and report MSE, MAE, and R². The target is
+sin(x₀) + 0.4 x₁ plus Gaussian noise. The models share the same NumPy-generated
+data within each seed, including across backends. The validation split selects
+a checkpoint, and the test split is evaluated after restoring it.
 
-The example trains three MLP sizes over seeds 1, 2, 3. Each model minimizes MSE
-with Adam and reports MSE, MAE and R². The target is sin(x₀) + 0.4 x₁ plus
-Gaussian noise; x₂ is irrelevant. Models share the same data within each seed.
-Validation selects checkpoints; the held-out test set is evaluated afterward.
+The shared example registers the dataset and a response-recovery figure.
+`RunGroup` specifies the shared settings and model sizes. `Experiment` expands
+the seeds and writes histories, regression diagnostics, and paired comparisons
+against the smallest model. The two runs use the same regression channel
+with their backend's native measure. The example's custom figure reads the
+saved test inputs, targets, and predictions.
 
-The example defines its registered model and dataset and one custom
-`response_recovery(records)` figure. The selected `RegressionPlotter` adds
-prediction diagnostics without a builder or custom reporting subclass:
+The Torch example writes TensorBoard graphs and scalars by default.
+Pass `--no-tensorboard` to disable them. The JAX example uses JAX, Flax NNX,
+and Optax, and supports either eager execution or `--jit-batch`. Both examples
+write the usual Trainlib run artifacts for trainweb.
 
-- `RegressionMeasure` returns a dataclass containing detached targets/predictions
-  and optional inputs. The channel encodes/decodes that observation for JSON
-  persistence. Its `RegressionChannel` class computes dataset-level
-  MSE, MAE and R² and supplies numeric report columns.
-- The Run explicitly pairs `measure` with `measure_channel="regression_channel"`;
-  the Measure itself stores no channel or reporting policy.
-- `RunGroup(TrainRun, variants, common=common)` takes named partial
-  configurations; `Experiment` supplies the seed schedule. Common fields supply optimizer/loss/data settings.
-  RunGroup seeds the trial once; construction creates data in an RNG-preserving
-  scope before model parameters,
-  so dataset seed forwarding is unnecessary. Trainer handles fresh final
-  evaluation after model selection.
-- All reportable final scores are saved. Analysis selects the `test` group and
-  `regression.mse`, `regression.mae`, and `regression.r2` for comparisons.
-- `Tabulator` and `Reporter` use the registered channel reducers for histories,
-  console tables and TensorBoard. No table rendering overrides are needed.
-- `RegressionPlotter` interprets saved regression observations for the three
-  prediction diagnostic figures.
-- Experiment `figures` registers the custom figure without subclassing.
-- `comparisons` requests seed-paired variant-minus-reference tables.
+```sh
+# Add a seed to the Torch experiment.
+uv run --extra torch python example/experiment/torch_regression.py --seeds 1 2 3 4 --resume
 
-The custom figure queries `records.values(RegressionChannel, session="final",
-group="test")`; no record-type filtering or scalar/observation union is needed.
+# Regenerate JAX reports from a completed JIT run.
+uv run --extra jax python example/experiment/jax_regression.py --jit-batch --analyze
+```
 
-## Commands
-
-    # Add seeds to the same experiment; existing completed runs are skipped.
-    uv run python example/experiment/repeated_regression.py --seeds 1 2 3 4 --resume
-
-    # Regenerate all tables and figures without training or inference.
-    uv run python example/experiment/repeated_regression.py --seeds 1 2 3 4 --analyze
-
-    # Suppress console/progress output, or disable TensorBoard.
-    uv run python example/experiment/repeated_regression.py --output runs/quiet --quiet
-    uv run python example/experiment/repeated_regression.py --output runs/no-tb --no-tensorboard
-
-`--epochs` defaults to 40; preserve this setting when resuming/analyzing.
-The default output is `runs/regression-example`, with example_version=8.
-Use a fresh directory for the simplified experiment/result format (schema 3).
-
-The example's custom model and dataset are registered when its module is loaded.
-Replaying saved training settings uses a one-group Experiment with the saved
-config as `common` and its original seed. Register these custom implementations
-first. The only package CLI subcommand is `experiment`; see
-[CLI.md](../cli/CLI.md) for the shared configuration/replay pattern.
+The default output directories are `runs/regression-torch` and
+`runs/regression-jax`. Use the same `--epochs` (default 40), seeds, and backend
+options when analyzing or resuming an existing configuration. `--output` and
+`--quiet` are available for both entry points.

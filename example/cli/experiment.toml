@@ -18,13 +18,11 @@ metrics = ["regression.mse", "regression.mae", "regression.r2"]
 
 # run groups
 [groups.training]
-run = "train"
+run = "torch_train"
 
 [groups.training.common]
 device = "cpu"
-measure_channel = "regression_channel"
 final_splits = ["train", "val", "test"]
-trace_graph = true
 max_epochs = 100
 stop_after_epochs = 20
 
@@ -38,12 +36,13 @@ name = "supervised_loss"
 kwargs.loss_comp = "mse_loss"
 kwargs.loss_kwargs.reduction = "mean"
 
-[groups.training.common.measure]
+[groups.training.common.measures.regression_channel]
 name = "regression_measure"
 
 [groups.training.common.reporter]
-name = "reporter"
+name = "torch_reporter"
 kwargs.console = true
+kwargs.trace_graph = true
 
 [groups.training.common.data]
 [groups.training.common.data.dataset]

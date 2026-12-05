@@ -1,23 +1,24 @@
-"""Core interface for training ``Estimators`` with ``Datasets``."""
+"""Core interface for training ``Estimators``."""
+
+from __future__ import annotations
 
 import os
 import math
 import time
 import logging
-from io import BytesIO
-from copy import deepcopy
-from typing import Any
+from abc import ABC, abstractmethod
+from types import MappingProxyType
+from typing import Any, cast
 from pathlib import Path
+from contextlib import AbstractContextManager
 from collections.abc import Mapping
 
-import torch
-from torch import cuda, Tensor
-from torch.utils.tensorboard import SummaryWriter
+import numpy as np
 
-from trainlib.loss import Loss
+from trainlib.loss import Loss, Apply, LossStage
 from trainlib.record import RecordIndex
 from trainlib.channel import Channel
-from trainlib.measure import Measure, TorchMeasure
+from trainlib.measure import Measure
 from trainlib.channels import (
     LossChannel,
     DurationChannel,
@@ -27,13 +28,11 @@ from trainlib.estimator import Estimator
 from trainlib.objective import ObjectiveData
 from trainlib.optimizer import Optimizer
 from trainlib.dataloader import DataLoader
-from trainlib.utils.session import ensure_same_device
-from trainlib.utils.artifacts import write_bytes
 
 logger: logging.Logger = logging.getLogger(__name__)
 
 
-class Trainer[I, D: ObjectiveData, O]:
+class Trainer[I, D: ObjectiveData, E: Estimator, V, O, C](ABC):
     """Training interface for optimizing parameters of ``Estimators``.
 
     The ``Trainer`` primarily servers as a *generic orchestrator of
@@ -42,128 +41,115 @@ class Trainer[I, D: ObjectiveData, O]:
     all coalesce here, collectively representing a highly configurable class of
     model training and reporting pipelines.
 
-    This class is generic to a dataset item type ``I`` and an objective kwarg
-    type ``D``. These are the two primary components ``Trainer`` objects need
-    to coordinate: they ultimately rely on a provided map to ensure data items
-    (type ``I``) from a dataset are appropriately routed as inputs to key
-    estimator methods (namely ``forward()``) and ``Loss`` operators, which
-    should generally be coordinated around the same object type and accept
-    arguments of shape ``D``.
+    This class is generic to a dataset item type ``I``, an objective kwarg
+    type ``D``, estimator type ``E``, value type ``V``, observation type ``O``,
+    and optimizer component type ``C``.
 
+    The data types (``I`` and ``D``) are the primary components ``Trainer``
+    objects need to coordinate: they ultimately rely on a provided map to
+    ensure data items (type ``I``) from a dataset are appropriately routed as
+    inputs to key estimator methods (namely ``forward()``) and ``Loss``
+    operators, which should generally be coordinated around the same object
+    type and accept arguments of shape ``D``.
+
+    C is the backend optimizer component type passed to stage hooks.
     O is the auxiliary Measure return type, retained unchanged on its channel.
     Loss statistics, durations and observations use the same record index;
     checkpoint selection still uses the objective's numeric convergence loss.
     """
 
+    checkpoint_suffix = ".ckpt"
+
     def __init__(
         self,
-        estimator: Estimator[D],
-        optimizer: Optimizer[D],
-        loss: Loss[D],
-        val_loss: Loss[D] | None = None,
-        measure: Measure[D, O] | None = None,
+        estimator: E,
+        optimizer: Optimizer[E, Loss[E, D, V], C],
+        loss: Loss[E, D, V],
+        val_loss: Loss[E, D, V] | None = None,
         reporter: Reporter[D, O] | None = None,
         device: str = "cpu",
         chkpt_dir: str | Path = "chkpt/",
-        tblog_dir: str | Path = "tblog/",
-        trace_graph: bool = False,
         *,
-        measure_channel: type[Channel[O, Any]] | None = None,
+        measures: Mapping[type[Channel[O, Any]], Measure[E, D, O, []]]
+        | None = None,
     ) -> None:
         """Initialize Trainer instance.
 
         Parameters:
             estimator: ``Estimator`` model object
-            optimizer: ``Optimizer`` policy
-            loss: ``Loss`` objective for estimator training
-            val_loss: optional separate objective for model selection
-            measure: optional estimator performance measurements to record
-                during train
-            measure_channel: channel for Measure observations; provide both
-                measure and measure_channel, or neither
-            reporter: live reporting policy. Defaults to console, progress,
-                and TensorBoard reporting
+            optimizer: policy supplying backend-specific optimizer components
+            loss: objective for training
+            val_loss: optional objective for evaluation and model selection
+            measures: auxiliary observations keyed by their recording channel.
+                Each channel identifies one measure; omitted means no measures.
+            reporter: live reporting policy. Defaults to console and progress reporting
             device: device on which to carry out training (defaults to CPU)
             chkpt_dir: directory to write model checkpoints
-            tblog_dir: TensorBoard directory for the default Reporter
-            trace_graph: whether the default Reporter traces model output
         """
-        if (measure is None) != (measure_channel is None):
-            raise ValueError("Provide measure and measure_channel together")
-        if not isinstance(device, str) or not device:
-            raise ValueError("Device must be a non-empty string")
-
-        self.measure_channel = measure_channel
+        self._measures = MappingProxyType(dict(measures or {}))
         self.record_index = RecordIndex(
             channels=(LossChannel, DurationChannel)
         )
-        if measure_channel is not None:
-            self.record_index.register(measure_channel)
+        for channel in self.measures:
+            if channel.name in (LossChannel.name, DurationChannel.name):
+                raise ValueError("Auxiliary measures need their own channels")
+            self.record_index.register(channel)
 
         self.device = device
-
-        logger.info(f"> Trainer device: {self.device}")
-        if self.device.startswith("cuda"):
-            if torch.cuda.is_available():
-                # extra cuda details
-                logger.info(f"| > {cuda.device_count()=}")
-                logger.info(f"| > {cuda.current_device()=}")
-                logger.info(f"| > {cuda.get_device_name()=}")
-                logger.info(f"| > {cuda.get_device_capability()=}")
-
-                # memory info (in GB)
-                gb = 1024**3
-                memory_allocated = cuda.memory_allocated() / gb
-                memory_reserved = cuda.memory_reserved() / gb
-                memory_total = cuda.get_device_properties(0).total_memory / gb
-
-                logger.info("| > CUDA memory:")
-                logger.info(f"| >   {memory_total=:.2f}GB")
-                logger.info(f"| >   {memory_reserved=:.2f}GB")
-                logger.info(f"| >   {memory_allocated=:.2f}GB")
-            else:
-                logger.warning("| > CUDA device specified but not available")
-        else:
-            logger.info(
-                f"| > Using {self.device} device - no additional device info"
-            )
-
-        # before moving estimator/loss, check that the provided optimizer
-        # wasn't already used with these objects on another device
-        optimizer.validate_binding(estimator, loss, device=self.device)
-
         self.estimator = estimator
-        self.estimator.to(self.device)
+        self.optimizer = optimizer
+        self.loss = loss
+        self.val_loss = loss if val_loss is None else val_loss
 
-        self.loss = loss.bind(self.estimator).to(self.device)
-        self.val_loss = (
-            val_loss.bind(self.estimator).to(self.device)
-            if val_loss is not None
-            else self.loss
-        )
-
-        self.optimizer = optimizer.bind(self.estimator, loss=self.loss)
-
-        self.trace_graph = trace_graph
-        self.measure = measure
-        if self.measure is not None:
-            # connect up the trainer's estimator
-            self.measure.bind(self.estimator)
-
-            if isinstance(self.measure, TorchMeasure):
-                self.measure.to(self.device)
+        self._batch_flow = type(self)._execute_flow
+        self._check_optimizer_binding()
+        self._prepare()
 
         self.chkpt_dir = Path(chkpt_dir).resolve()
-        self.tblog_dir = Path(tblog_dir).resolve()
-
-        if reporter is None:
-            self.reporter = Reporter(
-                tblog_dir=self.tblog_dir, trace_graph=self.trace_graph
-            )
-        else:
-            self.reporter = reporter
+        self.reporter = Reporter() if reporter is None else reporter
 
         self.reset()
+
+    @property
+    def measures(self) -> Mapping[type[Channel[O, Any]], Measure[E, D, O, []]]:
+        """Access auxiliary measures and their recording channels."""
+        return self._measures
+
+    def _check_optimizer_binding(self) -> None:
+        """Reject reuse with a different model or loss before placement."""
+        binding = self.optimizer.binding
+        if binding is None:
+            return
+
+        estimator, loss = binding
+        if estimator is not self.estimator or loss is not self.loss:
+            raise ValueError(
+                "Optimizer is already bound to a different estimator/loss"
+            )
+
+    @abstractmethod
+    def _prepare(self) -> None:
+        """Prepare component placement, then bind the optimizer.
+
+        The Trainer has already checked the optimizer's binding identity.
+        Backends handle placement checks and hardware reporting.
+        """
+        ...
+
+    @abstractmethod
+    def _prepare_batch(self, data: D) -> D:
+        """Prepare a batch for the backend's execution device or placement."""
+        ...
+
+    @abstractmethod
+    def _execution_context(
+        self, *, training: bool
+    ) -> AbstractContextManager[None]:
+        """Set component modes and scope gradient recording for an epoch.
+
+        Evaluation includes both the objective and auxiliary measures.
+        """
+        ...
 
     def reset(self, keep_history: bool = False) -> None:
         """Reset tracking parameters for the primary training loop.
@@ -188,16 +174,20 @@ class Trainer[I, D: ObjectiveData, O]:
 
         if not keep_history:
             self._epoch: int = 0
+            self._model_epoch: int = 0
 
             self._conv_loss = float("inf")
             self._best_conv_loss = float("inf")
             self._best_conv_epoch = 0
             self._best_state: dict[str, Any] | None = None
 
-    @staticmethod
+    @abstractmethod
+    def _validate_loss_value(self, value: V) -> None: ...
+
     def _loss_statistics(
-        objective: Loss[D],
-        value: Tensor,
+        self,
+        objective: Loss[E, D, V],
+        value: V,
         term_idx: int,
         batch_kwargs: D,
     ) -> tuple[float, float]:
@@ -209,12 +199,7 @@ class Trainer[I, D: ObjectiveData, O]:
         values) are performed on these values before returning to the outer
         training loop (where this gets called).
         """
-        if (
-            not isinstance(value, Tensor)
-            or value.ndim != 0
-            or not torch.isfinite(value).item()
-        ):
-            raise ValueError("Loss must yield finite scalar tensors")
+        self._validate_loss_value(value)
 
         total, weight = objective.reporting_statistics(
             value, term_idx, batch_kwargs
@@ -231,70 +216,147 @@ class Trainer[I, D: ObjectiveData, O]:
 
         return total, weight
 
+    @staticmethod
+    @abstractmethod
+    def _train_batch[**P, *Q](
+        estimator: E,
+        components: tuple[C, ...],
+        loss_stage: LossStage[E, D, V, P, *Q],
+        batch_data: D,
+        stage_index: int,
+        /,
+        *aux_args: P.args,
+        **aux_kwargs: P.kwargs,
+    ) -> tuple[V, *Q]: ...
+
+    @staticmethod
+    @abstractmethod
+    def _eval_batch[**P, *Q](
+        estimator: E,
+        components: tuple[C, ...],
+        loss_stage: LossStage[E, D, V, P, *Q],
+        batch_data: D,
+        stage_index: int,
+        /,
+        *aux_args: P.args,
+        **aux_kwargs: P.kwargs,
+    ) -> tuple[V, *Q]: ...
+
+    @classmethod
+    def _execute_flow(
+        cls,
+        estimator: E,
+        objective: Loss[E, D, V],
+        components: tuple[C, ...],
+        batch_data: D,
+        *,
+        train: bool,
+    ) -> tuple[V, ...]:
+        values: list[V] = []
+        execute = cls._train_batch if train else cls._eval_batch
+
+        def apply[**P, *Q](
+            loss_stage: LossStage[E, D, V, P, *Q],
+            /,
+            *aux_args: P.args,
+            **aux_kwargs: P.kwargs,
+        ) -> tuple[V, *Q]:
+            # number of recorded loss outputs tell us which stage we're at
+            stage_index = len(values)
+            result = execute(
+                estimator,
+                components,
+                loss_stage,
+                batch_data,
+                stage_index,
+                *aux_args,
+                **aux_kwargs,
+            )
+            values.append(result[0])
+            return result
+
+        # explicit cast here to assert the apply() meets the type contract
+        # expressed by Apply - ty currently fails to recognize this implicitly
+        objective.flow(cast(Apply[E, D, V], apply))
+
+        return tuple(values)
+
+    def _summarize_losses(
+        self, objective: Loss[E, D, V], values: tuple[V, ...], batch_data: D
+    ) -> tuple[list[float], list[float]]:
+        loss_totals = []
+        loss_weights = []
+
+        for stage_index, value in enumerate(values):
+            total, weight = self._loss_statistics(
+                objective, value, stage_index, batch_data
+            )
+            loss_totals.append(total)
+            loss_weights.append(weight)
+
+        return loss_totals, loss_weights
+
+    def _run_batch(
+        self, objective: Loss[E, D, V], batch_data: D, train: bool
+    ) -> tuple[list[float], list[float]]:
+        values = self._batch_flow(
+            self.estimator,
+            objective,
+            self.optimizer.components,
+            batch_data,
+            train=train,
+        )
+        return self._summarize_losses(objective, values, batch_data)
+
     def _train_epoch(
         self,
         loader: DataLoader[Any, D],
         reporting: ReportingSession[D, O] | None = None,
-    ) -> list[float]:
+    ) -> tuple[float, ...]:
         """Train the estimator for a single epoch."""
-        loss_sums = []
-        loss_weights = []
-
-        self.estimator.train()
-        self.loss.train()
+        sum_loss_totals = None
+        sum_loss_weights = None
 
         if reporting is not None:
             reporting.start_phase("opt", "train", self._epoch)
 
-        for batch_kwargs in loader:
-            batch_kwargs = ensure_same_device(batch_kwargs, self.device)
-            loss_terms = self.loss(batch_kwargs)
-            updates = zip(loss_terms, self.optimizer.components, strict=True)
-
-            for term_idx, (loss_term, optimizer_comp) in enumerate(updates):
-                if len(loss_sums) <= term_idx:
-                    loss_sums.append(0.0)
-                    loss_weights.append(0.0)
-
-                # collect standardized loss aggregate and normalization factor
-                total, weight = self._loss_statistics(
-                    self.loss, loss_term, term_idx, batch_kwargs
+        with self._execution_context(training=True):
+            for batch_data in loader:
+                batch_data = self._prepare_batch(batch_data)
+                loss_totals, loss_weights = self._run_batch(
+                    self.loss, batch_data, train=True
                 )
-                loss_sums[term_idx] += total
-                loss_weights[term_idx] += weight
 
-                optimizer_comp.zero_grad()
-                loss_term.backward()
-                optimizer_comp.step()
+                if not loss_totals:
+                    raise ValueError("Loss must yield at least one scalar")
 
-            if not loss_sums:
-                raise ValueError("Loss must yield at least one scalar")
+                loss_totals = np.array(loss_totals)
+                loss_weights = np.array(loss_weights)
 
-            # compute running average loss using aggregated sums and weights
-            # (further averaging over loss terms if multi-loss)
-            loss_avg = sum(
-                ls / lw for ls, lw in zip(loss_sums, loss_weights, strict=True)
-            ) / len(loss_sums)
+                if sum_loss_totals is None:
+                    sum_loss_totals = np.zeros_like(loss_totals)
+                if sum_loss_weights is None:
+                    sum_loss_weights = np.zeros_like(loss_weights)
 
-            if reporting is not None:
-                reporting.advance(loss_avg)
+                sum_loss_totals += loss_totals
+                sum_loss_weights += loss_weights
 
-        if not loss_sums:
+                # compute running average loss using aggregated sums and
+                # weights (further averaging over loss terms if multi-loss)
+                loss_avg = np.mean(sum_loss_totals / sum_loss_weights)
+
+                if reporting is not None:
+                    reporting.advance(loss_avg)
+
+        if sum_loss_totals is None:
             raise ValueError(
                 "Training loader must contain batches and loss terms"
             )
 
-        # step estimator hyperparam schedules
-        self.estimator.epoch_step()
-
         # compute final normalized loss terms
-        avg_losses = [
-            ls / lw for ls, lw in zip(loss_sums, loss_weights, strict=True)
-        ]
+        avg_losses = sum_loss_totals / sum_loss_weights
+        return tuple(map(float, avg_losses))
 
-        return avg_losses
-
-    @torch.no_grad()
     def _eval_epoch(
         self,
         loader: DataLoader[Any, D],
@@ -316,89 +378,83 @@ class Trainer[I, D: ObjectiveData, O]:
         their ``.reporting_statistics()``. The corresponding weighted ratio is
         used for epoch losses and scalar records.
         """
-        loss_sums = []
-        loss_weights = []
+        sum_loss_totals = None
+        sum_loss_weights = None
 
         stage_count = None
         objective = self.loss if label == "train" else self.val_loss
-        epoch = self._epoch if epoch is None else epoch
-
-        self.estimator.eval()
-        objective.eval()
-        if isinstance(self.measure, TorchMeasure):
-            self.measure.eval()
+        epoch = self._model_epoch if epoch is None else epoch
 
         if reporting is not None:
             reporting.start_phase("eval", label, epoch)
 
-        for batch_idx, batch_kwargs in enumerate(loader):
-            batch_kwargs = ensure_same_device(batch_kwargs, self.device)
-            loss_terms = objective(batch_kwargs)
-
-            if reporting is not None and batch_idx == 0:
-                reporting.trace(self.estimator, batch_kwargs)
-
-            loss_items = []
-            for term_idx, loss_term in enumerate(loss_terms):
-                if len(loss_sums) <= term_idx:
-                    loss_sums.append(0.0)
-                    loss_weights.append(0.0)
-
-                total, weight = self._loss_statistics(
-                    objective, loss_term, term_idx, batch_kwargs
-                )
-                loss_sums[term_idx] += total
-                loss_weights[term_idx] += weight
-                loss_items.append((total, weight))
-
-            if not loss_sums:
-                raise ValueError("Loss must yield at least one scalar")
-
-            # set loop loss to running average (reducing if multi-loss)
-            loss_avg = sum(
-                ls / lw for ls, lw in zip(loss_sums, loss_weights, strict=True)
-            ) / len(loss_sums)
-
-            if reporting is not None:
-                reporting.advance(loss_avg)
-
-            # log individual loss terms after each batch
-            if not loss_items or (
-                stage_count is not None and len(loss_items) != stage_count
-            ):
-                raise ValueError(
-                    "Loss must yield a consistent nonzero number of terms"
+        with self._execution_context(training=False):
+            for batch_idx, batch_data in enumerate(loader):
+                batch_data = self._prepare_batch(batch_data)
+                if batch_idx == 0 and reporting is not None:
+                    reporting.observe_batch(self.estimator, batch_data)
+                loss_totals, loss_weights = self._run_batch(
+                    objective, batch_data, train=False
                 )
 
-            stage_count = len(loss_items)
-            self.log_record(
-                LossChannel,
-                tuple(loss_items),
-                group=label,
-                batch=batch_idx,
-                session=session,
-                epoch=epoch,
-            )
+                if not loss_totals:
+                    raise ValueError("Loss must yield at least one scalar")
 
-            # log records for batch
-            if self.measure is not None:
-                assert self.measure_channel is not None
-                observation = self.measure(batch_kwargs)
+                loss_items = list(zip(loss_totals, loss_weights, strict=True))
+                loss_totals = np.array(loss_totals)
+                loss_weights = np.array(loss_weights)
+
+                if sum_loss_totals is None:
+                    sum_loss_totals = np.zeros_like(loss_totals)
+                if sum_loss_weights is None:
+                    sum_loss_weights = np.zeros_like(loss_weights)
+
+                sum_loss_totals += loss_totals
+                sum_loss_weights += loss_weights
+
+                # compute running average loss using aggregated sums and
+                # weights (further averaging over loss terms if multi-loss)
+                loss_avg = np.mean(sum_loss_totals / sum_loss_weights)
+
+                if reporting is not None:
+                    reporting.advance(loss_avg)
+
+                # log individual loss terms after each batch
+                if not loss_items or (
+                    stage_count is not None and len(loss_items) != stage_count
+                ):
+                    raise ValueError(
+                        "Loss must yield a consistent nonzero number of terms"
+                    )
+
+                stage_count = len(loss_items)
                 self.log_record(
-                    self.measure_channel,
-                    observation,
+                    LossChannel,
+                    tuple(loss_items),
                     group=label,
                     batch=batch_idx,
                     session=session,
                     epoch=epoch,
                 )
 
-        if not loss_sums:
+                # log each auxiliary observation on its own channel
+                for channel, measure in self.measures.items():
+                    observation = measure(self.estimator, batch_data)
+                    self.log_record(
+                        channel,
+                        observation,
+                        group=label,
+                        batch=batch_idx,
+                        session=session,
+                        epoch=epoch,
+                    )
+
+        if sum_loss_totals is None:
             raise ValueError(f"Evaluation loader {label!r} is empty")
 
-        return tuple(
-            ls / lw for ls, lw in zip(loss_sums, loss_weights, strict=True)
-        )
+        # compute final normalized loss terms
+        avg_losses = sum_loss_totals / sum_loss_weights
+        return tuple(map(float, avg_losses))
 
     def _eval_loaders(
         self,
@@ -462,9 +518,8 @@ class Trainer[I, D: ObjectiveData, O]:
         summarize_every: int = 1,
         chkpt_every: int = 1,
         session_name: str | None = None,
-        summary_writer: SummaryWriter | None = None,
         restore_best: bool = True,
-    ) -> Estimator[D]:
+    ) -> E:
         """Run the training pipeline.
 
         .. admonition:: On session management
@@ -477,7 +532,7 @@ class Trainer[I, D: ObjectiveData, O]:
             another. Relevant details persist across calls: the estimator is
             still attached, best val scores stowed, current epoch tracked. By
             default, new ``session_names`` are always generated, but you can
-            write to the same TB location if you provide the same
+            write to the same reporting session if you provide the same
             ``session_name`` across calls; that's about as close to a direct
             training resume as you could want.
 
@@ -486,7 +541,7 @@ class Trainer[I, D: ObjectiveData, O]:
             to call ``.reset()`` between ``.train()`` calls. While the same
             estimator will be used, tracked variables will be wiped; subsequent
             model updates take place under a fresh epoch, no val losses, and
-            can be logged under a separate TB session. This is the general
+            can be logged under a separate reporting session. This is the general
             approach to "piecemeal" training, i.e., incremental model updates
             under varying conditions (often just data changes).
 
@@ -519,9 +574,6 @@ class Trainer[I, D: ObjectiveData, O]:
                 to allow before early stopping.
             chkpt_every: how often model checkpoints should be saved
             session_name: name for checkpoint and reporting output
-            summary_writer: TensorBoard writer to use for event recording. If
-                explicitly provided, writer is assumed to be externally managed
-                is only flushed on exit (not closed).
             restore_best: whether to restore the best recorded estimator and
                 optimizer parameters before returning. This is enabled by
                 default; returned models will be those which attained the
@@ -573,7 +625,6 @@ class Trainer[I, D: ObjectiveData, O]:
 
         with self.reporter.session(
             self._session_name,
-            summary_writer=summary_writer,
             summarize_every=summarize_every,
             start_position=len(self.record_index),
             final_report=not bool(final_loaders),
@@ -584,7 +635,9 @@ class Trainer[I, D: ObjectiveData, O]:
                 stop_after_epochs,
                 self._stagnant_epochs,
             )
+
             # evaluate model on dataloaders once before training starts
+            self.estimator.set_epoch(self._model_epoch)
             train_loss, val_loss, *_ = self._eval_loaders(
                 train_loader, val_loader, aux_loaders, reporting
             )
@@ -597,6 +650,8 @@ class Trainer[I, D: ObjectiveData, O]:
 
             while self._epoch < max_epochs and not converged:
                 self._epoch += 1
+                self._model_epoch = self._epoch
+                self.estimator.set_epoch(self._model_epoch)
                 epoch_start_time = time.time()
                 self._train_epoch(train_loader, reporting=reporting)
                 epoch_end_time = time.time() - epoch_start_time
@@ -624,16 +679,15 @@ class Trainer[I, D: ObjectiveData, O]:
             if restore_best:
                 if self._best_state is None:
                     raise RuntimeError("No finite best state was recorded")
-                self._restore_torch_state(self._best_state)
+                self._restore_state(self._best_state)
+                self._model_epoch = self._best_conv_epoch
+                self.estimator.set_epoch(self._model_epoch)
 
         if final_loaders:
-            selected_epoch = self._epoch
-            if restore_best:
-                selected_epoch = self._best_conv_epoch
+            selected_epoch = self._model_epoch
 
             with self.reporter.session(
                 "final",
-                summary_writer=summary_writer,
                 start_position=len(self.record_index),
             ) as reporting:
                 for name, loader in final_loaders.items():
@@ -686,8 +740,8 @@ class Trainer[I, D: ObjectiveData, O]:
         if self._conv_loss < self._best_conv_loss:
             self._stagnant_epochs = 0
             self._best_conv_loss = self._conv_loss
-            self._best_conv_epoch = self._epoch
-            self._best_state = deepcopy(self._capture_torch_state())
+            self._best_conv_epoch = self._model_epoch
+            self._best_state = self._capture_state()
 
         elif count_stagnancy:
             self._stagnant_epochs += 1
@@ -697,10 +751,10 @@ class Trainer[I, D: ObjectiveData, O]:
 
         return converged
 
-    def log_record[V](
+    def log_record[R](
         self,
-        channel: type[Channel[V, Any]],
-        value: V,
+        channel: type[Channel[R, Any]],
+        value: R,
         *,
         group: str,
         batch: int | None = None,
@@ -717,58 +771,40 @@ class Trainer[I, D: ObjectiveData, O]:
             batch=batch,
         )
 
-    def _capture_torch_state(self) -> dict[str, Any]:
-        """Collect state from PyTorch-specific components."""
-        measure_state = None
-        if isinstance(self.measure, TorchMeasure):
-            measure_state = self.measure.modules.state_dict()
-        optimizer_state = [o.state_dict() for o in self.optimizer.components]
+    @abstractmethod
+    def _capture_state(self) -> dict[str, Any]:
+        """Snapshot backend state independently of subsequent updates.
 
-        return {
-            "estimator": self.estimator.state_dict(),
-            "loss": self.loss.modules.state_dict(),
-            "val_loss": self.val_loss.modules.state_dict(),
-            "shared_val_loss": self.val_loss is self.loss,
-            "measure": measure_state,
-            "optimizers": optimizer_state,
-        }
+        Include estimator, objective, measure, and optimizer state needed to
+        reproduce or continue the selected model. The backend owns copying
+        arrays and preserving any shared references.
+        """
+        ...
 
-    def _restore_torch_state(self, state: dict[str, Any]) -> None:
-        """Restore state to PyTorch-specific components."""
-        if state["shared_val_loss"] != (self.val_loss is self.loss):
-            raise ValueError(
-                "Checkpoint validation-loss sharing differs from Trainer"
-            )
+    @abstractmethod
+    def _restore_state(self, state: dict[str, Any]) -> None:
+        """Restore backend state into the prepared components."""
+        ...
 
-        is_torch_measure = state["measure"] is not None
-        if is_torch_measure != isinstance(self.measure, TorchMeasure):
-            raise ValueError(
-                "Checkpoint TorchMeasure configuration differs from Trainer"
-            )
+    @abstractmethod
+    def _write_checkpoint(
+        self, path: Path, checkpoint: dict[str, Any]
+    ) -> None:
+        """Persist the complete checkpoint using the backend's serializer."""
+        ...
 
-        if len(state["optimizers"]) != len(self.optimizer.components):
-            raise ValueError("Checkpoint optimizer count differs from Trainer")
-
-        self.estimator.load_state_dict(state["estimator"])
-        self.loss.modules.load_state_dict(state["loss"])
-
-        if self.val_loss is not self.loss:
-            self.val_loss.modules.load_state_dict(state["val_loss"])
-        if isinstance(self.measure, TorchMeasure):
-            self.measure.modules.load_state_dict(state["measure"])
-
-        optimizer_states = zip(
-            self.optimizer.components, state["optimizers"], strict=True
-        )
-        for optimizer, saved in optimizer_states:
-            optimizer.load_state_dict(saved)
+    @abstractmethod
+    def _read_checkpoint(self, path: Path) -> dict[str, Any]:
+        """Read a complete checkpoint onto the configured placement."""
+        ...
 
     def save_state(self, path: str | Path | None = None) -> Path:
         """Checkpoint full objective state and return its path."""
         checkpoint = {
             "schema": 1,
-            "state": self._capture_torch_state(),
+            "state": self._capture_state(),
             "epoch": self._epoch,
+            "model_epoch": self._model_epoch,
             "conv_loss": self._conv_loss,
             "best_conv_loss": self._best_conv_loss,
             "best_conv_epoch": self._best_conv_epoch,
@@ -776,7 +812,7 @@ class Trainer[I, D: ObjectiveData, O]:
             "best_state": self._best_state,
         }
         model_class = self.estimator.__class__.__name__
-        chkpt_name = f"m_{model_class}-e_{self._epoch}.pth"
+        chkpt_name = f"m_{model_class}-e_{self._epoch}{self.checkpoint_suffix}"
         chkpt_path = (
             Path(path)
             if path is not None
@@ -784,9 +820,7 @@ class Trainer[I, D: ObjectiveData, O]:
         )
 
         chkpt_path.parent.mkdir(parents=True, exist_ok=True)
-        chkpt_buffer = BytesIO()
-        torch.save(checkpoint, chkpt_buffer)
-        write_bytes(chkpt_path, chkpt_buffer.getvalue())
+        self._write_checkpoint(chkpt_path, checkpoint)
 
         return chkpt_path
 
@@ -805,19 +839,21 @@ class Trainer[I, D: ObjectiveData, O]:
         chkpt_path = (
             Path(chkpt_dir)
             if epoch is None
-            else Path(chkpt_dir, f"m_{model_class}-e_{epoch}.pth")
+            else Path(
+                chkpt_dir, f"m_{model_class}-e_{epoch}{self.checkpoint_suffix}"
+            )
         )
-        saved = torch.load(
-            chkpt_path, map_location=self.device, weights_only=True
-        )
+        saved = self._read_checkpoint(chkpt_path)
 
         if saved.get("schema") != 1:
             raise ValueError(
                 "Expected a full Trainer checkpoint with schema 1"
             )
 
-        self._restore_torch_state(saved["state"])
+        self._restore_state(saved["state"])
         self._epoch = saved["epoch"]
+        self._model_epoch = saved.get("model_epoch", self._epoch)
+        self.estimator.set_epoch(self._model_epoch)
         self._conv_loss = saved["conv_loss"]
         self._best_conv_loss = saved["best_conv_loss"]
         self._best_conv_epoch = saved["best_conv_epoch"]

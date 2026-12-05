@@ -2,7 +2,7 @@ output = "example/runs/mlp-sgd"
 expand.seed = [42]
 
 [groups.training]
-run = "train"
+run = "torch_train"
 
 [groups.training.common]
 device = "cpu"
@@ -34,7 +34,7 @@ kwargs.loss_comp = "mse_loss"
 kwargs.loss_kwargs.reduction = "mean"
 
 [groups.training.common.reporter]
-name = "reporter"
+name = "torch_reporter"
 kwargs.progress = true
 kwargs.console = true
 kwargs.tensorboard = true

@@ -3,7 +3,7 @@
 From the trainlib package directory, with dependencies installed:
 
 ```sh
-uv run python -m trainlib experiment --parameters-file example/cli/experiment.json
+uv run --extra torch python -m trainlib experiment --parameters-file example/cli/experiment.json
 ```
 
 This runs three built-in MLP sizes over three seeds, using Adam and MSE, and
@@ -21,7 +21,7 @@ The Python repeated regression example remains the learnable sinusoidal demo.
 ## Configuration
 
 [`experiment.json`](../cli/experiment.json) and its TOML equivalent use one
-`training` RunGroup. Its `run="train"` selects TrainRun; `common` supplies
+`training` RunGroup. Its `run="torch_train"` selects TorchTrainRun. `common` supplies
 components and execution settings, and `variants` supplies three architecture
 overrides. The experiment's `expand.seed` choices expand each variant into three trials, such
 as `training/mlp-small-1`.
@@ -34,12 +34,11 @@ schedule, metadata, comparisons, and summary settings.
 For separate group and domain files, use
 [`factored.experiment.toml`](../cli/factored.experiment.toml) or its JSON
 counterpart. It references Adam and SGD group configs, with an environment dataset and experiment-level sample selection/splits. See
-[RUN_GROUPS.md](../../RUN_GROUPS.md) for the complete config contract. Both
+[RUN_GROUPS.md](../../note/RUN_GROUPS.md) for the complete config contract. Both
 examples use the same `experiment` CLI; single trials use that entry point too.
 
-`common.measure_channel` selects how Trainer records the configured
-Measure's output. This example sets it to `"regression_channel"`; both the
-Measure and its recording channel are required when enabling measurements.
+`common.measures` maps each recording channel to a Measure config. This
+example binds `regression_channel` to the built-in `regression_measure`.
 `trainlib.channels.channel_map` supplies classes such as `regression_channel`
 (`RegressionChannel`) used to select and decode saved observations. The stored
 record name remains `regression`. Custom workflows can register their own
@@ -56,16 +55,16 @@ config of a new one-variant, one-seed group.
 
 ```sh
 # Train all nine runs, evaluate returned models, and generate reports/figures.
-uv run python -m trainlib experiment --parameters-file example/cli/experiment.json
+uv run --extra torch python -m trainlib experiment --parameters-file example/cli/experiment.json
 
 # Retry failures or add new named runs; skip completed runs.
-uv run python -m trainlib experiment --parameters-file example/cli/experiment.json --resume
+uv run --extra torch python -m trainlib experiment --parameters-file example/cli/experiment.json --resume
 
 # Rebuild reports/figures from saved results and records; no model construction.
-uv run python -m trainlib experiment --parameters-file example/cli/experiment.json --analyze
+uv run --extra torch python -m trainlib experiment --parameters-file example/cli/experiment.json --analyze
 
 # Use a separate output directory and hide progress/console tables.
-uv run python -m trainlib experiment --parameters-file example/cli/experiment.json --output runs/another-comparison --quiet
+uv run --extra torch python -m trainlib experiment --parameters-file example/cli/experiment.json --output runs/another-comparison --quiet
 ```
 
 To extend the experiment, append seeds or add variants/groups and use `--resume`.

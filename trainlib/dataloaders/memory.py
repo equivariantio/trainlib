@@ -5,36 +5,57 @@ variables: ``B`` their batch type, and ``D`` their objective attribute
 structure they yield during iteration.
 """
 
-from typing import cast
-from collections.abc import Sequence
+from typing import Any, Unpack, TypedDict
+from collections.abc import Callable, Sequence
+
+from domainlib.dataset import BatchedDataset
 
 from trainlib.objective import (
     SupervisedObjectiveData,
     UnsupervisedObjectiveData,
 )
-from trainlib.dataloader import DataLoader
+from trainlib.dataloader import MemoryDataLoader
+
+
+class MemoryLoaderKwargs(TypedDict, total=False):
+    batch_size: int
+    shuffle: bool
+    drop_last: bool
+    seed: int | None
+    collate_fn: Callable[[list[Any]], Sequence[object]]
+
+
+def unsupervised_batch(
+    batch: Sequence[object],
+) -> UnsupervisedObjectiveData[Any]:
+    """Read the input field of a collated batch."""
+    return UnsupervisedObjectiveData[Any](inputs=batch[0])
+
+
+def supervised_batch(
+    batch: Sequence[object],
+) -> SupervisedObjectiveData[Any, Any]:
+    """Read the input and label fields of a collated batch."""
+    return SupervisedObjectiveData[Any, Any](inputs=batch[0], labels=batch[1])
 
 
 class UnsupervisedDataLoader[I](
-    DataLoader[Sequence[object], UnsupervisedObjectiveData[I]]
+    MemoryDataLoader[Sequence[object], UnsupervisedObjectiveData[I]]
 ):
-    def batch_to_objective(
+    def __init__(
         self,
-        batch_data: Sequence[object],
-    ) -> UnsupervisedObjectiveData[I]:
-        return UnsupervisedObjectiveData(
-            inputs=cast(I, batch_data[0]),
-        )
+        dataset: BatchedDataset,
+        **kwargs: Unpack[MemoryLoaderKwargs],
+    ) -> None:
+        super().__init__(dataset, unsupervised_batch, **kwargs)
 
 
 class SupervisedDataLoader[I, L](
-    DataLoader[Sequence[object], SupervisedObjectiveData[I, L]]
+    MemoryDataLoader[Sequence[object], SupervisedObjectiveData[I, L]]
 ):
-    def batch_to_objective(
+    def __init__(
         self,
-        batch_data: Sequence[object],
-    ) -> SupervisedObjectiveData[I, L]:
-        return SupervisedObjectiveData[I, L](
-            inputs=cast(I, batch_data[0]),
-            labels=cast(L, batch_data[1]),
-        )
+        dataset: BatchedDataset,
+        **kwargs: Unpack[MemoryLoaderKwargs],
+    ) -> None:
+        super().__init__(dataset, supervised_batch, **kwargs)

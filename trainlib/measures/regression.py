@@ -1,15 +1,15 @@
 """Regression observations with dataset-level MSE, MAE and R² summaries."""
 
-import torch
-from torch import Tensor
+import numpy as np
 
 from trainlib.measure import Measure
+from trainlib.estimator import Estimator
 from trainlib.objective import SupervisedObjectiveData
 from trainlib.channels.regression import RegressionObservation
 
 
-class RegressionMeasure[D: SupervisedObjectiveData[Tensor, Tensor]](
-    Measure[D, RegressionObservation]
+class RegressionMeasure[A, D: SupervisedObjectiveData](
+    Measure[Estimator[D, A], D, RegressionObservation, []]
 ):
     """Measure the first estimator output against supervised labels.
 
@@ -22,10 +22,11 @@ class RegressionMeasure[D: SupervisedObjectiveData[Tensor, Tensor]](
         super().__init__()
         self.capture_inputs = capture_inputs
 
-    @torch.no_grad()
-    def __call__(self, data: D) -> RegressionObservation:
-        target = data["labels"]
-        prediction = self.estimator(data)[0]
+    def __call__(
+        self, estimator: Estimator[D, A], data: D, /
+    ) -> RegressionObservation:
+        target = self._as_array(data["labels"])
+        prediction = self._as_array(self._predict(estimator, data))
         if (
             target.shape != prediction.shape
             or target.ndim == 0
@@ -36,14 +37,18 @@ class RegressionMeasure[D: SupervisedObjectiveData[Tensor, Tensor]](
             )
 
         return RegressionObservation(
-            target=target.detach().cpu().reshape(len(target), -1).tolist(),
-            prediction=prediction.detach()
-            .cpu()
-            .reshape(len(prediction), -1)
-            .tolist(),
+            target=target.reshape(len(target), -1).tolist(),
+            prediction=prediction.reshape(len(prediction), -1).tolist(),
             inputs=(
-                data["inputs"].detach().cpu().tolist()
+                self._as_array(data["inputs"]).tolist()
                 if self.capture_inputs
                 else None
             ),
         )
+
+    def _predict(self, estimator: Estimator[D, A], data: D) -> A:
+        return estimator(data)[0]
+
+    def _as_array(self, value: A) -> np.ndarray:
+        """Convert a batch field into a host array for the observation."""
+        return np.asarray(value)

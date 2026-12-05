@@ -1,5 +1,6 @@
 from torch.nn import (
     L1Loss,
+    Module,
     BCELoss,
     MSELoss,
     HuberLoss,
@@ -9,9 +10,8 @@ from torch.nn import (
 )
 
 from trainlib.utils.text import camel_to_snake
-from trainlib.utils.type import LossComp
 
-_loss_comps: list[type[LossComp]] = [
+_loss_comps: list[type[Module]] = [
     MSELoss,
     L1Loss,
     SmoothL1Loss,
@@ -20,7 +20,7 @@ _loss_comps: list[type[LossComp]] = [
     BCEWithLogitsLoss,
     CrossEntropyLoss,
 ]
-loss_comp_map: dict[str, type[LossComp]] = {
+loss_comp_map: dict[str, type[Module]] = {
     camel_to_snake(_loss_comp.__name__): _loss_comp
     for _loss_comp in _loss_comps
 }

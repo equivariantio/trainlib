@@ -23,7 +23,7 @@ from trainlib.utils.config import merge_config
 
 
 class RunGroupConfig(TypedDict, total=False):
-    """One execution type with common configuration and named variants."""
+    """Partial group description. A resolved group must specify ``run``."""
 
     run: str
     common: RunConfig
@@ -116,7 +116,11 @@ def prepare_experiment(
         ):
             raise ValueError(f"Invalid run group configuration: {name}")
 
-        run_name = merge_config(None, description.get("run", "train"))
+        run_name = merge_config(None, description.get("run"))
+        if not isinstance(run_name, str) or not run_name:
+            raise ValueError(
+                f"Run group {name!r} requires 'run' to name a registered Run"
+            )
         cls = get_cls_from_map(run_map, run_name, "run")
         execution = merge_config(
             None, description.get("execution", {"name": "serial"})

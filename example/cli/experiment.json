@@ -25,7 +25,7 @@
     },
     "groups": {
         "training": {
-            "run": "train",
+            "run": "torch_train",
             "common": {
                 "device": "cpu",
                 "optimizer": {
@@ -46,22 +46,18 @@
                         }
                     }
                 },
-                "measure_channel": "regression_channel",
-                "measure": {
-                    "name": "regression_measure"
-                },
                 "final_splits": [
                     "train",
                     "val",
                     "test"
                 ],
                 "reporter": {
-                    "name": "reporter",
+                    "name": "torch_reporter",
                     "kwargs": {
-                        "console": true
+                        "console": true,
+                        "trace_graph": true
                     }
                 },
-                "trace_graph": true,
                 "max_epochs": 100,
                 "stop_after_epochs": 20,
                 "data": {
@@ -93,6 +89,11 @@
                     "kwargs": {
                         "input_dim": 4,
                         "output_dim": 2
+                    }
+                },
+                "measures": {
+                    "regression_channel": {
+                        "name": "regression_measure"
                     }
                 }
             },

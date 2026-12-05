@@ -1,21 +1,13 @@
-from abc import ABC, abstractmethod
-from typing import Any, Self, Unpack
+"""Generic optimizer base."""
 
-import torch
-from torch import Tensor
-from torch.nn.utils import clip_grad_norm_
+from abc import ABC, abstractmethod
+from typing import Self
 
 from trainlib.loss import Loss
 from trainlib.estimator import Estimator
-from trainlib.objective import ObjectiveData
-from trainlib.utils.type import (
-    OptimizerComp,
-    OptimizerKwargs,
-    OptimizerParameters,
-)
 
 
-class Optimizer[D: ObjectiveData](ABC):
+class Optimizer[E: Estimator, L: Loss, C](ABC):
     """Optimizer template built around an Estimator structure.
 
     The structure of the ``Optimizer`` class loosely mirrors that of the
@@ -46,21 +38,20 @@ class Optimizer[D: ObjectiveData](ABC):
     Method override guide:
 
     - ``__init__``: handle any parameterization scheme desired. Any optimizer
-      components (i.e., concrete torch losses of type ``LossComp``) should be
-      stored here but *not constructed*; they must be deferred until after an
-      estimator is bound.
-    - ``build_components``: construct and return the torch optimizers using a
+      components should be stored here but *not constructed*; they must be
+      deferred until after an estimator is bound.
+    - ``build_components``: construct and return the optimizers using a
       bound ``self.estimator``. Binding calls this once, after device
       placement. Apply ``_prepare_optimizer`` where clipping/hooks are needed.
-    - ``.components``: should collect up all optimizer components (which should
-      formally be ``torch.optim.Optimizers``) and return them in a tuple. Any
-      such components can be held in whatever structures/variables you'd like
-      for any other usage throughout the class (e.g., for semantic purposes),
-      but here they need to be explicitly wrapped up so downstream logic can
-      consistently access and apply them to the same loss targets.
+    - ``.components``: should collect up all optimizer components and return
+      them in a tuple. Any such components can be held in whatever
+      structures/variables you'd like for any other usage throughout the class
+      (e.g., for semantic purposes), but here they need to be explicitly
+      wrapped up so downstream logic can consistently access and apply them to
+      the same loss targets.
     """
 
-    def __init__(self, *, max_grad_norm: float | None = None) -> None:
+    def __init__(self) -> None:
         """Optimizer constructor.
 
         Note that there are no optimizer-specific details present in this base
@@ -72,65 +63,40 @@ class Optimizer[D: ObjectiveData](ABC):
 
         Note: any optimizer components should be constructed here so that they
         remain persistent throughout the lifetime of the object.
-
-        Parameters:
-            max_grad_norm: Max norm value to use for gradient clipping. Note:
-                gradient clipping is optimizer-agnostic, hence its presence
         """
-        self._estimator: Estimator[D] | None = None
-        self._loss: Loss[D] | None = None
-        self._components: tuple[OptimizerComp, ...] | None = None
-        self.max_grad_norm = max_grad_norm
-        self._bound_devices: list[tuple[Tensor, torch.device]] = []
-
-    def validate_binding(
-        self,
-        estimator: Estimator[D],
-        loss: Loss[D] | None = None,
-        *,
-        device: str | None = None,
-    ) -> None:
-        """Reject conflicting reuse before Trainer relocates any modules."""
-        if self._estimator is None:
-            return
-
-        if self._estimator is not estimator or self._loss is not loss:
-            raise ValueError(
-                "Optimizer is already bound to a different estimator/loss pair"
-            )
-
-        target = torch.device(device) if device is not None else None
-        if (
-            target is not None
-            and target.type == "cuda"
-            and target.index is None
-        ):
-            target = torch.device("cuda", torch.cuda.current_device())
-
-        for parameter, original in self._bound_devices:
-            if parameter.device != original or (
-                target is not None and original != target
-            ):
-                raise ValueError(
-                    "Cannot relocate a bound optimizer. "
-                    "Construct a new optimizer wrapper."
-                )
+        self._estimator: E | None = None
+        self._loss: L | None = None
+        self._components: tuple[C, ...] | None = None
 
     @property
-    def estimator(self) -> Estimator[D]:
+    def estimator(self) -> E:
+        """Get bound estimator."""
         if self._estimator is None:
             raise RuntimeError("Bind the optimizer to an estimator first")
         return self._estimator
 
     @property
-    def loss(self) -> Loss[D]:
+    def binding(self) -> tuple[E, L | None] | None:
+        """Return the configured estimator and loss if already bound."""
+        if self._estimator is None:
+            return None
+        return self._estimator, self._loss
+
+    @property
+    def loss(self) -> L:
+        """Get bound loss."""
         if self._loss is None:
             raise RuntimeError("Bind the optimizer to a loss first")
         return self._loss
 
-    def bind(
-        self, estimator: Estimator[D], loss: Loss[D] | None = None
-    ) -> Self:
+    @property
+    def components(self) -> tuple[C, ...]:
+        """Return components in the order of the loss generator's updates."""
+        if self._components is None:
+            raise RuntimeError("Bind an estimator before accessing components")
+        return self._components
+
+    def bind(self, estimator: E, loss: L | None = None) -> Self:
         """Attach an Estimator after placed on its device and build optimizers.
 
         This method should only be called once (provided optimizer component
@@ -140,10 +106,14 @@ class Optimizer[D: ObjectiveData](ABC):
         optimizer components can cause issues).
 
         Parameters:
-            estimator: model subject to optimization.
+            estimator: model subject to optimization
+            loss: optional loss with optimizable hyperparams
         """
-        self.validate_binding(estimator, loss)
         if self._estimator is not None:
+            if self._estimator is not estimator or self._loss is not loss:
+                raise ValueError(
+                    "Optimizer is already bound to a different estimator/loss"
+                )
             return self
 
         self._estimator = estimator
@@ -158,33 +128,20 @@ class Optimizer[D: ObjectiveData](ABC):
             self._estimator = None
             self._loss = None
             raise
-        self._components = components
-        self._bound_devices = [
-            (p, p.device)
-            for component in components
-            for group in component.param_groups
-            for p in group["params"]
-        ]
 
+        self._components = components
         return self
 
-    @property
-    def components(self) -> tuple[OptimizerComp, ...]:
-        """Return components in the order of the loss generator's updates."""
-        if self._components is None:
-            raise RuntimeError("Bind an estimator before accessing components")
-        return self._components
-
     @abstractmethod
-    def build_components(self) -> tuple[OptimizerComp, ...]:
+    def build_components(self) -> tuple[C, ...]:
         """Construct persistent optimizer components using the bound model.
 
         This method should prepare the collection of concrete optimizers
         embodied by the class's optimization strategy. In particular, this
         method should (at least) handle two key things:
 
-        - Create (PyTorch) optimizers for each relevant parameter group of the
-          estimator and optionally bound loss
+        - Create optimizers for each relevant parameter group of the estimator
+          and optionally bound loss
         - Apply ``_prepare_optimizer`` to set pre/post hooks, etc
 
         The sequence of optimizers returned can then be expected to be invoked
@@ -200,7 +157,7 @@ class Optimizer[D: ObjectiveData](ABC):
 
         .. code-block:: python
 
-            optimizer = torch.optim.AdamW(
+            optimizer = AdamW(
                 [
                     {
                         "params": estimator.parameters(),
@@ -215,60 +172,3 @@ class Optimizer[D: ObjectiveData](ABC):
             )
         """
         ...
-
-    def _prepare_optimizer(
-        self,
-        parameters: OptimizerParameters,
-        optimizer_comp: type[OptimizerComp],
-        **kwargs: Unpack[OptimizerKwargs],
-    ) -> OptimizerComp:
-        """Prepare optimizer components.
-
-        This method standards component optimizer creation around a selection
-        of a bound estimator parameters.
-
-        ``parameters`` may be an iterable of tensors (including Parameters)
-        or an iterable of parameter-group dictionaries with ``params`` and
-        optional per-group optimizer settings.
-        """
-        optimizer = optimizer_comp(parameters, **kwargs)
-        optimizer.register_step_pre_hook(self._step_pre_hook)
-        optimizer.register_step_post_hook(self._step_post_hook)
-
-        return optimizer
-
-    def _step_pre_hook(
-        self,
-        optimizer: OptimizerComp,
-        args: tuple[Any, ...],
-        kwargs: dict[str, Any],
-    ) -> None:
-        del args, kwargs
-
-        if self.max_grad_norm is not None:
-            clip_grad_norm_(
-                self._get_optimizer_parameters(optimizer),
-                max_norm=self.max_grad_norm,
-                error_if_nonfinite=True,
-            )
-
-    def _step_post_hook(
-        self,
-        optimizer: OptimizerComp,
-        args: tuple[Any, ...],
-        kwargs: dict[str, Any],
-    ) -> None:
-        del optimizer, args, kwargs
-
-        return None
-
-    @staticmethod
-    def _get_optimizer_parameters(
-        optimizer: OptimizerComp,
-    ) -> list[Tensor]:
-        return [
-            param
-            for param_group in optimizer.param_groups
-            for param in param_group["params"]
-            if param.grad is not None
-        ]

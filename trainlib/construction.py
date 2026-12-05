@@ -1,16 +1,16 @@
-"""Shared construction of components from registered config objects."""
+"""Component construction from registered config objects."""
 
 from typing import Any
-from collections.abc import Mapping
+from collections.abc import Mapping, Callable
 
 from trainlib.run import Component
 
 
-def get_cls_from_map(
-    object_map: Mapping[str, type[Any]],
+def get_cls_from_map[T](
+    object_map: Mapping[str, T],
     object_name: str,
     object_str: str,
-) -> type[Any]:
+) -> T:
     """Look up a registered class and report issues on key failures."""
     try:
         return object_map[object_name]
@@ -23,7 +23,7 @@ def get_cls_from_map(
 
 def resolve_components(
     value: Any,
-    component_map: Mapping[str, type[Any]],
+    component_map: Mapping[str, Callable[..., Any]],
     component_kind: str,
 ) -> Any:
     """Replace recognized config strings recursively with component classes.
@@ -55,7 +55,7 @@ def resolve_components(
 
 def _prepare_component(
     description: Any,
-    registry: Mapping[str, type[Any]],
+    registry: Mapping[str, Callable[..., Any]],
     kind: str,
 ) -> None:
     """Validate and prepare a component config and fill its optional kwargs."""
@@ -76,9 +76,9 @@ def _prepare_component(
 
 def construct_component(
     component: Component,
-    registry: Mapping[str, type[Any]],
+    registry: Mapping[str, Callable[..., Any]],
     kind: str,
-    component_map: Mapping[str, type[Any]] | None = None,
+    component_map: Mapping[str, Callable[..., Any]] | None = None,
     **extra: Any,
 ) -> Any:
     """Instantiate a registered component with optional dependencies."""

@@ -45,7 +45,7 @@ def _group_summary(
             options[field] = getattr(group, field)
 
     return {
-        "run": merge_config(None, description.get("run", "train")),
+        "run": merge_config(None, description["run"]),
         "run_type": f"{group.run_cls.__module__}:{group.run_cls.__qualname__}",
         "execution": execution,
         "configurations": len({config["variant"] for config in configs}),

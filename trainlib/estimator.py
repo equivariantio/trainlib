@@ -46,10 +46,7 @@ only add back the ``Unpack`` types and keyword argument expansions.
 """
 
 import logging
-from abc import ABCMeta, abstractmethod
-from typing import override
-
-from torch import nn, Tensor
+from abc import ABC, abstractmethod
 
 from trainlib.objective import (
     ObjectiveData,
@@ -60,7 +57,7 @@ from trainlib.objective import (
 logger: logging.Logger = logging.getLogger(__name__)
 
 
-class Estimator[D: ObjectiveData](nn.Module, metaclass=ABCMeta):
+class Estimator[D: ObjectiveData, V](ABC):
     """Estimator base class.
 
     The base class is generic to a type ``D``, bound by the barebones
@@ -103,13 +100,13 @@ class Estimator[D: ObjectiveData](nn.Module, metaclass=ABCMeta):
     referred to with a type variable.
     """
 
-    @override
     @abstractmethod
-    def forward(self, data: D) -> tuple[Tensor, ...]:
+    def __call__(self, data: D) -> tuple[V, ...]:
         """Model forward pass."""
         ...
 
-    def epoch_step(self) -> None:
+    @abstractmethod
+    def set_epoch(self, epoch: int) -> None:
         """Step epoch-dependent model state.
 
         This method should not include optimization of primary model
@@ -118,32 +115,34 @@ class Estimator[D: ObjectiveData](nn.Module, metaclass=ABCMeta):
         schedules in accordance with the expected call rate (e.g., every
         epoch).
         """
-        return None
+        ...
 
     def log_arch(self) -> None:
         """Log Estimator architecture details."""
         logger.info(f"> Estimator :: {self.__class__.__name__}")
 
-        num_params = sum(
-            p.numel() for p in self.parameters() if p.requires_grad
-        )
-        logger.info(f"| > # model parameters: {num_params}")
+
+class UnsupervisedEstimator[D: UnsupervisedObjectiveData, V](Estimator[D, V]):
+    """Estimator base for unsupervised objectives."""
+
+    ...
 
 
-class UnsupervisedEstimator[D: UnsupervisedObjectiveData[Tensor]](
-    Estimator[D]
-): ...
-
-
-class SupervisedEstimator[D: SupervisedObjectiveData[Tensor, Tensor]](
-    Estimator[D]
-): ...
-
-
-class AdversarialEstimator[D: SupervisedObjectiveData[Tensor, Tensor]](
-    Estimator[D]
+class SupervisedEstimator[D: SupervisedObjectiveData, V](
+    UnsupervisedEstimator[D, V]
 ):
+    """Estimator base for supervised objectives."""
+
+    ...
+
+
+class AdversarialEstimator[D: SupervisedObjectiveData, V](
+    SupervisedEstimator[D, V]
+):
+    """Estimator base for adversarial objectives."""
+
     def __init__(self, estimator_a: Estimator, estimator_b: Estimator) -> None:
+        """Construct adversarial estimator."""
         super().__init__()
         self.estimator_a = estimator_a
         self.estimator_b = estimator_b

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trainlib"
-version = "0.10.2"
+version = "0.11.0"
 description = "Minimal framework for ML modeling. Supports advanced dataset operations and streamlined training."
 requires-python = ">=3.12"
 authors = []
@@ -23,15 +23,12 @@ classifiers = [
 ]
 dependencies = [
     "domainlib",
-    "torch",
     "pandas",
     "colorama>=0.4.6",
     "matplotlib>=3.10.8",
     "numpy>=2.4.1",
-    "tensorboard>=2.20.0",
     "tqdm>=4.67.1",
     "rich>=13.7",
-    "setuptools<=81.0.0",  # here currently b/c tensorboard breaks @ v82.0.0
 ]
 
 [project.entry-points."domainlib.environments"]
@@ -41,6 +38,16 @@ random_xy = "trainlib.environments.random:RandomXYEnvironment"
 trainlib = "trainlib.__main__:main"
 
 [project.optional-dependencies]
+torch = [
+    "torch",
+    "tensorboard>=2.20.0",
+    "setuptools<=81.0.0",  # Required by the TensorBoard integration.
+]
+jax = [
+    "jax",
+    "flax",
+    "optax",
+]
 dev = [
     "ipykernel",
 ]
@@ -110,5 +117,11 @@ explicit = true
 authenticate = "always"
 
 [tool.uv.sources]
-torch = { index = "pytorch" }
+torch = { index = "pytorch", marker = "sys_platform == 'linux' or sys_platform == 'win32'" }
 domainlib = { index = "ord" }
+# declare all workspace packages here; no defs then needed in member packages
+trainlib = { workspace = true }
+trainlib-forecasting = { workspace = true }
+
+[tool.uv.workspace]
+members = ["plugin/*"]

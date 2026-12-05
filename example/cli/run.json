@@ -2,7 +2,7 @@
     "output": "example/runs/mlp-sgd",
     "groups": {
         "training": {
-            "run": "train",
+            "run": "torch_train",
             "common": {
                 "estimator": {
                     "name": "mlp",
@@ -37,7 +37,7 @@
                     }
                 },
                 "reporter": {
-                    "name": "reporter",
+                    "name": "torch_reporter",
                     "kwargs": {
                         "progress": true,
                         "console": true,

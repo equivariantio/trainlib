@@ -1,16 +1,16 @@
 """Registered datasets."""
 
 from domainlib.dataset import BatchedDataset
+from domainlib.datasets.records import RecordDataset
 
 from trainlib.registry import ClassRegistry
-from trainlib.utils.text import camel_to_snake
-from trainlib.datasets.memory import RandomXYDataset
+from trainlib.datasets.memory import NumpyRandomXYDataset
 
-_datasets = [
-    RandomXYDataset,
-]
-dataset_map = ClassRegistry(
+dataset_map: ClassRegistry[BatchedDataset] = ClassRegistry(
     "trainlib.datasets",
     BatchedDataset,
-    {camel_to_snake(_dataset.__name__): _dataset for _dataset in _datasets},
+    {
+        "random_xy_dataset": NumpyRandomXYDataset,
+        "record_dataset": RecordDataset,
+    },
 )

@@ -1,27 +1,9 @@
-"""Registered estimators."""
+"""Shared estimator definitions and generic plugin discovery."""
 
 from trainlib.registry import ClassRegistry
 from trainlib.estimator import Estimator
-from trainlib.utils.text import camel_to_snake
-from trainlib.estimators.mlp import MLP
-from trainlib.estimators.rnn import LSTM, ConvGRU, MultiheadLSTM
-from trainlib.estimators.transformer import (
-    SequenceTransformer,
-    SequenceObjectiveData,
-)
 
-_estimators: list[type[Estimator]] = [
-    MLP,
-    SequenceTransformer,
-    LSTM,
-    MultiheadLSTM,
-    ConvGRU,
-]
-estimator_map = ClassRegistry(
-    "trainlib.estimators",
-    Estimator,
-    {
-        camel_to_snake(_estimator.__name__): _estimator
-        for _estimator in _estimators
-    },
+# Built-in estimator names are resolved by the selected backend's registry.
+estimator_map: ClassRegistry[Estimator] = ClassRegistry(
+    "trainlib.estimators", Estimator, {}
 )

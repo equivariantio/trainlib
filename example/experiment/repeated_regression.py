@@ -1,54 +1,28 @@
-"""Repeated regression using defaults and one domain-specific figure."""
+"""Shared data, variants, and reports for the repeated regression examples."""
 
-from argparse import ArgumentParser
+from argparse import Namespace, ArgumentParser
 
 import numpy as np
-import torch
 import matplotlib.pyplot as plt
-from torch import nn, Tensor
 from domainlib.domain import SequenceDomain
 from domainlib.dataset import TupleDataset
 
 from trainlib.channels import RegressionChannel
 from trainlib.datasets import dataset_map
 from trainlib.plotters import RegressionPlotter
-from trainlib.estimator import Estimator
-from trainlib.objective import SupervisedObjectiveData
 from trainlib.run_group import RunGroup
-from trainlib.estimators import estimator_map
 from trainlib.experiment import Experiment
-from trainlib.runs.train import TrainRun
-
-type D = SupervisedObjectiveData[Tensor, Tensor]
+from trainlib.runs.train import TrainRun, TrainRunConfig
 
 
-class Regressor(Estimator[D]):
-    def __init__(self, widths: list[int]) -> None:
-        super().__init__()
-        layers = []
-        previous = 3
+class RegressionDataset(TupleDataset[np.ndarray]):
+    """Sample a noisy sinusoidal response with two relevant inputs."""
 
-        for width in widths:
-            layers.extend([nn.Linear(previous, width), nn.Tanh()])
-            previous = width
-
-        self.net = nn.Sequential(*layers, nn.Linear(previous, 1))
-
-    def forward(self, data: D) -> tuple[Tensor, ...]:
-        return (self.net(data["inputs"]),)
-
-
-class RegressionDataset(TupleDataset):
     def __init__(self) -> None:
-        # Construction seeds backends and creates data before the estimator.
-        x = torch.randn(448, 3)
-        y = x[:, :1].sin() + 0.4 * x[:, 1:2] + 0.1 * torch.randn(448, 1)
-        super().__init__(SequenceDomain(list(zip(x, y))))
-
-
-# Custom implementations must be registered before construction.
-estimator_map["example_regressor"] = Regressor
-dataset_map["example_regression"] = RegressionDataset
+        x = np.random.standard_normal((448, 3)).astype(np.float32)
+        noise = np.random.standard_normal((448, 1)).astype(np.float32)
+        y = np.sin(x[:, :1]) + 0.4 * x[:, 1:2] + 0.1 * noise
+        super().__init__(SequenceDomain(list(zip(x, y, strict=True))))
 
 
 def response_recovery(records):
@@ -77,89 +51,71 @@ def response_recovery(records):
     return fig
 
 
-if __name__ == "__main__":
+def argument_parser(backend: str) -> ArgumentParser:
+    """Build the options shared by both backend examples."""
     parser = ArgumentParser()
-    parser.add_argument("--output", default="runs/regression-example")
+    parser.add_argument("--output", default=f"runs/regression-{backend}")
     parser.add_argument("--seeds", nargs="+", type=int, default=[1, 2, 3])
     parser.add_argument("--epochs", type=int, default=40)
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--analyze", action="store_true")
     parser.add_argument("--quiet", action="store_true")
-    parser.add_argument("--no-tensorboard", action="store_true")
-    args = parser.parse_args()
+    return parser
 
-    configurations = {
+
+def run_regression(
+    args: Namespace, run_cls: type[TrainRun], backend_settings: TrainRunConfig
+) -> None:
+    """Run the same regression task with each backend's native components."""
+    dataset_map["example_regression"] = RegressionDataset
+    widths = {
         "mlp-small": [8],
         "mlp-medium": [32, 32],
         "mlp-large": [64, 64, 32],
     }
-
-    variants = {
+    variants: dict[str, TrainRunConfig] = {
         name: {
             "estimator": {
-                "name": "example_regressor",
-                "kwargs": {"widths": widths},
+                "name": "mlp",
+                "kwargs": {"hidden_dims": hidden_dims},
             },
         }
-        for name, widths in configurations.items()
+        for name, hidden_dims in widths.items()
     }
-
-    group = RunGroup(
-        TrainRun,
-        variants,
-        common={
-            "device": "cpu",
-            "optimizer": {
-                "name": "simple_optimizer",
-                "kwargs": {
-                    "optimizer_comp": "adam",
-                    "optimizer_kwargs": {"lr": 0.01},
-                },
-            },
-            "loss": {
-                "name": "supervised_loss",
-                "kwargs": {
-                    "loss_comp": "mse_loss",
-                    "loss_kwargs": {"reduction": "mean"},
-                },
-            },
-            "measure_channel": "regression_channel",
-            "measure": {
+    common: TrainRunConfig = {
+        "estimator": {
+            "name": "mlp",
+            "kwargs": {"input_dim": 3, "output_dim": 1},
+        },
+        "measures": {
+            "regression_channel": {
                 "name": "regression_measure",
                 "kwargs": {"capture_inputs": True},
             },
-            "data": {
-                "dataset": {"name": "example_regression"},
-                "dataloader": {
-                    "name": "supervised_data_loader",
-                    "kwargs": {"batch_size": 32, "shuffle": True},
-                },
-                "split": {
-                    "fracs": {
-                        "train": 256 / 448,
-                        "val": 64 / 448,
-                        "test": 128 / 448,
-                    },
-                    "kwargs": {"shuffle_strata": False},
-                },
-            },
-            "reporter": {
-                "name": "reporter",
-                "kwargs": {
-                    "console": False,
-                    "tensorboard": not args.no_tensorboard,
-                },
-            },
-            "trace_graph": not args.no_tensorboard,
-            "max_epochs": args.epochs,
-            "stop_after_epochs": 8,
-            "summarize_every": 5,
         },
-    )
-
+        "data": {
+            "dataset": {"name": "example_regression"},
+            "dataloader": {
+                "name": "supervised_data_loader",
+                "kwargs": {"batch_size": 32, "shuffle": True},
+            },
+            "split": {
+                "fracs": {
+                    "train": 256 / 448,
+                    "val": 64 / 448,
+                    "test": 128 / 448,
+                },
+                "kwargs": {"shuffle_strata": False},
+            },
+        },
+        "max_epochs": args.epochs,
+        "stop_after_epochs": 8,
+        "summarize_every": 5,
+        **backend_settings,
+    }
     experiment = Experiment(
         args.output,
-        {"regression": group},
+        {"regression": RunGroup(run_cls, variants, common=common)},
         expand={"seed": args.seeds},
         plotter_cls=RegressionPlotter,
         figures={"response-recovery": response_recovery},
@@ -167,7 +123,7 @@ if __name__ == "__main__":
             ("regression/mlp-medium", "regression/mlp-large"),
             "regression/mlp-small",
         ),
-        metadata={"example_version": 8},
+        metadata={"example_version": 9},
     )
 
     if not args.analyze:
@@ -183,4 +139,5 @@ if __name__ == "__main__":
         metrics=["regression.mse", "regression.mae", "regression.r2"],
         publication={"directions": {"regression.r2": "max"}},
         regenerate_runs=args.analyze,
+        progress=not args.quiet,
     )

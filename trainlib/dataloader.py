@@ -1,97 +1,57 @@
 """Objective-generic Dataloaders.
 
-Development note: this class took me a long time to really settle into. It's a
-connector, and it feels redundant in many ways, so I've nearly deleted it
-several times while talking through the design. But in total, I think it serves
-a clear purpose. Reasons:
+Development note: this class has been through a pretty lengthy development
+trajectory, despite its fairly simple shape. Initially this operated as a
+wrapper around PyTorch's vanilla ``DataLoader``, providing a lightweight shell
+that exposed type variables and bounds for integration with ``Trainer`` loops.
+The ``batch_to_objective`` map was supplied independently of the loader in
+these contexts and was applied explicitly to batches at the loading site.
 
-- Need a typed dataloader, even if I know the type of my attached transform
-- Need a new scope that uses the same base dataset without interfering with the
-  transform attribute; a design that sets or relies on that is subject to
-  conflict
+Since that initial contract, ``BatchedDataset`` has become
+``torch``-independent and moved out to ``domainlib``, itself handling quite a
+lot of batch loading machinery. The role of the ``DataLoader`` requires dealing
+in "dataset batches," which are naturally grouped collections of data items.
+Only at the data loader level do we really bake in a notion of reshaping those
+organic dataset groupings (type ``B``) into objective-prepped batches for
+training (type ``D``). The objective typed batches are effectively fully
+generic typed dicts (permitting any contained types), but they provide a
+concrete nominal hierarchy for threading data expectations across other package
+constructs, like ``Estimator[D, ...]``, ``Loss[D, ...]``, ``Reporter[D, ...]``,
+etc.
 
-- Why not just use vanilla DataLoaders?
-
-  I'd like to, but the two reasons above make it clear why this is challenging:
-  I don't get static checks on the structures returned during iteration, and
-  while you can control ad hoc data transforms via dataset ``post_transforms``,
-  things can get messy if you need to do that for many transforms using the
-  same dataset (without copying). Simplest way around this is just a new scope
-  with the same underlying dataset instance and a transform wrapper around the
-  iterator; no interference with object attributes.
-
-This is really just meant as the minimum viable logic needed to accomplish the
-above - it's a very lightweight wrapper on the base ``DataLoader`` object.
-There's an explicit type upper bound ``Kw: EstimatorKwargs``, but it is
-otherwise a completely general transform over dataloader batches, highlighting
-that it's *mostly* here to place nice with type checks.
+One other somewhat unintuitive thing to note: ``domainlib``'s dataset offerings
+are generic up to their data item type ``I``. "Dataset batches" are then
+explicit lists of items ``[I]`` as opposed to some other new shape ``B``. Here
+in the ``DataLoader``, we're generic up to a *collated batch type* ``B``.
+Expressing a formal typed bridge from ``I -> B`` for general collation is
+effectively impossible (it relies on arbitrarily recursive type reshapes given
+a single marginal item type), so the output takes on a shape that isn't
+expressed using ``I``. This means consumers have to be aware of documented
+collation behavior, rather than expecting some informative type constraints.
 """
 
 from abc import ABC, abstractmethod
-from typing import Unpack
-from collections.abc import Iterator
+from random import Random
+from random import shuffle as shuffle_indices
+from typing import Any
+from collections.abc import Mapping, Callable, Iterator, Sequence
 
-from torch.utils.data import DataLoader as TorchDataLoader
+import numpy as np
 from domainlib.dataset import BatchedDataset
 
 from trainlib.objective import ObjectiveData
-from trainlib.utils.type import LoaderKwargs
 
 
 class DataLoader[B, D: ObjectiveData](ABC):
-    """Data loaders for objectives.
+    """DataLoader base, mapping dataset batches to objective data."""
 
-    This class exists to connect batched data from datasets to the expected
-    representation for objectives. Datasets may be developed independently from
-    a given model/loss/etc structure, but we still want our core training
-    pipelines to support any such data representation. We need a way to ensure
-    the batched groups of items we get from DataLoaders match on a type level,
-    i.e., can be reshaped into the expected ``D`` signature.
+    def __init__(self, dataset: BatchedDataset) -> None:
+        self.dataset = dataset
 
-    Note: batch structure ``B`` cannot be directly inferred from type variables
-    exposed by ``BatchedDatasets`` (namely ``R`` and ``I``). What's returned by
-    a DataLoader wrapping any such dataset *can ultimately be arbitrary*
-    (depending on the ``collate_fn``), hence our need to introduce the batch
-    type variable ``B`` with this class. The default collate behavior is
-    *fairly* consistent under nested collections, but remains challenging to
-    accurately type, so this in-house DataLoader primarily serves as a ``B ->
-    D`` bridge.
-
-    .. todo::
-
-        To log (have changed for Trainer):
-
-        - New compact eval pipeline for train/val/auxiliary dataloaders.
-          Somewhat annoying logic, but handled consistently
-        - Convergence tracker will dynamically use training loss (early
-          stopping) when a validation set isn't provided. Same mechanics for
-          stagnant epochs (although early stopping is generally a little more
-          nuanced, having a rate-based stopper, b/c train loss generally quite
-          monotonic). So that's to be updated, plus room for possible model
-          selection strategies later.
-        - Logging happens at each batch, but we append to an epoch-indexed list
-          and later average. There was a bug in the last round of testing that
-          I didn't pick up where I was just overwriting summaries using the
-          last seen batch.
-        - Reworked general dataset/dataloader handling for main train loop, now
-          accepting objects of this class to bridge estimator and dataset
-          communication. This cleans up the batch mapping model.
-        - TODO: implement a version of this that canonically works with the
-          device passing plus EstimatorKwargs input; this is the last fuzzy bit
-          I think.
-    """
-
-    def __init__(
-        self,
-        dataset: BatchedDataset,
-        **dataloader_kwargs: Unpack[LoaderKwargs],
-    ) -> None:
-        self._dataloader = TorchDataLoader(dataset, **dataloader_kwargs)
-
-    @property
-    def dataset(self) -> BatchedDataset:
-        """Dataset supplying loader batches."""
-        return self._dataloader.dataset
+    @abstractmethod
+    def iter_batches(self) -> Iterator[B]:
+        """Iterate over collated batches."""
+        ...
 
     @abstractmethod
     def batch_to_objective(self, batch_data: B) -> D:
@@ -147,4 +107,77 @@ class DataLoader[B, D: ObjectiveData](ABC):
         ...
 
     def __iter__(self) -> Iterator[D]:
-        return map(self.batch_to_objective, self._dataloader)
+        return map(self.batch_to_objective, self.iter_batches())
+
+
+def collate_numpy(items: list[Any]) -> Any:
+    """Collate arrays and numeric values, preserving batch field structure."""
+    first = items[0]
+    if isinstance(first, Mapping):
+        if any(
+            not isinstance(item, Mapping) or item.keys() != first.keys()
+            for item in items
+        ):
+            raise ValueError("Batch samples must have matching keys")
+        return {
+            name: collate_numpy([item[name] for item in items])
+            for name in first
+        }
+    if isinstance(first, (tuple, list)):
+        fields = (
+            collate_numpy(list(field)) for field in zip(*items, strict=True)
+        )
+        return tuple(fields) if isinstance(first, tuple) else list(fields)
+    if isinstance(first, (str, bytes)) or first is None:
+        return items
+    return np.stack(items)
+
+
+class MemoryDataLoader[B, D: ObjectiveData](DataLoader[B, D]):
+    """Standard in-memory DataLoader with default NumPy collation."""
+
+    def __init__(
+        self,
+        dataset: BatchedDataset,
+        batch_to_objective: Callable[[B], D],
+        *,
+        batch_size: int = 1,
+        shuffle: bool = False,
+        drop_last: bool = False,
+        seed: int | None = None,
+        collate_fn: Callable[[list[Any]], B] = collate_numpy,
+    ) -> None:
+        super().__init__(dataset)
+        if type(batch_size) is not int or batch_size <= 0:
+            raise ValueError("batch_size must be a positive integer")
+
+        self._batch_to_objective = batch_to_objective
+        self.batch_size = batch_size
+        self.shuffle = shuffle
+        self.drop_last = drop_last
+        self.collate_fn = collate_fn
+        self._rng = None if seed is None else Random(seed)
+
+    def __len__(self) -> int:
+        batches, tail = divmod(len(self.dataset), self.batch_size)
+        return batches + int(bool(tail) and not self.drop_last)
+
+    def iter_batches(self) -> Iterator[B]:
+        size = len(self.dataset)
+        indices: Sequence[int] = range(size)
+        if self.shuffle:
+            order = list(indices)
+            shuffle = (
+                shuffle_indices if self._rng is None else self._rng.shuffle
+            )
+            shuffle(order)
+            indices = order
+
+        limit = size - size % self.batch_size if self.drop_last else size
+        for start in range(0, limit, self.batch_size):
+            selected = indices[start : start + self.batch_size]
+            items = [self.dataset[i] for i in selected]
+            yield self.collate_fn(items)
+
+    def batch_to_objective(self, batch_data: B) -> D:
+        return self._batch_to_objective(batch_data)

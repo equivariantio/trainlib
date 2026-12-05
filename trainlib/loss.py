@@ -1,38 +1,52 @@
-from abc import abstractmethod
-from collections.abc import Generator
+"""Loss stages and strategies."""
 
-from torch import Tensor
+from abc import ABC, abstractmethod
+from typing import Unpack, Literal, Protocol, TypedDict, Concatenate
+from collections.abc import Callable
 
-from trainlib.measure import TorchMeasure
+from trainlib.estimator import Estimator
 from trainlib.objective import ObjectiveData
 
+type LossStage[E: Estimator, D: ObjectiveData, V, **P, *Q] = Callable[
+    Concatenate[E, D, P], tuple[V, *Q]
+]
 
-class Loss[D: ObjectiveData](TorchMeasure[D, Generator[Tensor, None, None]]):
+
+class Apply[E: Estimator, D: ObjectiveData, V](Protocol):
+    def __call__[**P, *Q](
+        self,
+        loss_stage: LossStage[E, D, V, P, *Q],
+        /,
+        *args: P.args,
+        **kwargs: P.kwargs,
+    ) -> tuple[V, *Q]: ...
+
+
+class LossKwargs(TypedDict, total=False):
+    reduction: Literal["none", "mean", "sum"]
+
+
+class LossComp[V, **P](ABC):
+    def __init__(self, **kwargs: Unpack[LossKwargs]) -> None: ...
+
+    @abstractmethod
+    def __call__(self, *args: P.args, **kwargs: P.kwargs) -> V: ...
+
+
+class Loss[D: ObjectiveData, E: Estimator, V](ABC):
     """Base nominal loss class.
 
     Loss classes work from the exposed computational API of a given Estimator.
     They embody the skeleton of a loss "flow," with precise operations
-    remaining specifiable by the user depending on task. In this sense, Loss
-    definitions are parametrizable up to their operational internals; it is
-    more of the structure that *supports* a class of losses rather than a
+    remaining specifiable by the user depending on task. In this sense,
+    ``Loss`` definitions are parametrizable up to their operational internals;
+    it is more of the structure that *supports* a class of losses rather than a
     concrete loss itself.
 
-    Method override guide:
-
-    - ``__init__``: call the base initializer and configure the loss flow.
-      Any loss components (i.e., concrete torch losses
-      of type ``LossComp``) should be *constructed here*.
-    - ``__call__``: implement the computational loss flow. This is the actual
-      sequence of pushing values through the loss operators, and any other
-      transformations, before yielding the (possible sequence of) loss values.
-      This can only be called once an estimator has been bound with
-      ``.bind()``.
-    - ``.components``: should collect up all loss components (which should
-      formally be ``nn.Modules``) and return them in a tuple. Any such
-      components can be held in whatever structures/variables you'd like for
-      any other usage throughout the class, but here they need to be explicitly
-      wrapped up so ``.to`` can see all objects that need to be moved between
-      devices.
+    Override ``flow`` to call ``apply`` once for each optimization stage.
+    Each stage can be a function, bound method, or callable object.
+    The trainer completes that stage's update before returning its value and
+    auxiliaries to the flow.
 
     .. Development note on decoupling losses from ``Estimators``:
 
@@ -55,47 +69,24 @@ class Loss[D: ObjectiveData](TorchMeasure[D, Generator[Tensor, None, None]]):
        approaches are ideal or reusable; that's the problem the ``Loss``
        hierarchy tries to address.
 
-    Note that this class should not house loss operation implementations, but
-    instead serves as an orchestration layer for *using* nn.Module loss
-    operators together with Estimators.
-
-    ``Measures`` establish that flow in the most generic sense, with no PyTorch
-    involvement explicitly declared. ``TorchMeasures`` provide a clear API for
-    getting any needed nn.Module pieces into a ``Measure`` context, and allow
-    them be used with standard PyTorch-style lifecycle methods (to/train/eval).
-    ``Losses`` are effectively ``TorchMeasures`` with the particular aim of
-    enforcing the Trainer's intended use-site optimization logic (through the
-    generator ``__call__``) and provides a nominal root for the hierarchy of
-    classes that can be used in that role.
-
-    Note that none of these constructs are formulated at the same level of
-    abstraction as an nn.Module object; they are fundamentally still *wrappers*
-    around such structures. So ``Loss`` isn't positionally a serviceable base
-    class for something like ``nn.MSELoss``, but instead for a
-    Trainer-compatible pattern that could *call* ``nn.MSELoss`` over provided
-    batch data and outputs from a bound ``Estimator``. All in all: it doesn't
-    attempt to step on the toes of ``nn.Modules``, nor is it purely a vacuous
-    wrapper. It's like an "applicative wrapper" that helps embody specific
-    usage patterns of models and losses (typically glued by a common objective
-    type) and allow pipelines like ``Trainer.train()`` to remain generic over
-    those specifics.
-
-    .. admonition:: Terminology note
-
-        Across the package:
-
-        - We generally refer to any concrete PyTorch loss instances inside a
-          ``Loss`` context as "loss components"
-        - The outputs yielded by the core ``Loss.__call__`` generator are
-          generally referred to "loss terms"
-
-        Loss "components" and "terms" are not strictly aligned; each term need
-        not originate from a dedicated component.
+    The objective values returned by stages are called loss terms. These do
+    not have to correspond one-to-one with the criterion components used
+    inside those stages.
     """
 
     @abstractmethod
+    def flow(self, apply: Apply[E, D, V]) -> None:
+        """Loss flow.
+
+        General idea: collect up and iterate over the LossStage functions in
+        the class. These methods should be viewable as callables with a
+        signature like LossStage.
+        """
+        ...
+
+    @abstractmethod
     def reporting_statistics(
-        self, value: Tensor, term: int, data: D
+        self, value: V, term: int, data: D
     ) -> tuple[float, float]:
         """Loss value standardization for reporting.
 
@@ -114,8 +105,7 @@ class Loss[D: ObjectiveData](TorchMeasure[D, Generator[Tensor, None, None]]):
         during optimization, and the proper average is a transform provided by
         this method for ``Trainer`` records.
 
-        Note that the following implementation covers most PyTorch losses (of
-        type ``LossComp``) that measure element-wise over batch examples;
+        For element-wise losses over batch examples,
         ``reduction=mean`` and ``reduction=sum`` imply transparent aggregations
         of loss terms with recoverable numerators and denominators. For other
         losses (e.g., ``nn.CrossEntropyLoss``), one has to further specialize
@@ -123,50 +113,8 @@ class Loss[D: ObjectiveData](TorchMeasure[D, Generator[Tensor, None, None]]):
         reduction.
 
         Parameters:
-            value: raw yielded loss tensor
-            term: integer order of the yielded loss term (e.g., if the ``Loss``
-                generator yields 3 terms and ``value`` is the 2nd yielded
-                value, we should have ``term=1``). This allows tailoring
-                specific reporting stats if individually yielded loss terms
-                have varying reduction strategies.
-        """
-        ...
-
-    @abstractmethod
-    def __call__(self, data: D) -> Generator[Tensor, None, None]:
-        """Compute the loss terms.
-
-        This method should be the place where incoming batch data is passed to
-        the estimator (possibly beyond just its ``forward`` call) and its
-        outputs are used together with other batch context within provided loss
-        operations.
-
-        For instance, a simple supervised loss pattern might be parameterized
-        around an arbitrary operator, invoking it directly on estimator outputs
-        and batch labels:
-
-        .. code-block: python
-
-            class SupervisedLoss[D: SupervisedObjectiveData](Loss[D]):
-                def __init__(
-                    self,
-                    criterion: LossComp
-                ) -> None:
-                    super().__init__()
-                    self.criterion = criterion
-
-                def __call__(self, data: D):
-                    output = self.estimator(data)[0]
-                    yield self.criterion(output, data["labels"])
-
-        Note that the method itself implements a generator, yielding possibly
-        many loss values in sequence (allowing later terms to be computed using
-        estimator parameters that've been updated according to earlier terms).
-        This supports multi-objective estimator setups; for instance, in a
-        GAN-like setup, one might first emit the D-loss, update D parameters,
-        then compute the G-loss (which *depends* on the updated D parameters).
-        Such a scheme is not otherwise possible without bringing the
-        intermediate parameter update "in house" (breaking a separation of
-        duties with the train loop).
+            value: raw objective value returned by the stage
+            term: zero-based stage index, for term-specific reductions
+            data: batch used to compute the term
         """
         ...

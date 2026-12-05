@@ -11,7 +11,7 @@ from trainlib.utils.text import camel_to_snake
 
 _reporters: list[type[Reporter]] = [Reporter]
 
-reporter_map = ClassRegistry(
+reporter_map: ClassRegistry[Reporter] = ClassRegistry(
     "trainlib.reporters",
     Reporter,
     {
