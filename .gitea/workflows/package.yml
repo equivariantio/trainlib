@@ -35,24 +35,6 @@ jobs:
       - name: Check lint
         run: uvx ruff check --diff .
 
-  # Note: enable when full linting compliance is wanted
-  #
-  # ruff-lint-stats:
-  #   name: lint-stats
-  #   runs-on: python-light
-  #   timeout-minutes: 2
-  #   continue-on-error: true
-  #
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #
-  #     - uses: astral-sh/setup-uv@v6
-  #       with:
-  #         enable-cache: false
-  #
-  #     - name: Check lint
-  #       run: uvx ruff check --statistics .
-
   ruff-format:
     name: format
     runs-on: python-light

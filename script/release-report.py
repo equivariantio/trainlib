@@ -131,7 +131,16 @@ def main():
         sys.exit("Tracked files have uncommitted changes, commit/stash first.")
 
     sha = git("rev-parse", "HEAD")
-    lock = Path("uv.lock")
+
+    # only check for lockfiles at workspace roots
+    workspace = Path(
+        subprocess.check_output(
+            ["uv", "workspace", "dir"],
+            text=True,
+        ).strip()
+    )
+
+    lock = workspace / "uv.lock"
     if not lock.is_file():
         sys.exit("Missing uv.lock")
 

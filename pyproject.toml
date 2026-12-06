@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trainlib"
-version = "0.11.0"
+version = "0.11.1"
 description = "Minimal framework for ML modeling. Supports advanced dataset operations and streamlined training."
 requires-python = ">=3.12"
 authors = []
@@ -117,9 +117,12 @@ explicit = true
 authenticate = "always"
 
 [tool.uv.sources]
-torch = { index = "pytorch", marker = "sys_platform == 'linux' or sys_platform == 'win32'" }
+torch = { index = "pytorch" }
 domainlib = { index = "ord" }
-# declare all workspace packages here; no defs then needed in member packages
+
+# declare all workspace packages here, even if not direct dependencies of the
+# root package; no defs are then needed in member packages, and all can refer
+# to each other's editable source with `workspace = true` declared.
 trainlib = { workspace = true }
 trainlib-forecasting = { workspace = true }
 
