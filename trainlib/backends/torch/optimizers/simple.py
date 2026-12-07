@@ -11,8 +11,8 @@ from trainlib.backends.torch.optimizer import (
 )
 
 
-class SimpleTorchOptimizer[E: TorchEstimator, D: ObjectiveData](
-    TorchOptimizer[E, D]
+class SimpleTorchOptimizer[D: ObjectiveData, E: TorchEstimator](
+    TorchOptimizer[D, E]
 ):
     """Simple Optimizer base class.
 

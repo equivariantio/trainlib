@@ -7,6 +7,7 @@ from trainlib.channels import RegressionChannel
 from trainlib.runs.torch import TorchTrainRun
 from trainlib.runs.train import TrainRunConfig
 from trainlib.backends.torch.session import seed_session
+from trainlib.backends.torch.components.loss import MSELoss
 
 
 @pytest.fixture
@@ -28,8 +29,9 @@ def recipe() -> TrainRunConfig:
                 "optimizer_kwargs": {"lr": 0.1},
             },
         },
-        "measure": {"name": "regression_measure"},
-        "measure_channel": "regression_channel",
+        "measures": {
+            "regression_channel": {"name": "regression_measure"},
+        },
         "data": {
             "dataset": {
                 "name": "random_xy_dataset",
@@ -55,7 +57,9 @@ def test_prepare_train_run_does_not_mutate_recipe(
 
     prepared = TorchTrainRun(recipe).config
 
-    assert prepared["measure"] == {"name": "regression_measure", "kwargs": {}}
+    assert prepared["measures"] == {
+        "regression_channel": {"name": "regression_measure", "kwargs": {}},
+    }
     assert prepared["restore_best"] is True
     assert prepared["data"]["split"]["kwargs"] == {}
     prepared["estimator"]["kwargs"]["input_dim"] = 99
@@ -72,6 +76,23 @@ def test_prepare_train_run_resolves_replacements(
     assert prepared["estimator"] == original["estimator"]
     assert prepared["auxiliary_splits"] == []
     assert "$replace" in recipe["estimator"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"), [("trace_graph", True), ("tblog_dir", "logs")]
+)
+def test_reporter_options_require_reporter_kwargs(
+    recipe: TrainRunConfig, field: str, value: bool | str
+) -> None:
+    with pytest.raises(ValueError, match=f"Unknown run fields:.*{field}"):
+        TorchTrainRun({**recipe, field: value})
+
+    recipe["reporter"] = {
+        "name": "torch_reporter",
+        "kwargs": {field: value},
+    }
+    prepared = TorchTrainRun(recipe).config
+    assert prepared["reporter"]["kwargs"] == {field: value}
 
 
 def test_explicit_caller_seeding_reproduces_construction_and_eval_tail(
@@ -93,7 +114,7 @@ def test_explicit_caller_seeding_reproduces_construction_and_eval_tail(
         assert left is not right
     assert tuple(first["measures"]) == (RegressionChannel,)
     assert first["optimizer"].optimizer_comp is torch.optim.SGD
-    assert isinstance(first["loss"].modules["criterion"], torch.nn.MSELoss)
+    assert isinstance(first["loss"].modules["criterion"], MSELoss)
 
     batches = list(training["val_loader"])
     assert [len(batch["inputs"]) for batch in batches] == [4, 1]
@@ -105,12 +126,12 @@ def test_explicit_caller_seeding_reproduces_construction_and_eval_tail(
         torch.testing.assert_close(left["labels"], right["labels"])
 
 
-def test_prepare_train_run_rejects_missing_measure_channel(
+def test_prepare_train_run_rejects_unknown_measure_channel(
     recipe: TrainRunConfig,
 ) -> None:
-    del recipe["measure_channel"]
+    recipe["measures"] = {"unknown": {"name": "regression_measure"}}
 
-    with pytest.raises(ValueError, match="measure and measure_channel"):
+    with pytest.raises(ValueError, match="Invalid measure channel name"):
         TorchTrainRun(recipe).config
 
 

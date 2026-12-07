@@ -28,6 +28,9 @@ effectively impossible (it relies on arbitrarily recursive type reshapes given
 a single marginal item type), so the output takes on a shape that isn't
 expressed using ``I``. This means consumers have to be aware of documented
 collation behavior, rather than expecting some informative type constraints.
+For the ``DataLoader`` generic itself, there's no reason to thread through an
+item type ``I`` because no method can depend on it...*until* collation can be
+restricted, which happens concretely only at the ``MemoryDataLoader`` subclass.
 """
 
 from abc import ABC, abstractmethod
@@ -123,17 +126,20 @@ def collate_numpy(items: list[Any]) -> Any:
             name: collate_numpy([item[name] for item in items])
             for name in first
         }
+
     if isinstance(first, (tuple, list)):
         fields = (
             collate_numpy(list(field)) for field in zip(*items, strict=True)
         )
         return tuple(fields) if isinstance(first, tuple) else list(fields)
+
     if isinstance(first, (str, bytes)) or first is None:
         return items
+
     return np.stack(items)
 
 
-class MemoryDataLoader[B, D: ObjectiveData](DataLoader[B, D]):
+class MemoryDataLoader[I, B, D: ObjectiveData](DataLoader[B, D]):
     """Standard in-memory DataLoader with default NumPy collation."""
 
     def __init__(
@@ -145,7 +151,7 @@ class MemoryDataLoader[B, D: ObjectiveData](DataLoader[B, D]):
         shuffle: bool = False,
         drop_last: bool = False,
         seed: int | None = None,
-        collate_fn: Callable[[list[Any]], B] = collate_numpy,
+        collate_fn: Callable[[list[I]], B] = collate_numpy,
     ) -> None:
         super().__init__(dataset)
         if type(batch_size) is not int or batch_size <= 0:

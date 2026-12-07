@@ -90,7 +90,7 @@ class TorchReportingSession[D: ObjectiveData, O](ReportingSession[D, O]):
         self.trace_graph = reporter.trace_graph and name != "final"
         self._graph_written = False
 
-    def observe_batch(self, estimator: Estimator[D, Any], batch: D) -> None:
+    def observe_batch(self, batch: D, estimator: Estimator[D, Any]) -> None:
         if self.writer is None or not self.trace_graph or self._graph_written:
             return
         if not isinstance(estimator, TorchEstimator):

@@ -32,7 +32,7 @@ class JaxPlotter[D: ObjectiveData, O](Plotter[D, O]):
     @contextmanager
     def _prediction_session(
         self,
-        trainer: Trainer[Any, Any, D, Any, O, Any],
+        trainer: Trainer[D, Any, Any, Any, O, Any],
         kw_to_actual: Callable[[D], ArrayLike],
     ) -> Generator[PredictionBatch[D]]:
         from trainlib.backends.jax.trainer import JaxTrainer

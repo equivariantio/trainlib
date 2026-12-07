@@ -1,4 +1,8 @@
-"""Loss stages and strategies."""
+"""Constructs for loss strategies.
+
+Concrete loss components extend ``LossComp`` and can be registered by their
+backend for use in configurations.
+"""
 
 from abc import ABC, abstractmethod
 from typing import Unpack, Literal, Protocol, TypedDict, Concatenate
@@ -7,30 +11,53 @@ from collections.abc import Callable
 from trainlib.estimator import Estimator
 from trainlib.objective import ObjectiveData
 
-type LossStage[E: Estimator, D: ObjectiveData, V, **P, *Q] = Callable[
-    Concatenate[E, D, P], tuple[V, *Q]
+type LossStage[D: ObjectiveData, E: Estimator, V, **P, *Q] = Callable[
+    Concatenate[D, E, P], tuple[V, *Q]
 ]
 
 
-class Apply[E: Estimator, D: ObjectiveData, V](Protocol):
+class Apply[D: ObjectiveData, E: Estimator, V](Protocol):
+    """Callable loss stage application base.
+
+    ``Apply`` is generally used as an "optimization-aware shell" that allows a
+    training loop (like that implemented by the ``Trainer``) to provide
+    functional behavior that needs to take place *around* a loss stage's
+    evaluation. This gives us a natural way to express sophisticated, chained
+    loss strategies consisting of several stages while permitting appropriate
+    training updates *in-between those stages* (e.g., 2-stage adversarial
+    training, where we need a parameter update to be applied to a model after
+    the 1st loss stage but before evaluating the 2nd loss stage).
+    """
+
     def __call__[**P, *Q](
         self,
-        loss_stage: LossStage[E, D, V, P, *Q],
+        loss_stage: LossStage[D, E, V, P, *Q],
         /,
         *args: P.args,
         **kwargs: P.kwargs,
-    ) -> tuple[V, *Q]: ...
+    ) -> tuple[V, *Q]:
+        """Apply a provided loss stage."""
+        ...
 
 
 class LossKwargs(TypedDict, total=False):
+    """Nominal loss component attributes class."""
+
     reduction: Literal["none", "mean", "sum"]
 
 
-class LossComp[V, **P](ABC):
-    def __init__(self, **kwargs: Unpack[LossKwargs]) -> None: ...
+class LossComp[**P, V](ABC):
+    """Nominal base for backend loss components."""
 
     @abstractmethod
-    def __call__(self, *args: P.args, **kwargs: P.kwargs) -> V: ...
+    def __init__(self, **kwargs: Unpack[LossKwargs]) -> None:
+        """Construct loss component from bound kwargs."""
+        ...
+
+    @abstractmethod
+    def __call__(self, *args: P.args, **kwargs: P.kwargs) -> V:
+        """Evaluate the loss component to produce value of type ``V``."""
+        ...
 
 
 class Loss[D: ObjectiveData, E: Estimator, V](ABC):
@@ -75,7 +102,7 @@ class Loss[D: ObjectiveData, E: Estimator, V](ABC):
     """
 
     @abstractmethod
-    def flow(self, apply: Apply[E, D, V]) -> None:
+    def flow(self, apply: Apply[D, E, V]) -> None:
         """Loss flow.
 
         General idea: collect up and iterate over the LossStage functions in
@@ -86,7 +113,7 @@ class Loss[D: ObjectiveData, E: Estimator, V](ABC):
 
     @abstractmethod
     def reporting_statistics(
-        self, value: V, term: int, data: D
+        self, data: D, value: V, term: int
     ) -> tuple[float, float]:
         """Loss value standardization for reporting.
 

@@ -8,8 +8,8 @@ from trainlib.backends.jax.estimator import JaxEstimator
 from trainlib.backends.jax.optimizer import JaxOptimizer
 
 
-class SimpleJaxOptimizer[E: JaxEstimator, D: ObjectiveData](
-    JaxOptimizer[E, D]
+class SimpleJaxOptimizer[D: ObjectiveData, E: JaxEstimator](
+    JaxOptimizer[D, E]
 ):
     """Initialize one optimizer component after binding the estimator."""
 

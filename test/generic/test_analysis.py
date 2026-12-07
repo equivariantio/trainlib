@@ -8,6 +8,7 @@ from trainlib.run import Run
 from trainlib.record import RecordIndex
 from trainlib.run_group import RunGroup
 from trainlib.experiment import Experiment
+from trainlib.execution.run import write_progress
 from trainlib.utils.analysis import (
     rollup_specs,
     ablation_summary,
@@ -169,8 +170,10 @@ def test_analysis_keeps_persisted_run_identity_and_filters_logical_methods(
     with experiment.runstore.session(list(experiment.runs.values())):
         for spec in experiment.runs.values():
             scores = {"test": {"rmse": 1.0, "mae": 0.5}}
+            records = RecordIndex()
             with experiment.runstore.attempt(spec) as directory:
-                experiment.runstore.save(directory, RecordIndex(), scores)
+                experiment.runstore.save(directory, records, scores)
+                write_progress(directory, records, None, None)
     summary = experiment.analyze(
         variants=["models/workspace"],
         groups=["test"],

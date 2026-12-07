@@ -29,8 +29,8 @@ from trainlib.backends.torch.estimator import TorchEstimator
 logger: logging.Logger = logging.getLogger(__name__)
 
 
-class TorchTrainer[I, E: TorchEstimator, D: ObjectiveData, O](
-    Trainer[I, E, D, Tensor, O, TorchOptimizerComp]
+class TorchTrainer[D: ObjectiveData, E: TorchEstimator, I, O](
+    Trainer[D, E, I, Tensor, O, TorchOptimizerComp]
 ):
     """Specialized torch trainer."""
 
@@ -39,16 +39,14 @@ class TorchTrainer[I, E: TorchEstimator, D: ObjectiveData, O](
     def __init__(
         self,
         estimator: E,
-        optimizer: Optimizer[E, Loss[E, D, Tensor], TorchOptimizerComp],
-        loss: Loss[E, D, Tensor],
-        val_loss: Loss[E, D, Tensor] | None = None,
-        measures: Mapping[type[Channel[O, Any]], Measure[E, D, O, []]]
+        optimizer: Optimizer[E, Loss[D, E, Tensor], TorchOptimizerComp],
+        loss: Loss[D, E, Tensor],
+        val_loss: Loss[D, E, Tensor] | None = None,
+        measures: Mapping[type[Channel[O, Any]], Measure[D, E, O, []]]
         | None = None,
         reporter: Reporter[D, O] | None = None,
         device: str = "cpu",
         chkpt_dir: str | Path = "chkpt/",
-        tblog_dir: str | Path = "tblog/",
-        trace_graph: bool = False,
     ) -> None:
         """Initialize TorchTrainer instance.
 
@@ -62,13 +60,9 @@ class TorchTrainer[I, E: TorchEstimator, D: ObjectiveData, O](
                 and TensorBoard reporting
             device: device on which to carry out training (defaults to CPU)
             chkpt_dir: directory to write model checkpoints
-            tblog_dir: TensorBoard directory for the default Reporter
-            trace_graph: whether the default Reporter traces model output
         """
         if reporter is None:
-            reporter = TorchReporter(
-                tblog_dir=tblog_dir, trace_graph=trace_graph
-            )
+            reporter = TorchReporter()
         super().__init__(
             estimator,
             optimizer,
@@ -183,10 +177,10 @@ class TorchTrainer[I, E: TorchEstimator, D: ObjectiveData, O](
     # the Trainer specialization, but ty incorrectly flags variadic overrides.
     @staticmethod
     def _train_batch[**P, *Q](  # ty: ignore[incompatible-method-override]
+        batch_data: D,
         estimator: E,
         components: tuple[TorchOptimizerComp, ...],
-        loss_stage: LossStage[E, D, Tensor, P, *Q],
-        batch_data: D,
+        loss_stage: LossStage[D, E, Tensor, P, *Q],
         stage_index: int,
         /,
         *aux_args: P.args,
@@ -194,24 +188,24 @@ class TorchTrainer[I, E: TorchEstimator, D: ObjectiveData, O](
     ) -> tuple[Tensor, *Q]:
         optimizer_comp = components[stage_index]
         optimizer_comp.zero_grad()
-        result = loss_stage(estimator, batch_data, *aux_args, **aux_kwargs)
+        result = loss_stage(batch_data, estimator, *aux_args, **aux_kwargs)
         result[0].backward()
         optimizer_comp.step()
         return result
 
     @staticmethod
     def _eval_batch[**P, *Q](  # ty: ignore[incompatible-method-override]
+        batch_data: D,
         estimator: E,
         components: tuple[TorchOptimizerComp, ...],
-        loss_stage: LossStage[E, D, Tensor, P, *Q],
-        batch_data: D,
+        loss_stage: LossStage[D, E, Tensor, P, *Q],
         stage_index: int,
         /,
         *aux_args: P.args,
         **aux_kwargs: P.kwargs,
     ) -> tuple[Tensor, *Q]:
         del components, stage_index
-        return loss_stage(estimator, batch_data, *aux_args, **aux_kwargs)
+        return loss_stage(batch_data, estimator, *aux_args, **aux_kwargs)
 
     def _capture_state(self) -> dict[str, Any]:
         """Collect state from PyTorch-specific components."""

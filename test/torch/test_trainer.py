@@ -11,6 +11,7 @@ from trainlib.backends.torch.measure import TorchRegressionMeasure
 from trainlib.backends.torch.trainer import TorchTrainer
 from trainlib.backends.torch.losses.simple import SupervisedTorchLoss
 from trainlib.backends.torch.estimators.mlp import MLP
+from trainlib.backends.torch.components.loss import MSELoss
 from trainlib.backends.torch.optimizers.simple import SimpleTorchOptimizer
 from trainlib.backends.torch.dataloaders.memory import (
     SupervisedTorchDataLoader,
@@ -25,7 +26,7 @@ def test_one_sgd_step_records_measures_and_restores_best_state(
     model = MLP(input_dim=1, output_dim=1, verbose=False)
     for parameter in model.parameters():
         nn.init.zeros_(parameter)
-    loss = SupervisedTorchLoss(nn.MSELoss, {})
+    loss = SupervisedTorchLoss(MSELoss, {})
     optimizer = SimpleTorchOptimizer(
         torch.optim.SGD, {"lr": 0.1, "momentum": 0.9}
     )
@@ -90,7 +91,7 @@ def test_one_sgd_step_records_measures_and_restores_best_state(
 def test_checkpoint_resume_matches_uninterrupted_updates(
     tmp_path: Path,
 ) -> None:
-    class ScaledMSE(nn.MSELoss):
+    class ScaledMSE(MSELoss):
         def __init__(self) -> None:
             super().__init__()
             self.scale = nn.Parameter(torch.tensor(2.0))

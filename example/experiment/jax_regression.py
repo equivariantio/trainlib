@@ -1,7 +1,8 @@
 """Run the repeated regression example with JAX, NNX, and Optax."""
 
-from trainlib.runs.jax import JaxTrainRun, JaxTrainRunConfig
 from repeated_regression import run_regression, argument_parser
+
+from trainlib.runs.jax import JaxTrainRun, JaxTrainRunConfig
 
 if __name__ == "__main__":
     parser = argument_parser("jax")
@@ -19,7 +20,7 @@ if __name__ == "__main__":
         },
         "loss": {
             "name": "supervised_loss",
-            "kwargs": {"criterion": "squared_error"},
+            "kwargs": {"loss_comp": "mse_loss"},
         },
         "reporter": {"name": "reporter", "kwargs": {"console": False}},
         "jit_batch": args.jit_batch,

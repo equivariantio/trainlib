@@ -63,7 +63,7 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
 
     def __init__(
         self,
-        trainer: Trainer[Any, Any, D, Any, O, Any] | None = None,
+        trainer: Trainer[D, Any, Any, Any, O, Any] | None = None,
         dataloaders: list[DataLoader[Any, D]] | None = None,
         kw_to_actual: Callable[[D], ArrayLike] | None = None,
         dataloader_labels: list[str] | None = None,
@@ -191,7 +191,7 @@ class Plotter[D: ObjectiveData, O](RecordProcessor):
 
     def _prediction_session(
         self,
-        trainer: Trainer[Any, Any, D, Any, O, Any],
+        trainer: Trainer[D, Any, Any, Any, O, Any],
         kw_to_actual: Callable[[D], ArrayLike],
     ) -> AbstractContextManager[PredictionBatch[D]]:
         """Provide a batch prediction function in the backend's eval mode."""

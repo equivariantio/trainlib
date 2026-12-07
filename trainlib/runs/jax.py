@@ -75,10 +75,11 @@ class JaxTrainRun(TrainRun):
     def _construct_objective(
         self, field: str, component: Component, run: TrainRunConfig
     ) -> Any:
-        import optax
-        from jax import numpy as jnp
-
         from trainlib.backends.jax.session import jax_rngs
+        from trainlib.backends.jax.components.loss import loss_comp_map
+        from trainlib.backends.jax.components.optimizer import (
+            optimizer_comp_map,
+        )
 
         registry = self.registries[field]
         if field == "estimator":
@@ -89,24 +90,16 @@ class JaxTrainRun(TrainRun):
             description = cast(
                 Component, component["kwargs"].get("transformation")
             )
-            factories = {
-                "adam": optax.adam,
-                "adamw": optax.adamw,
-                "sgd": optax.sgd,
-            }
-            _prepare_component(description, factories, "Optax transformation")
+            _prepare_component(
+                description, optimizer_comp_map, "Optax transformation"
+            )
             transformation = construct_component(
-                description, factories, "Optax transformation"
+                description, optimizer_comp_map, "Optax transformation"
             )
             return construct_component(
                 component, registry, field, transformation=transformation
             )
-        criteria = {
-            "squared_error": optax.squared_error,
-            "huber_loss": optax.huber_loss,
-            "square": jnp.square,
-        }
-        return construct_component(component, registry, field, criteria)
+        return construct_component(component, registry, field, loss_comp_map)
 
     def build_trainer(self, **kwargs: Any) -> Trainer:
         from trainlib.backends.jax.trainer import JaxTrainer

@@ -1,13 +1,15 @@
 """Run the repeated regression example with PyTorch."""
 
 from repeated_regression import run_regression, argument_parser
-from trainlib.runs.torch import TorchTrainRun, TorchTrainRunConfig
+
+from trainlib.runs.torch import TorchTrainRun
+from trainlib.runs.train import TrainRunConfig
 
 if __name__ == "__main__":
     parser = argument_parser("torch")
     parser.add_argument("--no-tensorboard", action="store_true")
     args = parser.parse_args()
-    settings: TorchTrainRunConfig = {
+    settings: TrainRunConfig = {
         "optimizer": {
             "name": "simple_optimizer",
             "kwargs": {

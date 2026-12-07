@@ -1,6 +1,10 @@
 # Overview
-Minimal framework for ML modeling, supporting advanced dataset operations and
-streamlined training workflows.
+`trainlib` is a minimal framework for ML model specification and optimization,
+supporting streamlined training workflows. Base `trainlib` constructs are fully
+backend-independent, providing an abstract contract around which to build
+support for specific autograd/modeling frameworks. This makes experiment
+configuration extremely portable, with a single attribute controlling whether
+an entire training session should use, e.g., PyTorch or JAX.
     
 # Install
 The `trainlib` package can be installed from PyPI:

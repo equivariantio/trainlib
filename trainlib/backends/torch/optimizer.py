@@ -28,8 +28,8 @@ class TorchOptimizerKwargs(TypedDict, total=False):
     fused: bool | None
 
 
-class TorchOptimizer[E: TorchEstimator, D: ObjectiveData](
-    Optimizer[E, Loss[E, D, Tensor], TorchOptimizerComp]
+class TorchOptimizer[D: ObjectiveData, E: TorchEstimator](
+    Optimizer[E, Loss[D, E, Tensor], TorchOptimizerComp]
 ):
     """Optimizer template built around an Estimator structure.
 

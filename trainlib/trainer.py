@@ -32,7 +32,7 @@ from trainlib.dataloader import DataLoader
 logger: logging.Logger = logging.getLogger(__name__)
 
 
-class Trainer[I, D: ObjectiveData, E: Estimator, V, O, C](ABC):
+class Trainer[D: ObjectiveData, E: Estimator, I, V, O, C](ABC):
     """Training interface for optimizing parameters of ``Estimators``.
 
     The ``Trainer`` primarily servers as a *generic orchestrator of
@@ -63,14 +63,14 @@ class Trainer[I, D: ObjectiveData, E: Estimator, V, O, C](ABC):
     def __init__(
         self,
         estimator: E,
-        optimizer: Optimizer[E, Loss[E, D, V], C],
-        loss: Loss[E, D, V],
-        val_loss: Loss[E, D, V] | None = None,
+        optimizer: Optimizer[E, Loss[D, E, V], C],
+        loss: Loss[D, E, V],
+        val_loss: Loss[D, E, V] | None = None,
         reporter: Reporter[D, O] | None = None,
         device: str = "cpu",
         chkpt_dir: str | Path = "chkpt/",
         *,
-        measures: Mapping[type[Channel[O, Any]], Measure[E, D, O, []]]
+        measures: Mapping[type[Channel[O, Any]], Measure[D, E, O, []]]
         | None = None,
     ) -> None:
         """Initialize Trainer instance.
@@ -82,7 +82,8 @@ class Trainer[I, D: ObjectiveData, E: Estimator, V, O, C](ABC):
             val_loss: optional objective for evaluation and model selection
             measures: auxiliary observations keyed by their recording channel.
                 Each channel identifies one measure; omitted means no measures.
-            reporter: live reporting policy. Defaults to console and progress reporting
+            reporter: live reporting policy. Defaults to console and progress
+                reporting
             device: device on which to carry out training (defaults to CPU)
             chkpt_dir: directory to write model checkpoints
         """
@@ -111,7 +112,7 @@ class Trainer[I, D: ObjectiveData, E: Estimator, V, O, C](ABC):
         self.reset()
 
     @property
-    def measures(self) -> Mapping[type[Channel[O, Any]], Measure[E, D, O, []]]:
+    def measures(self) -> Mapping[type[Channel[O, Any]], Measure[D, E, O, []]]:
         """Access auxiliary measures and their recording channels."""
         return self._measures
 
@@ -186,7 +187,7 @@ class Trainer[I, D: ObjectiveData, E: Estimator, V, O, C](ABC):
 
     def _loss_statistics(
         self,
-        objective: Loss[E, D, V],
+        objective: Loss[D, E, V],
         value: V,
         term_idx: int,
         batch_kwargs: D,
@@ -202,7 +203,7 @@ class Trainer[I, D: ObjectiveData, E: Estimator, V, O, C](ABC):
         self._validate_loss_value(value)
 
         total, weight = objective.reporting_statistics(
-            value, term_idx, batch_kwargs
+            batch_kwargs, value, term_idx
         )
         if (
             not math.isfinite(total)
@@ -219,10 +220,10 @@ class Trainer[I, D: ObjectiveData, E: Estimator, V, O, C](ABC):
     @staticmethod
     @abstractmethod
     def _train_batch[**P, *Q](
+        batch_data: D,
         estimator: E,
         components: tuple[C, ...],
-        loss_stage: LossStage[E, D, V, P, *Q],
-        batch_data: D,
+        loss_stage: LossStage[D, E, V, P, *Q],
         stage_index: int,
         /,
         *aux_args: P.args,
@@ -232,10 +233,10 @@ class Trainer[I, D: ObjectiveData, E: Estimator, V, O, C](ABC):
     @staticmethod
     @abstractmethod
     def _eval_batch[**P, *Q](
+        batch_data: D,
         estimator: E,
         components: tuple[C, ...],
-        loss_stage: LossStage[E, D, V, P, *Q],
-        batch_data: D,
+        loss_stage: LossStage[D, E, V, P, *Q],
         stage_index: int,
         /,
         *aux_args: P.args,
@@ -245,10 +246,10 @@ class Trainer[I, D: ObjectiveData, E: Estimator, V, O, C](ABC):
     @classmethod
     def _execute_flow(
         cls,
-        estimator: E,
-        objective: Loss[E, D, V],
-        components: tuple[C, ...],
         batch_data: D,
+        estimator: E,
+        objective: Loss[D, E, V],
+        components: tuple[C, ...],
         *,
         train: bool,
     ) -> tuple[V, ...]:
@@ -256,7 +257,7 @@ class Trainer[I, D: ObjectiveData, E: Estimator, V, O, C](ABC):
         execute = cls._train_batch if train else cls._eval_batch
 
         def apply[**P, *Q](
-            loss_stage: LossStage[E, D, V, P, *Q],
+            loss_stage: LossStage[D, E, V, P, *Q],
             /,
             *aux_args: P.args,
             **aux_kwargs: P.kwargs,
@@ -264,10 +265,10 @@ class Trainer[I, D: ObjectiveData, E: Estimator, V, O, C](ABC):
             # number of recorded loss outputs tell us which stage we're at
             stage_index = len(values)
             result = execute(
+                batch_data,
                 estimator,
                 components,
                 loss_stage,
-                batch_data,
                 stage_index,
                 *aux_args,
                 **aux_kwargs,
@@ -277,12 +278,12 @@ class Trainer[I, D: ObjectiveData, E: Estimator, V, O, C](ABC):
 
         # explicit cast here to assert the apply() meets the type contract
         # expressed by Apply - ty currently fails to recognize this implicitly
-        objective.flow(cast(Apply[E, D, V], apply))
+        objective.flow(cast(Apply[D, E, V], apply))
 
         return tuple(values)
 
     def _summarize_losses(
-        self, objective: Loss[E, D, V], values: tuple[V, ...], batch_data: D
+        self, objective: Loss[D, E, V], values: tuple[V, ...], batch_data: D
     ) -> tuple[list[float], list[float]]:
         loss_totals = []
         loss_weights = []
@@ -297,13 +298,13 @@ class Trainer[I, D: ObjectiveData, E: Estimator, V, O, C](ABC):
         return loss_totals, loss_weights
 
     def _run_batch(
-        self, objective: Loss[E, D, V], batch_data: D, train: bool
+        self, objective: Loss[D, E, V], batch_data: D, train: bool
     ) -> tuple[list[float], list[float]]:
         values = self._batch_flow(
+            batch_data,
             self.estimator,
             objective,
             self.optimizer.components,
-            batch_data,
             train=train,
         )
         return self._summarize_losses(objective, values, batch_data)
@@ -392,7 +393,7 @@ class Trainer[I, D: ObjectiveData, E: Estimator, V, O, C](ABC):
             for batch_idx, batch_data in enumerate(loader):
                 batch_data = self._prepare_batch(batch_data)
                 if batch_idx == 0 and reporting is not None:
-                    reporting.observe_batch(self.estimator, batch_data)
+                    reporting.observe_batch(batch_data, self.estimator)
                 loss_totals, loss_weights = self._run_batch(
                     objective, batch_data, train=False
                 )
@@ -439,7 +440,7 @@ class Trainer[I, D: ObjectiveData, E: Estimator, V, O, C](ABC):
 
                 # log each auxiliary observation on its own channel
                 for channel, measure in self.measures.items():
-                    observation = measure(self.estimator, batch_data)
+                    observation = measure(batch_data, self.estimator)
                     self.log_record(
                         channel,
                         observation,
@@ -541,9 +542,9 @@ class Trainer[I, D: ObjectiveData, E: Estimator, V, O, C](ABC):
             to call ``.reset()`` between ``.train()`` calls. While the same
             estimator will be used, tracked variables will be wiped; subsequent
             model updates take place under a fresh epoch, no val losses, and
-            can be logged under a separate reporting session. This is the general
-            approach to "piecemeal" training, i.e., incremental model updates
-            under varying conditions (often just data changes).
+            can be logged under a separate reporting session. This is the
+            general approach to "piecemeal" training, i.e., incremental model
+            updates under varying conditions (often just data changes).
 
         .. warning::
 

@@ -1,17 +1,21 @@
-from torch import nn, Tensor
+from torch import Tensor
 
 from trainlib.loss import Apply
 from trainlib.objective import SupervisedObjectiveData
-from trainlib.backends.torch.loss import TorchLoss, TorchLossKwargs
+from trainlib.backends.torch.loss import (
+    TorchLoss,
+    TorchLossComp,
+    TorchLossKwargs,
+)
 from trainlib.backends.torch.estimator import SupervisedTorchEstimator
 
 
 class CompositeLoss[D: SupervisedObjectiveData[Tensor, Tensor]](
-    TorchLoss[SupervisedTorchEstimator[D], D]
+    TorchLoss[D, SupervisedTorchEstimator[D]]
 ):
     def __init__(
         self,
-        loss_comp_tuple: tuple[type[nn.Module], ...],
+        loss_comp_tuple: tuple[type[TorchLossComp], ...],
         loss_kwargs_tuple: tuple[TorchLossKwargs, ...],
         weights: tuple[float, ...],
     ) -> None:
@@ -36,7 +40,7 @@ class CompositeLoss[D: SupervisedObjectiveData[Tensor, Tensor]](
         super().__init__({str(i): loss for i, loss in enumerate(losses)})
 
     def term(
-        self, estimator: SupervisedTorchEstimator[D], data: D
+        self, data: D, estimator: SupervisedTorchEstimator[D]
     ) -> tuple[Tensor]:
         output = estimator(data)[0]
         labels = data["labels"]
@@ -50,12 +54,12 @@ class CompositeLoss[D: SupervisedObjectiveData[Tensor, Tensor]](
         return (sum(values[1:], values[0]),)
 
     def flow(
-        self, apply: Apply[SupervisedTorchEstimator[D], D, Tensor]
+        self, apply: Apply[D, SupervisedTorchEstimator[D], Tensor]
     ) -> None:
         apply(self.term)
 
     def reporting_statistics(
-        self, value: Tensor, term: int, data: D
+        self, data: D, value: Tensor, term: int
     ) -> tuple[float, float]:
         """Weight the mean loss by the number of examples in the batch.
 

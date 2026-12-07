@@ -23,8 +23,8 @@ from trainlib.utils.artifacts import write_bytes
 from trainlib.backends.jax.estimator import JaxEstimator
 
 
-class JaxTrainer[I, E: JaxEstimator, D: ObjectiveData, O](
-    Trainer[I, E, D, Array, O, nnx.Optimizer]
+class JaxTrainer[D: ObjectiveData, E: JaxEstimator, I, O](
+    Trainer[D, E, I, Array, O, nnx.Optimizer]
 ):
     """Run Python loss flows with an NNX gradient/update per stage.
 
@@ -40,10 +40,10 @@ class JaxTrainer[I, E: JaxEstimator, D: ObjectiveData, O](
     def __init__(
         self,
         estimator: E,
-        optimizer: Optimizer[E, Loss[E, D, Array], nnx.Optimizer],
-        loss: Loss[E, D, Array],
-        val_loss: Loss[E, D, Array] | None = None,
-        measures: Mapping[type[Channel[O, Any]], Measure[E, D, O, []]]
+        optimizer: Optimizer[E, Loss[D, E, Array], nnx.Optimizer],
+        loss: Loss[D, E, Array],
+        val_loss: Loss[D, E, Array] | None = None,
+        measures: Mapping[type[Channel[O, Any]], Measure[D, E, O, []]]
         | None = None,
         reporter: Reporter[D, O] | None = None,
         device: str = "cpu",
@@ -78,10 +78,10 @@ class JaxTrainer[I, E: JaxEstimator, D: ObjectiveData, O](
         static_flow = nnx.jit(flow, static_argnames=("objective", "train"))
 
         def execute(
-            estimator: E,
-            objective: Loss[E, D, Array],
-            components: tuple[nnx.Optimizer, ...],
             batch_data: D,
+            estimator: E,
+            objective: Loss[D, E, Array],
+            components: tuple[nnx.Optimizer, ...],
             *,
             train: bool,
         ) -> tuple[Array, ...]:
@@ -91,7 +91,7 @@ class JaxTrainer[I, E: JaxEstimator, D: ObjectiveData, O](
                 else static_flow
             )
             return run(
-                estimator, objective, components, batch_data, train=train
+                batch_data, estimator, objective, components, train=train
             )
 
         self._batch_flow = execute
@@ -164,10 +164,10 @@ class JaxTrainer[I, E: JaxEstimator, D: ObjectiveData, O](
 
     @staticmethod
     def _train_batch[**P, *Q](  # ty: ignore[incompatible-method-override]
+        batch_data: D,
         estimator: E,
         components: tuple[nnx.Optimizer, ...],
-        loss_stage: LossStage[E, D, Array, P, *Q],
-        batch_data: D,
+        loss_stage: LossStage[D, E, Array, P, *Q],
         stage_index: int,
         /,
         *aux_args: P.args,
@@ -176,7 +176,7 @@ class JaxTrainer[I, E: JaxEstimator, D: ObjectiveData, O](
         component = components[stage_index]
 
         def evaluate(model):
-            result = loss_stage(model, batch_data, *aux_args, **aux_kwargs)
+            result = loss_stage(batch_data, model, *aux_args, **aux_kwargs)
             return result[0], result[1:]
 
         differentiate = nnx.value_and_grad(
@@ -190,17 +190,17 @@ class JaxTrainer[I, E: JaxEstimator, D: ObjectiveData, O](
 
     @staticmethod
     def _eval_batch[**P, *Q](  # ty: ignore[incompatible-method-override]
+        batch_data: D,
         estimator: E,
         components: tuple[nnx.Optimizer, ...],
-        loss_stage: LossStage[E, D, Array, P, *Q],
-        batch_data: D,
+        loss_stage: LossStage[D, E, Array, P, *Q],
         stage_index: int,
         /,
         *aux_args: P.args,
         **aux_kwargs: P.kwargs,
     ) -> tuple[Array, *Q]:
         del components, stage_index
-        return loss_stage(estimator, batch_data, *aux_args, **aux_kwargs)
+        return loss_stage(batch_data, estimator, *aux_args, **aux_kwargs)
 
     def _checkpoint_nodes(self) -> dict[str, Any]:
         return dict(self._nodes(), optimizers=self.optimizer.components)

@@ -8,7 +8,7 @@ from trainlib.measures.regression import RegressionMeasure
 
 
 class JaxRegressionMeasure[D: SupervisedObjectiveData[Array, Array]](
-    RegressionMeasure[Array, D]
+    RegressionMeasure[D, Array]
 ):
     def _as_array(self, value: Array) -> np.ndarray:
         return np.asarray(device_get(value))

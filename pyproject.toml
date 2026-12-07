@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trainlib"
-version = "0.11.1"
+version = "0.12.0"
 description = "Minimal framework for ML modeling. Supports advanced dataset operations and streamlined training."
 requires-python = ">=3.12"
 authors = []
@@ -41,7 +41,7 @@ trainlib = "trainlib.__main__:main"
 torch = [
     "torch",
     "tensorboard>=2.20.0",
-    "setuptools<=81.0.0",  # Required by the TensorBoard integration.
+    "setuptools<=81.0.0",  # required for TensorBoard integration
 ]
 jax = [
     "jax",

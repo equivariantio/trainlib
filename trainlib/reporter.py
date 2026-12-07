@@ -190,7 +190,7 @@ class ReportingSession[D: ObjectiveData, O]:
         if self.reporter.progress:
             self.output.advance(loss, name=self.reporter.run_label)
 
-    def observe_batch(self, estimator: Estimator[D, Any], batch: D) -> None:
+    def observe_batch(self, batch: D, estimator: Estimator[D, Any]) -> None:
         """Optionally inspect a representative batch during evaluation."""
 
     def training_started(

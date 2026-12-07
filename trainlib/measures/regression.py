@@ -8,8 +8,8 @@ from trainlib.objective import SupervisedObjectiveData
 from trainlib.channels.regression import RegressionObservation
 
 
-class RegressionMeasure[A, D: SupervisedObjectiveData](
-    Measure[Estimator[D, A], D, RegressionObservation, []]
+class RegressionMeasure[D: SupervisedObjectiveData, A](
+    Measure[D, Estimator[D, A], RegressionObservation, []]
 ):
     """Measure the first estimator output against supervised labels.
 
@@ -23,10 +23,10 @@ class RegressionMeasure[A, D: SupervisedObjectiveData](
         self.capture_inputs = capture_inputs
 
     def __call__(
-        self, estimator: Estimator[D, A], data: D, /
+        self, data: D, estimator: Estimator[D, A], /
     ) -> RegressionObservation:
         target = self._as_array(data["labels"])
-        prediction = self._as_array(self._predict(estimator, data))
+        prediction = self._as_array(self._predict(data, estimator))
         if (
             target.shape != prediction.shape
             or target.ndim == 0
@@ -46,7 +46,7 @@ class RegressionMeasure[A, D: SupervisedObjectiveData](
             ),
         )
 
-    def _predict(self, estimator: Estimator[D, A], data: D) -> A:
+    def _predict(self, data: D, estimator: Estimator[D, A]) -> A:
         return estimator(data)[0]
 
     def _as_array(self, value: A) -> np.ndarray:

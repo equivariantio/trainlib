@@ -229,21 +229,14 @@ class RunGroup[C: RunConfig]:
 
         directory = store.attempt_directory(spec)
         assert directory is not None
-        metadata_path = directory / "progress.json"
-        if metadata_path.exists():
-            metadata = read_json(metadata_path)
-        else:
-            records = store.report_records(
-                spec, run.channels(), include_final=False
-            )
-            metadata = {"epochs": records.epochs}
+        metadata = read_json(directory / "progress.json")
 
         output.completed_scores(spec["name"], scores)
         output.restore_run(
             spec["name"],
             metadata["epochs"],
-            metadata.get("seconds"),
-            window=metadata.get("window"),
+            metadata["seconds"],
+            window=metadata["window"],
         )
 
         return True

@@ -285,6 +285,7 @@ class RunStore[R: RunConfig]:
             │   ├── config.json
             │   ├── result.json
             │   ├── records.json
+            │   ├── progress.json
             │   ├── runtime.json
             │   │
             │   ├── state.* (optional backend checkpoint)
@@ -373,7 +374,12 @@ class RunStore[R: RunConfig]:
         prerequisite check for determining completeness. The read result JSON
         content is returned if checks pass.
         """
-        artifacts = ("config.json", "result.json", "records.json")
+        artifacts = (
+            "config.json",
+            "result.json",
+            "records.json",
+            "progress.json",
+        )
         for artifact in artifacts:
             if not (attempt_dir / artifact).is_file():
                 raise FileNotFoundError(

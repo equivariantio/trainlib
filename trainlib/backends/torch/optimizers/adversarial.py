@@ -13,7 +13,7 @@ from trainlib.backends.torch.optimizer import (
 
 
 class AdversarialOptimizer[D: SupervisedObjectiveData[Tensor, Tensor]](
-    TorchOptimizer[AdversarialTorchEstimator[D], D]
+    TorchOptimizer[D, AdversarialTorchEstimator[D]]
 ):
     def __init__(
         self,

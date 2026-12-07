@@ -1,4 +1,4 @@
-from torch import nn, Tensor
+from torch import Tensor
 
 from trainlib.objective import (
     SupervisedObjectiveData,
@@ -11,6 +11,7 @@ from trainlib.losses.simple import (
 )
 from trainlib.backends.torch.loss import (
     TorchLoss,
+    TorchLossComp,
     TorchLossKwargs,
 )
 from trainlib.backends.torch.estimator import (
@@ -20,29 +21,36 @@ from trainlib.backends.torch.estimator import (
 )
 
 
-class SimpleTorchLoss[E: TorchEstimator, D: UnsupervisedObjectiveData[Tensor]](
-    SimpleLoss[E, D, Tensor], TorchLoss[E, D]
+class SimpleTorchLoss[D: UnsupervisedObjectiveData[Tensor], E: TorchEstimator](
+    SimpleLoss[D, E, Tensor], TorchLoss[D, E]
 ):
     """Simple ``Loss`` constructing a PyTorch criterion.
 
     This is a simple passthrough wrapper than instantiates a ``torch`` loss
     component when provided its class and kwargs directly.
+
+    Note the MRO for this class: ``SimpleLoss``'s constructor reference to
+    ``super().__init__()`` will invoke ``TorchLoss``'s constructor in this
+    declared (diamond) multi-inheritance. This means the immediate constructor
+    pass-up will expect the plain ``criterion`` (in with the base
+    ``SimpleLoss``), but the ``modules: nn.ModuleDict`` will be initialized
+    (empty) and available after the chain completes.
     """
 
     def __init__(
-        self, loss_comp: type[nn.Module], loss_kwargs: TorchLossKwargs
+        self, loss_comp: type[TorchLossComp], loss_kwargs: TorchLossKwargs
     ) -> None:
         criterion = loss_comp(**loss_kwargs)
-        super().__init__(criterion)
+        super().__init__(criterion=criterion)
         self.modules["criterion"] = criterion
 
 
 class UnsupervisedTorchLoss[
-    E: UnsupervisedTorchEstimator,
     D: UnsupervisedObjectiveData[Tensor],
-](SimpleTorchLoss[E, D], UnsupervisedLoss[E, D, Tensor]):
+    E: UnsupervisedTorchEstimator,
+](SimpleTorchLoss[D, E], UnsupervisedLoss[D, E, Tensor]):
     def reporting_statistics(
-        self, value: Tensor, term: int, data: D
+        self, data: D, value: Tensor, term: int
     ) -> tuple[float, float]:
         """Unsupervised loss value standardization for reporting.
 
@@ -87,11 +95,11 @@ class UnsupervisedTorchLoss[
 
 
 class SupervisedTorchLoss[
-    E: SupervisedTorchEstimator,
     D: SupervisedObjectiveData[Tensor, Tensor],
-](UnsupervisedTorchLoss[E, D], SupervisedLoss[E, D, Tensor]):
+    E: SupervisedTorchEstimator,
+](UnsupervisedTorchLoss[D, E], SupervisedLoss[D, E, Tensor]):
     def reporting_statistics(
-        self, value: Tensor, term: int, data: D
+        self, data: D, value: Tensor, term: int
     ) -> tuple[float, float]:
         """Supervised loss reporting statistics.
 
@@ -114,7 +122,11 @@ class SupervisedTorchLoss[
         del term
 
         labels = data["labels"]
-        weight = float(labels.numel())
+        weight = (
+            self.criterion.reporting_weight(labels)
+            if isinstance(self.criterion, TorchLossComp)
+            else float(labels.numel())
+        )
 
         reduction = getattr(self.criterion, "reduction", "mean")
         if reduction not in {"mean", "sum"}:

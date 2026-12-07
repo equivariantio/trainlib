@@ -9,6 +9,7 @@ from trainlib.run import Run, RunStore, RunConfig
 from trainlib.record import RecordIndex
 from trainlib.run_group import RunGroup
 from trainlib.experiment import Experiment
+from trainlib.execution.run import write_progress
 
 
 class ValueConfig(RunConfig, total=False):
@@ -100,8 +101,10 @@ def test_resume_retains_pending_specs_and_completed_attempts(tmp_path):
     first = {"name": "trial-1", "seed": 1}
     second = {"name": "trial-2", "seed": 2}
     scores = {"test": {"value": 1.0}}
+    records = RecordIndex()
     with store.session([first, second]), store.attempt(first) as attempt:
-        store.save(attempt, RecordIndex(), scores)
+        store.save(attempt, records, scores)
+        write_progress(attempt, records, None, None)
 
     with pytest.raises(ValueError, match="retain all existing runs unchanged"):
         with store.session([first], resume=True):
@@ -118,7 +121,7 @@ def test_resume_retains_pending_specs_and_completed_attempts(tmp_path):
 
 @pytest.mark.parametrize(
     "artifact",
-    ["config.json", "result.json", "records.json"],
+    ["config.json", "result.json", "records.json", "progress.json"],
 )
 def test_completed_run_requires_core_artifacts(
     tmp_path: Path,
@@ -126,8 +129,10 @@ def test_completed_run_requires_core_artifacts(
 ) -> None:
     store = RunStore(tmp_path / "runs")
     spec = {"name": "one", "seed": 0}
+    records = RecordIndex()
     with store.session([spec]), store.attempt(spec) as directory:
-        store.save(directory, RecordIndex(), {"test": {"value": 1.0}})
+        store.save(directory, records, {"test": {"value": 1.0}})
+        write_progress(directory, records, None, None)
 
     (directory / artifact).unlink()
 

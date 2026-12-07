@@ -223,6 +223,7 @@ def saved_experiment(directory, *, variants=None, **kwargs):
         for spec in experiment.runs.values():
             with experiment.runstore.attempt(spec) as attempt:
                 experiment.runstore.save(attempt, index, scores)
+                write_progress(attempt, index, None, None)
                 assert (attempt / "metric-history.json").is_file()
                 assert (attempt / "final-records.json").is_file()
     return experiment

@@ -36,7 +36,7 @@ def test_tensorboard_traces_model_and_writes_new_records(
             summary_writer=writer,
         )
         with reporter.session("train", start_position=len(records)) as session:
-            session.observe_batch(model, batch)
+            session.observe_batch(batch, model)
             records.add(
                 LossChannel,
                 ((6.0, 2.0),),

@@ -27,8 +27,10 @@ Component names resolve within the selected executor. Both built-in executors
 accept `estimator.name = "mlp"`. Torch also provides `lstm`, `multihead_lstm`,
 `conv_gru`, and `sequence_transformer`. Both use `simple_optimizer` and
 `supervised_loss` for the standard regression recipe. Torch specifies
-`optimizer_comp` and `loss_comp`. JAX specifies an Optax `transformation`
-and a `criterion` such as `squared_error`.
+`optimizer_comp`. JAX specifies an Optax `transformation`. Both use
+`loss_comp` names such as `mse_loss` and optional `loss_kwargs`.
+Plugins can register concrete loss components under
+`trainlib.backends.torch.components.loss` or `trainlib.backends.jax.components.loss`.
 
 The factored example keeps source dimensions in `domains/regression.*`, while
 sample count and split fractions belong to the experiment's `observations`.

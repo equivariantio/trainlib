@@ -40,7 +40,7 @@ def supervised_batch(
 
 
 class UnsupervisedDataLoader[I](
-    MemoryDataLoader[Sequence[object], UnsupervisedObjectiveData[I]]
+    MemoryDataLoader[Any, Sequence[object], UnsupervisedObjectiveData[I]]
 ):
     def __init__(
         self,
@@ -51,7 +51,7 @@ class UnsupervisedDataLoader[I](
 
 
 class SupervisedDataLoader[I, L](
-    MemoryDataLoader[Sequence[object], SupervisedObjectiveData[I, L]]
+    MemoryDataLoader[Any, Sequence[object], SupervisedObjectiveData[I, L]]
 ):
     def __init__(
         self,

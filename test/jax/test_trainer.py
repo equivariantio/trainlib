@@ -6,6 +6,7 @@ import json
 import numpy as np
 import pytest
 
+jax = pytest.importorskip("jax")
 jnp = pytest.importorskip("jax.numpy")
 pytest.importorskip("flax")
 optax = pytest.importorskip("optax")
@@ -28,6 +29,7 @@ from trainlib.backends.jax.estimator import (
 )
 from trainlib.backends.jax.estimators import MLP, estimator_map
 from trainlib.backends.jax.losses.simple import SupervisedJaxLoss
+from trainlib.backends.jax.components.loss import MSELoss, loss_comp_map
 from trainlib.backends.jax.optimizers.simple import SimpleJaxOptimizer
 
 
@@ -63,7 +65,7 @@ def test_jax_training_updates_parameters_and_records_loss(tmp_path, jit_batch):
     trainer = JaxTrainer(
         estimator,
         SimpleJaxOptimizer(optax.sgd(0.1)),
-        SupervisedJaxLoss(optax.squared_error),
+        SupervisedJaxLoss(loss_comp=MSELoss),
         measures={
             RegressionChannel: JaxRegressionMeasure(capture_inputs=True)
         },
@@ -96,25 +98,66 @@ def test_jax_training_updates_parameters_and_records_loss(tmp_path, jit_batch):
 
 
 @pytest.mark.parametrize("reduction, expected", [("mean", 7.5), ("sum", 30.0)])
+@pytest.mark.parametrize("source", ["component", "callable"])
 def test_jax_loss_reports_element_mean_independently_of_reduction(
-    reduction, expected
+    reduction, expected, source
 ):
     estimator = MLP(1, 2, rngs=jax_rngs(7))
     batch = {
         "inputs": jnp.zeros((2, 1)),
         "labels": jnp.array([[1.0, 2.0], [3.0, 4.0]]),
     }
-    loss = SupervisedJaxLoss(optax.squared_error, reduction=reduction)
+    if source == "component":
+        loss = SupervisedJaxLoss(
+            loss_comp=MSELoss, loss_kwargs={"reduction": reduction}
+        )
+    else:
+        loss = SupervisedJaxLoss(optax.squared_error, reduction=reduction)
 
-    (value,) = loss.term(estimator, batch)
+    (value,) = loss.term(batch, estimator)
 
     assert float(value) == pytest.approx(expected)
-    assert loss.reporting_statistics(value, 0, batch) == pytest.approx(
+    assert loss.reporting_statistics(batch, value, 0) == pytest.approx(
         (30.0, 4.0)
     )
 
 
-def test_cli_constructs_jax_run_and_saves_native_state(tmp_path):
+def test_registered_cross_entropy_reports_weight_of_valid_targets():
+    criterion = loss_comp_map["cross_entropy_loss"](
+        weight=jnp.array([1.0, 3.0]), ignore_index=-1
+    )
+    labels = jnp.array([1, -1, 0])
+    logits = jnp.zeros((3, 2))
+
+    value = nnx.jit(lambda comp, x, y: comp(x, y))(criterion, logits, labels)
+
+    assert float(value) == pytest.approx(np.log(2))
+    assert float(criterion.reporting_weight(labels)) == 4.0
+
+
+def test_registered_bce_has_finite_gradient_at_saturated_probabilities():
+    criterion = loss_comp_map["bce_loss"](reduction="sum")
+    labels = jnp.array([1, 0])
+
+    value, gradient = jax.value_and_grad(lambda x: criterion(x, labels))(
+        jnp.array([0.0, 1.0])
+    )
+
+    assert float(value) == 200.0
+    np.testing.assert_allclose(gradient, [-1e12, 1e12], rtol=1e-6)
+
+
+@pytest.mark.parametrize(
+    "loss_kwargs",
+    [
+        {"loss_comp": "mse_loss"},
+        {"loss_comp": "custom_mse", "loss_kwargs": {"reduction": "sum"}},
+    ],
+)
+def test_cli_constructs_jax_run_and_saves_native_state(
+    tmp_path, monkeypatch, loss_kwargs
+):
+    monkeypatch.setitem(loss_comp_map, "custom_mse", MSELoss)
     config = {
         "groups": {
             "training": {
@@ -128,14 +171,14 @@ def test_cli_constructs_jax_run_and_saves_native_state(tmp_path):
                         "name": "simple_optimizer",
                         "kwargs": {
                             "transformation": {
-                                "name": "sgd",
+                                "name": "adamw",
                                 "kwargs": {"learning_rate": 0.1},
                             },
                         },
                     },
                     "loss": {
                         "name": "supervised_loss",
-                        "kwargs": {"criterion": "squared_error"},
+                        "kwargs": loss_kwargs,
                     },
                     "measures": {
                         "regression_channel": {"name": "regression_measure"},

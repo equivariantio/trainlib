@@ -1,6 +1,6 @@
 """Run wiring for in-package training loops with PyTorch."""
 
-from typing import Any, cast
+from typing import Any
 from pathlib import Path
 from functools import cached_property
 from contextlib import AbstractContextManager
@@ -21,15 +21,9 @@ from trainlib.runs.train import TrainRun, TrainRunConfig
 from trainlib.construction import construct_component
 
 
-class TorchTrainRunConfig(TrainRunConfig, total=False):
-    tblog_dir: str
-    trace_graph: bool
-
-
 class TorchTrainRun(TrainRun):
     """Construct and execute a training run with Torch components."""
 
-    config_type = TorchTrainRunConfig
     final_state_name = "state.pt"
     evaluation_exclude = ("sampler", "batch_sampler")
 
@@ -62,15 +56,6 @@ class TorchTrainRun(TrainRun):
             ),
         }
 
-    def prepare(self, config: TrainRunConfig) -> TorchTrainRunConfig:
-        values = cast(TorchTrainRunConfig, super().prepare(config))
-        kwargs = values["reporter"]["kwargs"]
-        if "trace_graph" in values:
-            kwargs.setdefault("trace_graph", values.pop("trace_graph"))
-        if "tblog_dir" in values:
-            kwargs.setdefault("tblog_dir", values.pop("tblog_dir"))
-        return values
-
     def _configure_reporter(
         self, component: Component, directory: Path
     ) -> None:
@@ -83,8 +68,10 @@ class TorchTrainRun(TrainRun):
     def _construct_objective(
         self, field: str, component: Component, run: TrainRunConfig
     ) -> Any:
-        from trainlib.components.loss import loss_comp_map
-        from trainlib.components.optimizer import optimizer_comp_map
+        from trainlib.backends.torch.components.loss import loss_comp_map
+        from trainlib.backends.torch.components.optimizer import (
+            optimizer_comp_map,
+        )
 
         references = {"loss": loss_comp_map, "optimizer": optimizer_comp_map}
         return construct_component(

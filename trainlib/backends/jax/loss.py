@@ -1,43 +1,69 @@
-"""Staged JAX loss strategies with optional NNX state."""
+"""JAX loss strategies with optional NNX state."""
 
-from typing import Any, Self
+from typing import Any, Self, Unpack
 from collections.abc import Mapping
 
 import jax
+import jax.numpy as jnp
 from jax import Array
 from flax import nnx
 
-from trainlib.loss import Loss
+from trainlib.loss import Loss, LossComp, LossKwargs
 from trainlib.objective import ObjectiveData
 from trainlib.backends.jax.estimator import _ModuleMeta, JaxEstimator
 
 
-class JaxLoss[E: JaxEstimator, D: ObjectiveData](
-    nnx.Module, Loss[E, D, Array], metaclass=_ModuleMeta
-):
-    """Implement flow and reporting_statistics using scalar JAX losses.
+class JaxLossKwargs(LossKwargs, total=False):
+    """Common options for a JAX criterion."""
 
-    Registered criterion modules participate in the NNX graph for device
+
+class JaxLossComp[**P](nnx.Module, LossComp[P, Array], metaclass=_ModuleMeta):
+    """NNX criterion with a shared reduction and reporting contract."""
+
+    def __init__(self, **kwargs: Unpack[JaxLossKwargs]) -> None:
+        self.reduction = kwargs.get("reduction", "mean")
+        if self.reduction not in ("none", "mean", "sum"):
+            raise ValueError("Expected none, mean, or sum reduction")
+
+    def _reduce(self, values: Array, weight: Array | int) -> Array:
+        if self.reduction == "none":
+            return values
+
+        total = jnp.sum(values)
+        return total / weight if self.reduction == "mean" else total
+
+    def reporting_weight(self, labels: Array) -> Array | int:
+        """Return the supervised mean's denominator."""
+        return labels.size
+
+
+class JaxLoss[D: ObjectiveData, E: JaxEstimator](
+    nnx.Module, Loss[D, E, Array], metaclass=_ModuleMeta
+):
+    """Base JAX loss class.
+
+    Registered criterion modules are placed in the NNX graph for device
     placement, mode changes, batch JIT, and Trainer checkpoints.
 
-    Stage auxiliaries must be valid JAX pytrees. flow runs in Python, so each
-    apply call finishes its parameter update before the next stage executes.
-    The initial trainer differentiates estimator parameters only; trainable
-    loss parameters are rejected explicitly during preparation.
+    Note that the entire ``JaxLoss`` class inherits from ``nnx.Module`` (as do
+    its components) since the whole object is passed into the JIT pipeline in
+    the ``JaxTrainer``. That is, ``._execute_flow`` is wrapped in
+    ``nnx.jit(...)`` and called in the temporary ``execute(...)`` function,
+    with the whole ``objective`` passed into that invocation.
     """
 
     def __init__(
-        self, module_map: Mapping[str, nnx.Module] | None = None
+        self, module_map: Mapping[str, JaxLossComp] | None = None
     ) -> None:
         self.modules = nnx.Dict(dict(module_map or {}))
 
     def to(self, device: jax.Device) -> Self:
-        """Move the loss graph's variables onto a device."""
+        """Move the loss graph's variables to the given device."""
         nnx.update(self, jax.device_put(nnx.state(self), device))
         return self
 
     def train(self, mode: bool = True, **attributes: Any) -> Self:
-        """Set evaluation or training mode on the loss graph."""
+        """Set training or evaluation mode."""
         if mode:
             return super().train(**attributes)
         return super().eval(**attributes)

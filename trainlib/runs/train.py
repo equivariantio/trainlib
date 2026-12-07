@@ -35,8 +35,6 @@ class TrainRunConfig(RunConfig, total=False):
     optimizer: Component
     loss: Component
     val_loss: Component | None
-    measure: Component | None
-    measure_channel: str | None
     measures: dict[str, Component]
     reporter: Component
     data: DataConfig
@@ -75,24 +73,6 @@ class TrainRun(Run[TrainRunConfig]):
     ) -> Any:
         return construct_component(component, self.registries[field], field)
 
-    def _measure_components(self, run: TrainRunConfig) -> dict[str, Component]:
-        measures = run.get("measures", {})
-        if not isinstance(measures, dict):
-            raise ValueError("measures must map channel names to measures")
-
-        measure, channel = run["measure"], run["measure_channel"]
-        if (measure is None) != (channel is None):
-            raise ValueError("Provide measure and measure_channel together")
-        if measure is None:
-            return measures
-        if not isinstance(channel, str):
-            raise ValueError(
-                "measure_channel must name a registered Channel class"
-            )
-        if channel in measures:
-            raise ValueError(f"Duplicate measure channel: {channel}")
-        return {**measures, channel: measure}
-
     def prepare(self, config: TrainRunConfig) -> TrainRunConfig:
         """Fill and check a complete run config object.
 
@@ -117,8 +97,7 @@ class TrainRun(Run[TrainRunConfig]):
             "name": "run",
             "seed": 0,
             "val_loss": None,
-            "measure": None,
-            "measure_channel": None,
+            "measures": {},
             "reporter": {"name": "reporter", "kwargs": {}},
             "auxiliary_splits": [],
             "device": "cpu",
@@ -145,10 +124,12 @@ class TrainRun(Run[TrainRunConfig]):
             self.registries.get("reporter", reporter_map),
             "reporter",
         )
-        measures = self.registries.get("measure", measure_map)
-        for channel, measure in self._measure_components(values).items():
+        if not isinstance(values["measures"], dict):
+            raise ValueError("measures must map channel names to measures")
+        measure_registry = self.registries.get("measure", measure_map)
+        for channel, measure in values["measures"].items():
             get_cls_from_map(channel_map, channel, "measure channel")
-            _prepare_component(measure, measures, "measure")
+            _prepare_component(measure, measure_registry, "measure")
 
         available = self.prepare_data(values)
         values.setdefault("final_splits", available)
@@ -271,7 +252,7 @@ class TrainRun(Run[TrainRunConfig]):
             channel_map[channel]: construct_component(
                 component, measure_registry, "measure"
             )
-            for channel, component in self._measure_components(run).items()
+            for channel, component in run["measures"].items()
         }
         reporter = construct_component(
             run["reporter"],
@@ -317,10 +298,7 @@ class TrainRun(Run[TrainRunConfig]):
         return [
             LossChannel,
             DurationChannel,
-            *(
-                channel_map[name]
-                for name in self._measure_components(self.config)
-            ),
+            *(channel_map[name] for name in self.config["measures"]),
         ]
 
     def construct_data(

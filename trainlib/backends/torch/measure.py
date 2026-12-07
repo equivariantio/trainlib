@@ -10,11 +10,11 @@ from trainlib.measures.regression import RegressionMeasure
 
 
 class TorchRegressionMeasure[D: SupervisedObjectiveData[Tensor, Tensor]](
-    RegressionMeasure[Tensor, D]
+    RegressionMeasure[D, Tensor]
 ):
     @torch.no_grad()
-    def _predict(self, estimator: Estimator[D, Tensor], data: D) -> Tensor:
-        return super()._predict(estimator, data)
+    def _predict(self, data: D, estimator: Estimator[D, Tensor]) -> Tensor:
+        return super()._predict(data, estimator)
 
     def _as_array(self, value: Tensor) -> np.ndarray:
         host = value.detach().cpu()

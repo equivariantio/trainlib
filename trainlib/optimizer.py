@@ -1,4 +1,24 @@
-"""Generic optimizer base."""
+"""Generic optimizer base.
+
+Development note: when looking at the generic ``Optimizer`` class against the
+base ``Loss`` class, only the latter explicitly forms a base for component
+objects to be contained within the ``trainlib`` base constructs. For
+``Optimizer``, we type this component with a free type variable ``C`` because
+we don't have a basic optimizer component class with any core overlapping
+structure we want to enforce. Note that we *could* enforce a unified set of
+methods, but the general logical flow of optimizers (e.g., across backends like
+PyTorch and JAX) is different enough that this really only complicates the API,
+not simplify. Further, the backend-specific ``Trainer``s have to be specialized
+*around* the optimization flows anyway, so the entire usage pattern for a
+backend's optimizer style is made concrete there, in a useful, *applied* way
+(rather than needing that, *plus* an entire
+``OptimizerComp``/``OptimizerKwargs`` nominal hierarchy, which would have to be
+effectively entirely rewritten for each backend). ``LossComp`` shares a much
+simpler, functional base and we care about parameterization around its output
+type (optimizer components wouldn't have this), so this is a much stronger case
+for nominal declaration and backend specialization (which ends up being very
+lightweight).
+"""
 
 from abc import ABC, abstractmethod
 from typing import Self
@@ -9,31 +29,6 @@ from trainlib.estimator import Estimator
 
 class Optimizer[E: Estimator, L: Loss, C](ABC):
     """Optimizer template built around an Estimator structure.
-
-    The structure of the ``Optimizer`` class loosely mirrors that of the
-    ``Loss`` class. Construction collects optimizer configuration; binding
-    supplies the estimator and creates its optimizer components after device
-    placement. The wrapper arranges parameter groups and their optimizers.
-
-    The role of components ``LossComp`` and ``OptimizerComp`` are similar in
-    the way they parameterize the core logical flow of the objective (for
-    ``Loss`` and ``Optimizer``, respectively). They are basically common
-    ``torch`` objects, mapping from hyperparameters to concrete operators, and
-    their use within ``Loss``/``Optimizer`` is meant to embody an entire
-    *class* of usage. For instance, a "supervised" suite accommodates a generic
-    supervised learning task setup given it doesn't presuppose a particular
-    loss operator, optimization algorithm, etc:
-
-    SupervisedEstimator[D]
-    SupervisedLoss
-    SimpleOptimizer
-
-    Instead, it just conveys that incoming batch data must have attributes that
-    can be interpreted as inputs and labels, the inputs will be fed into the
-    estimator's forward pass, and that output will be compared with the labels
-    in the loss. Such a paradigm is positionally located within a hierarchy of
-    such task structures; subclasses may prescribe yet more specific
-    interactions, the generic superclasses are even less restrictive.
 
     Method override guide:
 

@@ -10,8 +10,8 @@ from trainlib.optimizer import Optimizer
 from trainlib.backends.jax.estimator import JaxEstimator
 
 
-class JaxOptimizer[E: JaxEstimator, D: ObjectiveData](
-    Optimizer[E, Loss[E, D, Array], nnx.Optimizer]
+class JaxOptimizer[D: ObjectiveData, E: JaxEstimator](
+    Optimizer[E, Loss[D, E, Array], nnx.Optimizer]
 ):
     """Build one NNX optimizer per loss stage after model placement.
 
