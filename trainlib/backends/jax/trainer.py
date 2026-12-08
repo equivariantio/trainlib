@@ -186,6 +186,7 @@ class JaxTrainer[D: ObjectiveData, E: JaxEstimator, I, O](
         )
         (value, outputs), gradients = differentiate(estimator)
         component.update(estimator, gradients)
+
         return (value, *outputs)
 
     @staticmethod

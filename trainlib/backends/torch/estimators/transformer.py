@@ -1,6 +1,5 @@
 """Transformer encoder for fixed-length sequence regression."""
 
-import math
 from typing import Literal
 
 import torch
@@ -8,6 +7,9 @@ from torch import nn, Tensor
 
 from trainlib.estimators.sequence import (
     SequenceObjectiveData as BaseSequenceObjectiveData,
+)
+from trainlib.estimators.sequence import (
+    sinusoidal_position_encoding,
 )
 from trainlib.backends.torch.estimator import SupervisedTorchEstimator
 
@@ -109,14 +111,10 @@ class SequenceTransformer[D: SequenceObjectiveData](
                     nn.init.xavier_uniform_(parameter)
         self.head = nn.Linear(d_model, output_dim)
 
-        positions = torch.arange(max_length, dtype=torch.float32)[:, None]
-        frequencies = torch.exp(
-            torch.arange(0, d_model, 2, dtype=torch.float32)
-            * (-math.log(10000.0) / d_model)
+        encoding = torch.as_tensor(
+            sinusoidal_position_encoding(max_length, d_model),
+            device=self.input_projection.weight.device,
         )
-        encoding = torch.zeros(max_length, d_model)
-        encoding[:, 0::2] = torch.sin(positions * frequencies)
-        encoding[:, 1::2] = torch.cos(positions * frequencies[: d_model // 2])
         self.register_buffer("position_encoding", encoding[None])
 
     def forward(self, data: D) -> tuple[Tensor, ...]:

@@ -4,6 +4,8 @@ import torch.nn.functional as F
 from torch import nn, Tensor
 from torch.nn.utils.parametrizations import weight_norm
 
+from trainlib.estimators.sequence import temporal_receptive_field
+
 logger: logging.Logger = logging.getLogger(__name__)
 
 
@@ -75,7 +77,7 @@ class TDNNLayer(nn.Module):
 
         self.pad: bool = pad
         self.lookahead = lookahead
-        self.receptive_field: int = (kernel_size - 1) * dilation + 1
+        self.receptive_field = temporal_receptive_field(kernel_size, dilation)
 
         assert self.lookahead < self.receptive_field, (
             "Lookahead cannot exceed receptive field"

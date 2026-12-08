@@ -10,6 +10,7 @@ if __name__ == "__main__":
     parser.add_argument("--no-tensorboard", action="store_true")
     args = parser.parse_args()
     settings: TrainRunConfig = {
+        "device": "cuda:0",
         "optimizer": {
             "name": "simple_optimizer",
             "kwargs": {

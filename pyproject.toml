@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trainlib"
-version = "0.12.0"
+version = "0.12.1"
 description = "Minimal framework for ML modeling. Supports advanced dataset operations and streamlined training."
 requires-python = ">=3.12"
 authors = []
@@ -44,7 +44,7 @@ torch = [
     "setuptools<=81.0.0",  # required for TensorBoard integration
 ]
 jax = [
-    "jax",
+    "jax[cuda13]",
     "flax",
     "optax",
 ]
@@ -105,11 +105,6 @@ convention = "google"
 "trainlib.utils" = ["custom.mplstyle"]
 
 [[tool.uv.index]]
-name = "pytorch"
-url = "https://download.pytorch.org/whl/cu128"
-explicit = true
-
-[[tool.uv.index]]
 name = "ord"
 url = "https://git.ord.sh/api/packages/eqv-pkg/pypi/simple/"
 publish-url = "https://git.ord.sh/api/packages/eqv-pkg/pypi"
@@ -117,7 +112,6 @@ explicit = true
 authenticate = "always"
 
 [tool.uv.sources]
-torch = { index = "pytorch" }
 domainlib = { index = "ord" }
 
 # declare all workspace packages here, even if not direct dependencies of the
