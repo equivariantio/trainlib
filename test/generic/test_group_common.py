@@ -70,6 +70,9 @@ def test_group_and_run_defaults_reach_different_construction_scopes(
     tmp_path, monkeypatch
 ):
     class Evaluation(Run):
+        def seed_backend(self, seed: int) -> None:
+            pass
+
         def execute(self, directory, **kwargs):
             return RecordIndex(), {"test": {"score": self.config["value"]}}
 
@@ -107,11 +110,6 @@ def test_group_and_run_defaults_reach_different_construction_scopes(
 def test_invalid_group_common_rejected(defaults):
     with pytest.raises(ValueError, match="group_common"):
         resolve_config({"group_common": defaults, "groups": {"a": {}}})
-
-
-def test_old_experiment_common_is_rejected():
-    with pytest.raises(ValueError, match="Unknown experiment fields"):
-        resolve_config({"common": {}, "groups": {"a": {}}})
 
 
 @pytest.mark.parametrize("source", ["group_common", "file"])

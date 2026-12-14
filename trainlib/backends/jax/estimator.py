@@ -1,4 +1,4 @@
-"""NNX estimators implementing the common model contract."""
+"""Base class for trainable ``jax`` models."""
 
 from abc import ABCMeta, abstractmethod
 
@@ -19,17 +19,13 @@ from trainlib.objective import (
 
 
 class _ModuleMeta(type(nnx.Module), ABCMeta):
-    """Combine NNX construction with abstract estimator methods."""
+    """NNX abstract estimator metaclass."""
 
 
 class JaxEstimator[D: ObjectiveData](
     nnx.Module, Estimator[D, Array], metaclass=_ModuleMeta
 ):
-    """NNX model whose forward pass consumes objective data.
-
-    Store trainable arrays as nnx.Param and other evolving state as NNX
-    Variables. Subclasses implement __call__ using ordinary NNX operations.
-    """
+    """JAX ``Estimator`` base class."""
 
     @abstractmethod
     def __call__(self, data: D) -> tuple[Array, ...]: ...
@@ -52,7 +48,7 @@ class SupervisedJaxEstimator[D: SupervisedObjectiveData[Array, Array]](
 class AdversarialJaxEstimator[D: SupervisedObjectiveData[Array, Array]](
     SupervisedJaxEstimator[D], AdversarialEstimator[D, Array]
 ):
-    """An NNX estimator with two registered submodels."""
+    """NNX adversarial model base with two component submodels."""
 
     def __init__(
         self, estimator_a: JaxEstimator, estimator_b: JaxEstimator

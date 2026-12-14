@@ -1,4 +1,4 @@
-"""Multilayer perceptron for NNX estimators."""
+"""JAX-based multi-layer perceptron."""
 
 from collections.abc import Callable, Sequence
 
@@ -11,7 +11,7 @@ from trainlib.backends.jax.estimator import SupervisedJaxEstimator
 
 
 class MLP[D: SupervisedObjectiveData[Array, Array]](SupervisedJaxEstimator[D]):
-    """Linear output head over configurable hidden layers."""
+    """Base multi-layer perceptron (MLP) architecture from JAX constructs."""
 
     def __init__(
         self,

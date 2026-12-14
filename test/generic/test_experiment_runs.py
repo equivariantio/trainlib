@@ -17,6 +17,9 @@ class ValueConfig(RunConfig, total=False):
 
 
 class ValueRun(Run[ValueConfig]):
+    def seed_backend(self, seed: int) -> None:
+        pass
+
     def execute(
         self,
         directory,
@@ -94,6 +97,45 @@ def test_run_store_checks_expected_specs_before_filtering(tmp_path):
         ValueError, match="not registered with this configuration"
     ):
         store.select(variants=["first"], verify=[first, changed])
+
+
+def test_partial_analysis_uses_only_completed_attempts(tmp_path):
+    experiment = Experiment(
+        tmp_path,
+        {
+            name: RunGroup(ValueRun, common={"value": 1.0})
+            for name in ("ready", "failed", "pending")
+        },
+    )
+    store = experiment.runstore
+    ready = experiment.runs["ready/default-0"]
+    failed = experiment.runs["failed/default-0"]
+    pending = experiment.runs["pending/default-0"]
+    records = RecordIndex()
+    with store.session([ready, failed, pending]):
+        with store.attempt(ready) as attempt:
+            store.save(attempt, records, {"test": {"value": 1.0}})
+            write_progress(attempt, records, None, None)
+        with pytest.raises(RuntimeError, match="failed after saving scores"):
+            with store.attempt(failed) as attempt:
+                store.save(attempt, records, {"test": {"value": 99.0}})
+                write_progress(attempt, records, None, None)
+                raise RuntimeError("failed after saving scores")
+
+    options = dict(plots=False, progress=False, regenerate_runs=False)
+    with pytest.raises(ValueError, match="Incomplete runs"):
+        experiment.analyze(**options)
+
+    summary = experiment.analyze(allow_partial=True, **options)
+    assert set(summary["missing_runs"]) == {
+        store.run_key(failed),
+        store.run_key(pending),
+    }
+    filtered = experiment.analyze(run_groups=["ready"], **options)
+    assert summary["rows"] == filtered["rows"]
+    (row,) = summary["rows"]
+    assert row["variant"] == ready["variant"] and row["mean"] == 1.0
+    assert not filtered["missing_runs"]
 
 
 def test_resume_retains_pending_specs_and_completed_attempts(tmp_path):

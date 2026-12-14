@@ -93,7 +93,7 @@ def read_reference(
 
 
 def _overlay_reference(base: Any, override: Any) -> Any:
-    """Overlay unresolved config mappings without consuming Run directives."""
+    """Overlay unresolved config mappings."""
     if not isinstance(base, dict) or not isinstance(override, dict):
         return deepcopy(override)
 

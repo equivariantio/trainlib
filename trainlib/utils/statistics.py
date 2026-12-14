@@ -65,9 +65,9 @@ def summarize(
 ) -> dict[str, Any]:
     """Compute equal-weight run means, sample SD, and percentile CIs.
 
-    Each observation has variant/scope/metric/seed/value. Exactly one finite
-    scalar per key and seed is required, and SDs/CIs aren't
-    computed for single-run groups.
+    Each observation contains variant/scope/metric/seed/value. Exactly one
+    finite scalar per key and seed is required, and SDs/CIs aren't computed for
+    single-run groups.
     """
     if not 0 < confidence < 1 or resamples < 1:
         raise ValueError("Require 0 < confidence < 1 and positive resamples")

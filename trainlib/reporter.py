@@ -106,7 +106,7 @@ class Reporter[D: ObjectiveData, O]:
         summarize_every: int,
         start_position: int,
     ) -> ReportingSession[D, O]:
-        """Assemble session state and register any resources for cleanup."""
+        """Construct session state and register any resources for cleanup."""
         return ReportingSession(
             self, name, output, summarize_every, start_position
         )
@@ -191,7 +191,7 @@ class ReportingSession[D: ObjectiveData, O]:
             self.output.advance(loss, name=self.reporter.run_label)
 
     def observe_batch(self, batch: D, estimator: Estimator[D, Any]) -> None:
-        """Optionally inspect a representative batch during evaluation."""
+        """Inspect a batch during evaluation."""
 
     def training_started(
         self,

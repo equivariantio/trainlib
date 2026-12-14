@@ -5,7 +5,7 @@ from torch import nn, Tensor
 
 
 class CrossAttentionBlock(nn.Module):
-    """Pre-LN cross attention with a tokenwise FFN.
+    """Pre-LN cross attention with a token-wise fully connected net.
 
     - inputs have batch shapes [batch, tokens, width]
     - query/context lengths may differ

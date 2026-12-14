@@ -15,7 +15,7 @@ from trainlib.console.training import TrainingView
 
 
 class ConsoleDisplay(TrainingView):
-    """Publish training progress while retaining producer-owned timing state."""
+    """Manager for training progress state and views in the console."""
 
     def __init__(
         self,

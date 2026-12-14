@@ -7,6 +7,14 @@ from trainlib.run_group import RunGroup
 from trainlib.utils.config import merge_config
 
 
+class ExampleRun(Run):
+    def seed_backend(self, seed: int) -> None:
+        pass
+
+    def execute(self, directory, **kwargs):
+        raise NotImplementedError
+
+
 def test_merge_inherits_mappings_but_replaces_lists_and_null() -> None:
     base = {
         "model": {"name": "mlp", "kwargs": {"widths": [8, 8], "bias": True}}
@@ -37,10 +45,6 @@ def test_replacement_clears_and_resolves_without_inheritance() -> None:
 
 
 def test_seed_expansion_preserves_replacement_until_common_merge() -> None:
-    class ExampleRun(Run):
-        def execute(self, directory, **kwargs):
-            raise NotImplementedError
-
     variants = {"small": {"model": {"$replace": {"name": "new"}}}}
     common = {"model": {"name": "old", "kwargs": {"old_only": True}}}
     runs = RunGroup(ExampleRun, variants, common=common).expand(
@@ -99,10 +103,6 @@ def test_toml_and_json_examples_match() -> None:
 
 
 def test_observation_inputs_are_copied_into_each_run():
-    class ExampleRun(Run):
-        def execute(self, directory, **kwargs):
-            raise NotImplementedError
-
     observations = {"count": 12}
     group = RunGroup(
         ExampleRun, {"normal": {}, "larger": {"observations": {"count": 24}}}

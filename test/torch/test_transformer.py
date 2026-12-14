@@ -3,14 +3,11 @@
 import torch
 import pytest
 
-from trainlib.backends.torch.estimators import (
-    estimator_map,
-    SequenceTransformer,
-)
+from trainlib.backends.torch.estimators import estimator_map
 
 
 def model(**kwargs):
-    return SequenceTransformer(
+    return estimator_map["sequence_transformer"](
         input_dim=3,
         output_dim=2,
         d_model=8,
@@ -19,10 +16,6 @@ def model(**kwargs):
         dropout=0,
         **kwargs,
     ).eval()
-
-
-def test_registered():
-    assert estimator_map["sequence_transformer"] is SequenceTransformer
 
 
 @pytest.mark.parametrize("pooling", ["last", "first", "mean", "none"])

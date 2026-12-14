@@ -1,4 +1,4 @@
-"""Compact metric tables shared by console views and tabulators."""
+"""Compact metric tables for console views and tabulators."""
 
 from math import isfinite
 from typing import Any
@@ -17,7 +17,7 @@ def compact_table(
     row_styles: Mapping[str, str] | None = None,
     label_styles: Mapping[str, str] | None = None,
 ) -> Table:
-    """Fit decimal-aligned numeric cells in provided width constraints."""
+    """Fit decimal-aligned numeric cells in the given width constraints."""
     table = Table(title=title, box=None, padding=(0, 1), expand=False)
     index = [str(value) for value in frame.index]
     first = min(12, max([len(frame.index.name or "epoch"), *map(len, index)]))

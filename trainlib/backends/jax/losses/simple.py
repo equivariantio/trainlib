@@ -1,4 +1,4 @@
-"""Single-stage JAX losses over per-example or per-target criteria."""
+"""Single-stage JAX loss strategies."""
 
 from abc import abstractmethod
 from math import prod
@@ -36,6 +36,7 @@ class SimpleJaxLoss[D: ObjectiveData, E: JaxEstimator](JaxLoss[D, E]):
         """Construct simple JAX loss."""
         if (criterion is None) == (loss_comp is None):
             raise ValueError("Specify one of criterion or loss_comp")
+
         if loss_comp is not None:
             if reduction is not None:
                 raise ValueError("Set the component reduction in loss_kwargs")
@@ -57,6 +58,7 @@ class SimpleJaxLoss[D: ObjectiveData, E: JaxEstimator](JaxLoss[D, E]):
 
         if reduction not in (None, "mean", "sum"):
             raise ValueError("Simple JAX loss expects mean or sum reduction")
+
         assert criterion is not None
         self.reduction = "mean" if reduction is None else reduction
         self.criterion = criterion
@@ -72,8 +74,10 @@ class SimpleJaxLoss[D: ObjectiveData, E: JaxEstimator](JaxLoss[D, E]):
         values = self._values(data, estimator)
         if isinstance(self.criterion, JaxLossComp):
             return (values,)
+
         if values.shape != self._value_shape(data) or not values.size:
             raise ValueError("Criterion returned an unexpected loss shape")
+
         value = (
             jnp.mean(values) if self.reduction == "mean" else jnp.sum(values)
         )

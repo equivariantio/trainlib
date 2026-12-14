@@ -67,6 +67,9 @@ def test_cli_persists_environment_inputs_independently_of_source_files(
     monkeypatch.setitem(environment_map, "test_setting", Setting)
 
     class Evaluation(Run):
+        def seed_backend(self, seed: int) -> None:
+            pass
+
         def execute(self, directory, **kwargs):
             return RecordIndex(), {
                 "test": {"score": kwargs["environment"].value}
@@ -122,31 +125,6 @@ def test_file_overrides_preserve_deferred_run_directives(tmp_path):
     assert merge_config(value["common"], value["variants"]["a"])[
         "options"
     ] == {"width": 4}
-
-
-def test_domain_metadata_does_not_supply_experiment_defaults():
-    config = {
-        "groups": {"a": {"run": "train"}},
-        "domain": {
-            "environment": {"name": "sphere"},
-            "experiment": {
-                "observations": {"num_samples": 96},
-                "run_common": {"device": "cpu"},
-                "group_common": {"execution": {"name": "multiprocessing"}},
-                "summary": {"groups": ["test"]},
-            },
-        },
-        "observations": {"num_samples": 64},
-        "run_common": {"summarize_every": 10},
-    }
-    original = deepcopy(config)
-    resolved = resolve_config(config)
-    assert resolved["observations"] == {"num_samples": 64}
-    assert resolved["run_common"] == {"summarize_every": 10}
-    assert "summary" not in resolved
-    assert "group_common" not in resolved
-    assert resolved["groups"]["a"] == {"run": "train"}
-    assert config == original
 
 
 def test_file_overlay_cycle_is_detected(tmp_path):

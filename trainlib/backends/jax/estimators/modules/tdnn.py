@@ -1,4 +1,4 @@
-"""Time-delay convolution on channel-last NNX sequences."""
+"""JAX-based TDNN module."""
 
 from jax import Array
 from flax import nnx
@@ -7,7 +7,7 @@ from trainlib.estimators.sequence import temporal_receptive_field
 
 
 class TDNNLayer(nnx.Module):
-    """Apply a weight-normalized dilated convolution over time."""
+    """Time delay NN layer with weight-normalized dilated convolutions."""
 
     def __init__(
         self,

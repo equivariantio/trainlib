@@ -1,4 +1,4 @@
-"""Base class for trainable models.
+"""Base class for trainable ``torch`` models.
 
 Development note:
 
@@ -69,7 +69,7 @@ logger: logging.Logger = logging.getLogger(__name__)
 class TorchEstimator[D: ObjectiveData](
     nn.Module, Estimator[D, Tensor], metaclass=ABCMeta
 ):
-    """Estimator base class.
+    """Torch ``Estimator`` base class.
 
     The base class is generic to a type ``D``, bound by the barebones
     `ObjectiveData`, that reflects the batch dictionary structure for model

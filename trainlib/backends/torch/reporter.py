@@ -23,7 +23,11 @@ if TYPE_CHECKING:
 
 
 class TorchReporter[D: ObjectiveData, O](Reporter[D, O]):
-    """Include TensorBoard scalars, run metadata, and optional model graphs."""
+    """Specialized torch Reporter.
+
+    Designed to help with handling TensorBoard scalars, run metadata, and
+    optional model graphs.
+    """
 
     def __init__(
         self,
@@ -71,7 +75,7 @@ class TorchReporter[D: ObjectiveData, O](Reporter[D, O]):
 
 
 class TorchReportingSession[D: ObjectiveData, O](ReportingSession[D, O]):
-    """Write one session's graph and incremental scalar records."""
+    """Write a session's graph and scalar records."""
 
     def __init__(
         self,

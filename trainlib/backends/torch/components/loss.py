@@ -1,4 +1,11 @@
-"""PyTorch criteria exposed as loss components."""
+"""Explicitly exposed and registered PyTorch loss components.
+
+The current strategy here is to intentionally import and wrap those loss
+structures and names that we want to make available as config registry targets.
+We *could* hook into the entire ``torch.nn`` subpackage, but it becomes
+challenging to verify type shapes short of bringing objects into the nominal
+hierarchies.
+"""
 
 from typing import cast, Unpack
 

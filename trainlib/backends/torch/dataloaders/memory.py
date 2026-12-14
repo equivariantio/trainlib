@@ -1,4 +1,4 @@
-"""Native Torch batching with shared objective matching."""
+"""``torch`` DataLoader nominal overrides."""
 
 from collections.abc import Sequence
 

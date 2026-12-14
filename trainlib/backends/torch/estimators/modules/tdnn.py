@@ -1,3 +1,5 @@
+"""Torch-based TDNN module."""
+
 import logging
 
 import torch.nn.functional as F
@@ -12,7 +14,7 @@ logger: logging.Logger = logging.getLogger(__name__)
 class TDNNLayer(nn.Module):
     """Time delay neural network layer.
 
-    Built on torch Conv1D layers, with additional support for automatic
+    Built on ``torch`` Conv1D layers, with additional support for automatic
     padding.
     """
 

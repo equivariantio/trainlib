@@ -16,13 +16,13 @@ class TorchLossKwargs(LossKwargs, total=False):
 
 
 class TorchLossComp[**P](nn.Module, LossComp[P, Tensor]):
-    """Wrap a native criterion and register it as a child module."""
+    """Wrap a native ``torch`` loss and register it as a child module."""
 
     component: nn.Module
 
     @abstractmethod
     def __init__(self, **kwargs: Unpack[TorchLossKwargs]) -> None:
-        """Initialize module state before registering the native criterion."""
+        """Initialize module state and ``LossComp`` parent structure."""
         super().__init__()
 
     @property

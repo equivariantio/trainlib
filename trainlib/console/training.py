@@ -22,7 +22,7 @@ class TrainingView(ConsoleView):
     """Display management for live updating console outputs.
 
     This object is the primary construct used for controlling textual reporting
-    to the console. Previously ``Reporter`` sessions worked with ``tqdm``
+    to the console. Previously, ``Reporter`` sessions worked with ``tqdm``
     progress bars and mostly wrote ``Tabulator`` text directly, piling up in
     the terminal for long runs. ``ConsoleDisplay`` centralizes management for
     this textual output and supports live updating console regions.
@@ -193,6 +193,7 @@ class TrainingView(ConsoleView):
         window = self.windows.get(name)
         if window is None:
             return None
+
         start, end = window
         return start, time() if end is None else end
 
@@ -215,9 +216,9 @@ class TrainingView(ConsoleView):
             run_name = name or self.run_name or "run"
             self.started.setdefault(run_name, monotonic())
             self.windows.setdefault(run_name, (time(), None))
+
         self.phase, self.total, self.count, self.loss = label, total, 0, None
         self.details[name or self.run_name or "run"] = [label, 0, total]
-
         self._changed(force=True)
 
     def advance(self, loss: float | None = None, *, name: str = "") -> None:
@@ -271,6 +272,7 @@ class TrainingView(ConsoleView):
                 finished = (end, changed)
                 completed[name] = finished
                 completed[group] = max(completed.get(group, (0, 0)), finished)
+
         return preview_rows(rows, self.preview, completed_order=completed)
 
     def _group_rows(self) -> list[tuple[str, str]]:
@@ -379,9 +381,9 @@ class TrainingView(ConsoleView):
 
         The core groups and their progress representations are:
 
-        - Experiment; dots are run groups
-        - Run groups; dots are individual runs
-        - Runs; dots are session epochs
+        - Experiment: dots are run groups
+        - Run groups: dots are individual runs
+        - Runs: dots are session epochs
         """
         return dots(states, self._dimensions()[1], self._active_style())
 
@@ -672,10 +674,12 @@ class TrainingView(ConsoleView):
     def restore(self, state):
         for name in self._state_fields:
             setattr(self, name, state["fields"][name])
+
         if state["tables_version"] != self._tables_version:
             self._tables_version = state["tables_version"]
             self._table_data = state["tables"]
             self.tables = self._decode_tables()
+
         if state["results_version"] != self._results_version:
             self._results_version = state["results_version"]
             self._prepare_metrics()
@@ -686,9 +690,10 @@ class TrainingView(ConsoleView):
             value = frame.to_dict(orient="split")
             value["index_name"] = frame.index.name
             encoded[str(name)] = value
+
         return encoded
 
-    def _decode_tables(self):
+    def _decode_tables(self) -> dict[str, pd.DataFrame]:
         tables = {}
         for name, value in self._table_data.items():
             frame = pd.DataFrame(
@@ -696,7 +701,8 @@ class TrainingView(ConsoleView):
             )
             frame.index.name = value["index_name"]
             tables[name] = frame
+
         return tables
 
-    def _changed(self, *, force=False):
-        """Publishing hook supplied by the producer-side display facade."""
+    def _changed(self, *, force: bool = False) -> None:
+        """Publishing hook supplied by the producer-side displays."""

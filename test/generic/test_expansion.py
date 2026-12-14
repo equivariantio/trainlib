@@ -11,6 +11,9 @@ from trainlib.utils.config import expansion_axes, expansion_choices
 
 
 class ExampleRun(Run):
+    def seed_backend(self, seed: int) -> None:
+        pass
+
     def execute(self, directory, **kwargs):
         raise NotImplementedError
 

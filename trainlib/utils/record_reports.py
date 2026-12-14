@@ -5,11 +5,16 @@ operations, outside of larger reads/writes for the full record store.
 """
 
 from json import JSONDecodeError
-from typing import Any
+from typing import Any, cast, Literal, TypedDict
 from pathlib import Path
 from collections.abc import Iterable
 
-from trainlib.record import RecordIndex, ReportIndex, RecordProcessor
+from trainlib.record import (
+    RecordIndex,
+    ReportIndex,
+    MetricHistory,
+    RecordProcessor,
+)
 from trainlib.channel import Channel
 from trainlib.utils.artifacts import (
     read_json,
@@ -17,6 +22,17 @@ from trainlib.utils.artifacts import (
     read_records,
     write_records,
 )
+
+type _JSONMetricHistory = dict[str, dict[str, dict[str, dict[str, float]]]]
+
+
+class _SavedHistory(TypedDict):
+    schema: Literal[1]
+    archive: dict[str, int]
+    final: dict[str, int]
+    metrics: _JSONMetricHistory
+    last_session: str | None
+    epochs: int
 
 
 def _signature(path: Path) -> dict[str, int]:
@@ -55,7 +71,7 @@ def write_record_reports(path: Path, records: RecordIndex) -> ReportIndex:
     )
 
 
-def _saved_history(path: Path):
+def _saved_history(path: Path) -> _SavedHistory | None:
     try:
         history = read_json(path.with_name("metric-history.json"))
         current = (
@@ -67,17 +83,20 @@ def _saved_history(path: Path):
     except (FileNotFoundError, JSONDecodeError):
         return None
 
-    return history if current else None
+    return cast(_SavedHistory, history) if current else None
 
 
-def _restore_epochs(history):
-    for groups in history.values():
-        for metrics in groups.values():
-            for name, values in metrics.items():
-                metrics[name] = {
-                    int(epoch): value for epoch, value in values.items()
-                }
-    return history
+def _restore_epochs(history: _JSONMetricHistory) -> MetricHistory:
+    return {
+        session: {
+            group: {
+                metric: {int(epoch): value for epoch, value in values.items()}
+                for metric, values in metrics.items()
+            }
+            for group, metrics in groups.items()
+        }
+        for session, groups in history.items()
+    }
 
 
 def read_record_reports(

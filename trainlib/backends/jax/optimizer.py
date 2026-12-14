@@ -1,4 +1,4 @@
-"""Optimizer strategies constructing NNX/Optax components."""
+"""Nominal NNX/Optax optimizer base."""
 
 import optax
 from jax import Array
@@ -13,12 +13,7 @@ from trainlib.backends.jax.estimator import JaxEstimator
 class JaxOptimizer[D: ObjectiveData, E: JaxEstimator](
     Optimizer[E, Loss[D, E, Array], nnx.Optimizer]
 ):
-    """Build one NNX optimizer per loss stage after model placement.
-
-    Subclasses implement build_components. Optax transformations supply
-    updates, clipping, and schedules; each component's wrt filter also
-    determines the variables differentiated for its stage.
-    """
+    """JAX optimizer template built around an ``Estimator`` structure."""
 
     def _prepare_optimizer(
         self,

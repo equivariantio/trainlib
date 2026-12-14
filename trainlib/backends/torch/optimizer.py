@@ -1,3 +1,5 @@
+"""Nominal ``torch`` optimizer base."""
+
 from typing import Any, Unpack, TypedDict
 from collections.abc import Callable
 

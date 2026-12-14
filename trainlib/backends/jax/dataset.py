@@ -1,4 +1,4 @@
-"""Example dataset backed by JAX arrays."""
+"""Example dataset using JAX arrays."""
 
 import numpy as np
 from jax import Array, random

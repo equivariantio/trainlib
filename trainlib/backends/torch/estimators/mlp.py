@@ -14,7 +14,7 @@ logger: logging.Logger = logging.getLogger(__name__)
 class MLP[D: SupervisedObjectiveData[Tensor, Tensor]](
     SupervisedTorchEstimator[D]
 ):
-    """Base multi-layer perceptron (MLP) architecture."""
+    """Base multi-layer perceptron (MLP) architecture from Torch constructs."""
 
     def __init__(
         self,
@@ -81,9 +81,6 @@ class MLP[D: SupervisedObjectiveData[Tensor, Tensor]](
         x = self._net(inputs)
 
         return (x,)
-
-    def epoch_step(self) -> None:
-        return None
 
     def log_arch(self) -> None:
         super().log_arch()

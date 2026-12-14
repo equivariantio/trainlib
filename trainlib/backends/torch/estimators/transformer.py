@@ -1,4 +1,4 @@
-"""Transformer encoder for fixed-length sequence regression."""
+"""Transformer encoder for supervised sequence prediction."""
 
 from typing import Literal
 
@@ -167,6 +167,7 @@ class SequenceTransformer[D: SequenceObjectiveData](
             if padding is not None:
                 prediction = prediction.masked_fill(padding.unsqueeze(-1), 0)
             return (prediction,)
+
         if self.pooling == "first":
             pooled = hidden[:, 0]
         elif self.pooling == "mean":

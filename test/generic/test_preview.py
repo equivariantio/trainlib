@@ -16,6 +16,9 @@ from trainlib.cli.experiment import prepare_experiment
 
 
 class PreviewRun(Run):
+    def seed_backend(self, seed: int) -> None:
+        pass
+
     def execute(self, directory, **kwargs):
         raise AssertionError("Preview attempted execution")
 

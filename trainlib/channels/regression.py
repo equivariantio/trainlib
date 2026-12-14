@@ -44,7 +44,7 @@ class RegressionChannel(
     ) -> dict[str, float]:
         """Compute MSE/MAE over all elements and R² over the complete dataset.
 
-        At least two samples are required for R², is averaged uniformly over
+        At least two samples are required for R², and it's averaged uniformly over
         output columns (not batches).
         """
         actual, predicted = cls.prediction_pair(values)
@@ -70,7 +70,7 @@ class RegressionChannel(
         cls,
         observations: Iterable[RegressionObservation],
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Join batches in sample order, preserving all output columns."""
+        """Join batches in sample order and preserve output columns."""
         batches = list(observations)
         if not batches:
             raise ValueError("Cannot summarize empty regression observations")

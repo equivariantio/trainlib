@@ -8,7 +8,7 @@ type R = float
 
 
 class DurationChannel(ReportableChannel[V, V, R]):
-    """Elapsed epoch durations, summed over selected records."""
+    """Channel for tracking epoch duration records."""
 
     name = "epoch_duration"
 

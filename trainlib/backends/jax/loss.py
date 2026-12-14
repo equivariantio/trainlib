@@ -18,7 +18,7 @@ class JaxLossKwargs(LossKwargs, total=False):
 
 
 class JaxLossComp[**P](nnx.Module, LossComp[P, Array], metaclass=_ModuleMeta):
-    """NNX criterion with a shared reduction and reporting contract."""
+    """Wrap a native ``jax`` loss and register it as a child module."""
 
     def __init__(self, **kwargs: Unpack[JaxLossKwargs]) -> None:
         self.reduction = kwargs.get("reduction", "mean")

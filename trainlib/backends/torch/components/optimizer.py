@@ -1,4 +1,4 @@
-"""PyTorch optimizers available to run configurations."""
+"""PyTorch optimizers registered for run configurations."""
 
 from torch.optim import SGD, Adam, AdamW, Optimizer
 

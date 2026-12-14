@@ -1,4 +1,4 @@
-"""Run wiring for in-package training loops with PyTorch."""
+"""Run specialization for in-package training loops with PyTorch."""
 
 from typing import Any
 from pathlib import Path

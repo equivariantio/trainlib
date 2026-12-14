@@ -133,11 +133,7 @@ def construct_data(
     num_samples: int | None = None,
     seed: int = 0,
 ) -> tuple[DataLoader, dict[str, DataLoader]]:
-    """Construct a training loader and named evaluation loaders.
-
-    Accepts prepared data configuration. The caller owns seeding; evaluation
-    loaders neither shuffle nor drop samples.
-    """
+    """Construct a training loader and named evaluation loaders."""
 
     def dataset_from(component: Component | str) -> BatchedDataset:
         if isinstance(component, str):

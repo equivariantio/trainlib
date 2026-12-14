@@ -11,7 +11,7 @@ from trainlib.backends.jax.optimizer import JaxOptimizer
 class SimpleJaxOptimizer[D: ObjectiveData, E: JaxEstimator](
     JaxOptimizer[D, E]
 ):
-    """Initialize one optimizer component after binding the estimator."""
+    """Simple ``Loss`` constructing a JAX criterion."""
 
     def __init__(
         self,
@@ -24,5 +24,5 @@ class SimpleJaxOptimizer[D: ObjectiveData, E: JaxEstimator](
         self.wrt = wrt
 
     def build_components(self) -> tuple[nnx.Optimizer]:
-        """Build the NNX optimizer for the requested parameter filter."""
+        """Build the NNX optimizer using the instance parameter filter."""
         return (self._prepare_optimizer(self.transformation, wrt=self.wrt),)

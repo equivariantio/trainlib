@@ -181,6 +181,9 @@ def test_empty_report_and_corrupt_history_rebuild(tmp_path):
 
 
 class SavedRun(Run):
+    def seed_backend(self, seed: int) -> None:
+        pass
+
     def execute(self, *args, **kwargs):
         raise AssertionError("Record report checks never execute training")
 

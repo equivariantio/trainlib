@@ -13,6 +13,9 @@ from trainlib.experiment import Experiment
 
 
 class ReportRun(Run):
+    def seed_backend(self, seed: int) -> None:
+        pass
+
     def execute(
         self,
         directory,

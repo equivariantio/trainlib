@@ -1,4 +1,11 @@
-"""JAX implementations of the standard loss components."""
+"""JAX implementations of the standard loss components.
+
+Like with the ``torch`` backend components, we explicitly import and wrap
+JAX/FLAX-provided loss implementations where possible to make registry and
+typing more explicit. Those losses provided by PyTorch that *aren't* available
+out-of-the-box from JAX are implemented from a few local primitives that ensure
+we have uniform offerings across backends.
+"""
 
 from abc import abstractmethod
 from typing import Unpack

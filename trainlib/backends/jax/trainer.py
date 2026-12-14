@@ -1,4 +1,4 @@
-"""Backend orchestration for staged NNX/Optax training."""
+"""Backend orchestration for NNX/Optax training."""
 
 import pickle
 from copy import deepcopy
@@ -24,15 +24,16 @@ from trainlib.backends.jax.estimator import JaxEstimator
 
 
 class JaxTrainer[D: ObjectiveData, E: JaxEstimator, I, O](
-    Trainer[D, E, I, Array, O, nnx.Optimizer]
+    Trainer[D, E, I, O, Array, nnx.Optimizer]
 ):
-    """Run Python loss flows with an NNX gradient/update per stage.
+    """Specialized ``jax``-based ``Trainer``.
 
-    Batch flows run eagerly unless jit_batch is enabled. Reporting and
-    finite-value checks run afterward on the host; failed checks do not roll
-    back parameter updates. The current update contract targets estimator
-    variables; loss-owned trainable variables need a later
-    extension that passes their graph explicitly into differentiation.
+    Note that compute flows run eagerly unless ``jit_batch`` is enabled.
+    Reporting and finite-value checks are then configured to run afterward on
+    the host device.
+
+    Note: trainable variables from loss may need attention in order to factor
+    their graph explicitly into differentiation.
     """
 
     checkpoint_suffix = ".pkl"
@@ -51,11 +52,12 @@ class JaxTrainer[D: ObjectiveData, E: JaxEstimator, I, O](
         *,
         jit_batch: bool = False,
     ) -> None:
-        """Initialize components before shared Trainer setup.
+        """Instantiate a ``JaxTrainer`` instance.
 
-        jit_batch compiles the shared batch flow with nnx.jit. Plain losses
-        used with JIT must be hashable and have static configuration. Both modes
-        use the same stage hooks and report after the entire flow completes.
+        With ``jit_batch`` enabled, ``nnx.jit`` will be used to compile the
+        shared batch flow (provided the given losses are hashable and have
+        static configuration). Both modes use the same stage hooks and report
+        after the entire loss/optimization sequence completes.
         """
         super().__init__(
             estimator,
@@ -72,7 +74,7 @@ class JaxTrainer[D: ObjectiveData, E: JaxEstimator, I, O](
             self._compile_batch_flow()
 
     def _compile_batch_flow(self) -> None:
-        """Compile the shared flow for graph losses and plain strategies."""
+        """Compile the batch flow for graph losses and optimizer updates."""
         flow = type(self)._execute_flow
         graph_flow = nnx.jit(flow, static_argnames=("train",))
         static_flow = nnx.jit(flow, static_argnames=("objective", "train"))
@@ -107,7 +109,7 @@ class JaxTrainer[D: ObjectiveData, E: JaxEstimator, I, O](
         }
 
     def _nodes(self) -> dict[str, nnx.Module]:
-        """Collect registered state, preserving graph sharing."""
+        """Collect registered state."""
         return {"estimator": self.estimator, **self._loss_nodes()}
 
     def _prepare(self) -> None:
@@ -162,6 +164,9 @@ class JaxTrainer[D: ObjectiveData, E: JaxEstimator, I, O](
         if value.ndim != 0 or not np.isfinite(np.asarray(value)).item():
             raise ValueError("Loss must produce a finite scalar JAX array")
 
+    # ty doesn't recognize an equivalent TypeVarTuple signature for LossStage.
+    # That is, the provided LossStage type specialization is consistent with
+    # the Trainer specialization, but ty incorrectly flags variadic overrides.
     @staticmethod
     def _train_batch[**P, *Q](  # ty: ignore[incompatible-method-override]
         batch_data: D,
@@ -207,7 +212,7 @@ class JaxTrainer[D: ObjectiveData, E: JaxEstimator, I, O](
         return dict(self._nodes(), optimizers=self.optimizer.components)
 
     def _capture_state(self) -> dict[str, Any]:
-        """Copy all registered variables, including RNG and optimizer state."""
+        """Capture registered variables, including RNG and optimizer state."""
         nodes = self._checkpoint_nodes()
         return {
             "variables": deepcopy(jax.device_get(nnx.state(nodes))),
@@ -238,11 +243,11 @@ class JaxTrainer[D: ObjectiveData, E: JaxEstimator, I, O](
     def _write_checkpoint(
         self, path: Path, checkpoint: dict[str, Any]
     ) -> None:
-        """Persist state for reconstruction with matching Python definitions."""
+        """Write a restorable checkpoint to disk."""
         write_bytes(
             path, pickle.dumps(checkpoint, protocol=pickle.HIGHEST_PROTOCOL)
         )
 
     def _read_checkpoint(self, path: Path) -> dict[str, Any]:
-        """Load a trusted local checkpoint; pickle is not an interchange format."""
+        """Load a local checkpoint."""
         return pickle.loads(path.read_bytes())

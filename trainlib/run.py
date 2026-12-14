@@ -57,7 +57,7 @@ class DataConfig(TypedDict, total=False):
 
 
 class RunConfig(TypedDict, total=False):
-    """Serializable identity of a single independently reportable trial."""
+    """Serializable identity of a single reportable trial."""
 
     name: str
     run_group: str
@@ -73,18 +73,14 @@ class RunConfig(TypedDict, total=False):
 class Run[C: RunConfig](ABC):
     """A seeded unit of work representing an evaluation process.
 
-    Runs are considered "atomic" in that they should embody an individual
-    element of a RunGroup. It's at this level that individual seeds are made
-    concrete, so Runs shouldn't attempt to do anything beyond the scope of an
-    identifiable trial
-
-    Initialization prepares serializable configuration only. Component and
-    dataset creation belongs in execute (or a construction method it calls).
-    RunGroup applies the seed before execution; returned records and scores
-    are persisted by the group, independently of the execution strategy.
+    ``Runs`` are considered "atomic" in that they should embody an individual
+    element of a ``RunGroup``. It's at this level that individual seeds are
+    made concrete, so ``Runs`` shouldn't attempt to do anything beyond the
+    scope of an identifiable trial.
     """
 
     def __init__(self, config: C) -> None:
+        """Construct a ``Run`` instance from a ``RunConfig``."""
         self.config = self.prepare(config)
 
     def prepare(self, config: C) -> C:
@@ -135,23 +131,26 @@ class Run[C: RunConfig](ABC):
         return cast(C, values)
 
     def channels(self) -> Iterable[type[Channel[Any, Any]]]:
-        """Channels required to reload this run's records without execution."""
+        """Channels used by the run's records."""
         return ()
 
+    @abstractmethod
     def seed_backend(self, seed: int) -> None:
         """Optionally seed a backend that uses global random state."""
+        ...
 
     @classmethod
     def configure_worker(cls, threads: int) -> None:
-        """Optionally configure the backend before building a spawned run."""
+        """Optionally configure the backend before run construction."""
+        return None
 
     def preserve_backend_rng(self) -> AbstractContextManager[None]:
-        """Optionally preserve backend RNGs around data preparation."""
+        """Optionally preserve backend RNGs."""
         return nullcontext()
 
     @contextmanager
     def preserve_rng_state(self) -> Generator[None]:
-        """Isolate preparation draws from the run's global RNG streams."""
+        """Isolate preparation randomness from the run's global RNG streams."""
         with preserve_host_rng_state(), self.preserve_backend_rng():
             yield
 
@@ -223,6 +222,7 @@ class RunStore[R: RunConfig]:
         *,
         metadata: Mapping[str, Any] | None = None,
     ) -> None:
+        """Construct a ``RunStore``."""
         self.output = Path(output).resolve()
         self.metadata = json.loads(
             json.dumps(dict(metadata or {}), allow_nan=False)

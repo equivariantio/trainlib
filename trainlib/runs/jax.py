@@ -1,4 +1,4 @@
-"""Run wiring for in-package training loops with JAX and Flax NNX."""
+"""Run specialization for in-package training loops with JAX and Flax NNX."""
 
 from typing import Any, cast
 from functools import partial, cached_property
@@ -35,6 +35,9 @@ class JaxTrainRun(TrainRun):
     """Construct and execute a training run with NNX components."""
 
     config_type = JaxTrainRunConfig
+
+    def seed_backend(self, seed: int) -> None:
+        """JAX receives its seed through explicit RNG keys."""
 
     @cached_property
     def registries(self) -> Mapping[str, Mapping[str, Callable[..., Any]]]:
@@ -86,6 +89,7 @@ class JaxTrainRun(TrainRun):
             return construct_component(
                 component, registry, field, rngs=jax_rngs(run["seed"])
             )
+
         if field == "optimizer":
             description = cast(
                 Component, component["kwargs"].get("transformation")
@@ -99,6 +103,7 @@ class JaxTrainRun(TrainRun):
             return construct_component(
                 component, registry, field, transformation=transformation
             )
+
         return construct_component(component, registry, field, loss_comp_map)
 
     def build_trainer(self, **kwargs: Any) -> Trainer:
@@ -107,4 +112,5 @@ class JaxTrainRun(TrainRun):
         jit_batch = self.config.get("jit_batch", False)
         if not isinstance(jit_batch, bool):
             raise ValueError("jit_batch must be a boolean")
+
         return JaxTrainer(**kwargs, jit_batch=jit_batch)

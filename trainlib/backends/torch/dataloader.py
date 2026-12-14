@@ -1,9 +1,10 @@
 """Objective batch mapping over PyTorch's data-loading implementation."""
 
-from typing import Unpack
+from typing import cast, Unpack
 from collections.abc import Iterator
 
 from torch.utils.data import DataLoader as NativeDataLoader
+from torch.utils.data import TensorDataset
 from domainlib.dataset import BatchedDataset
 
 from trainlib.objective import ObjectiveData
@@ -12,13 +13,15 @@ from trainlib.backends.torch.type import LoaderKwargs
 
 
 class TorchDataLoader[B, D: ObjectiveData](DataLoader[B, D]):
-    """Keep Torch collation, samplers and workers available to Torch loaders."""
+    """Wrapped torch DataLoader providing a native data loader passthrough."""
 
     def __init__(
         self, dataset: BatchedDataset, **kwargs: Unpack[LoaderKwargs]
     ) -> None:
         super().__init__(dataset)
-        self._dataloader = NativeDataLoader(dataset, **kwargs)
+        self._dataloader = NativeDataLoader(
+            cast(TensorDataset, dataset), **kwargs
+        )
 
     def __len__(self) -> int:
         return len(self._dataloader)

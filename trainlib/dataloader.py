@@ -140,7 +140,7 @@ def collate_numpy(items: list[Any]) -> Any:
 
 
 class MemoryDataLoader[I, B, D: ObjectiveData](DataLoader[B, D]):
-    """Standard in-memory DataLoader with default NumPy collation."""
+    """Standard in-memory ``DataLoader`` with default NumPy collation."""
 
     def __init__(
         self,

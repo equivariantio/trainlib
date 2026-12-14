@@ -1,3 +1,5 @@
+"""Single-stage optimizers for torch estimators."""
+
 from itertools import chain
 
 from torch.optim import Optimizer as TorchOptimizerComp

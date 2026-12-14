@@ -23,7 +23,7 @@ from trainlib.utils.config import merge_config
 
 
 class RunGroupConfig(TypedDict, total=False):
-    """Partial group description. A resolved group must specify ``run``."""
+    """Partial group description."""
 
     run: str
     common: RunConfig
@@ -33,13 +33,13 @@ class RunGroupConfig(TypedDict, total=False):
 
 
 class FileReference(TypedDict):
-    """Path to a JSON/TOML document, relative to a parent config file."""
+    """Path to a JSON/TOML document relative to a parent config file."""
 
     file: str
 
 
 class ExperimentConfig(TypedDict, total=False):
-    """Named run groups sharing an output root and default seed schedule."""
+    """Experiment config, with overlapping run settings (``*_common``)."""
 
     output: str
     run_common: RunConfig

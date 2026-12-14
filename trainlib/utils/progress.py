@@ -30,13 +30,18 @@ def _write_json(path: Path, value: Any) -> None:
 
 
 class ProgressWriter:
-    """Coalesce current state and retain chunked events in one parent process.
+    """Manage training sessions events in one parent process.
 
-    This optional output is independent of the console renderer and of any
-    viewer connection. Writes run on one background thread at most four times
-    per second. Completed output lines enter history; incomplete stream lines
-    only replace the current tail. The pending queue is bounded so unusually
-    noisy output cannot stall training or grow memory without limit.
+    This class helps manage event outputs, and is independent of the console
+    renderer and any viewer connection. Writes run on one background thread at
+    most four times per second.
+
+    Output lines that are "completed" are tracked as history, whereas
+    "incomplete" stream lines only replace the current tail (allowing for
+    appropriate representation of, e.g., updating progress bars.
+
+    The pending queue has a fixed size so unusually noisy output doesn't
+    ultimately stall training or grow unbounded in memory.
     """
 
     def __init__(self, directory: Path) -> None:

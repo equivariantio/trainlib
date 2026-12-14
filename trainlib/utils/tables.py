@@ -1,4 +1,4 @@
-"""JSON, CSV and publication TeX export tools for long-form run summaries."""
+"""JSON, CSV and publication TeX export tools for run summaries."""
 
 import json
 from math import lcm, isclose
@@ -101,19 +101,23 @@ def _cell(text: str, span: int, unit_width: float) -> str:
 
 
 def write_summary(summary: Mapping[str, Any], output: str | Path) -> None:
-    """Write full-precision JSON, long-form CSV and a multipage TeX table.
+    """Write an experiment summary as JSON, CSV, and a TeX table.
 
-    Existing exp.xfm summary dictionaries can be passed directly. Unknown
-    metadata is preserved in JSON. No compact-table filtering is imposed.
+    JSON and CSV preserve numeric precision, and JSON includes all summary
+    metadata. The TeX table uses five significant digits for the mean, SD, and
+    confidence bounds. Summaries for single seed trials use ``None`` for SD and
+    CI bounds.
     """
+    rows = summary["rows"]
+    table = _render_longtable(rows)
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     (output / "summary.json").write_text(
         json.dumps(summary, indent=2, allow_nan=False) + "\n"
     )
 
-    pd.DataFrame(summary["rows"]).to_csv(output / "summary.csv", index=False)
-    _write_lines(output / "summary.tex", _render_longtable(summary["rows"]))
+    pd.DataFrame(rows).to_csv(output / "summary.csv", index=False)
+    _write_lines(output / "summary.tex", table)
 
 
 def _render_longtable(rows: Sequence[SummaryRow]) -> list[str]:
@@ -127,16 +131,17 @@ def _render_longtable(rows: Sequence[SummaryRow]) -> list[str]:
     ]
 
     for row in rows:
+        ci_low, ci_high = row["ci_low"], row["ci_high"]
         interval = (
             "---"
-            if row.get("ci_low") is None
-            else f"[{_number(row['ci_low'])}, {_number(row['ci_high'])}]"
+            if ci_low is None or ci_high is None
+            else f"[{_number(ci_low)}, {_number(ci_high)}]"
         )
         cells = [tex_escape(row[k]) for k in ("variant", "scope", "metric")]
         cells += [
-            str(row.get("n_seeds", "---")),
+            str(row["n_seeds"]),
             _number(row["mean"]),
-            _number(row.get("std")),
+            _number(row["std"]),
             interval,
         ]
         lines.append(_tex_row(cells))
@@ -153,7 +158,11 @@ def _prepare_table(
     metrics: Sequence[str] | None,
     exclude_metrics: Sequence[str],
 ) -> _TableData:
-    """Select ordered dimensions, reject duplicates and omit empty columns."""
+    """Prepare a provided sequence of rows for table representation.
+
+    In short, this function selects ordered dimensions, rejects duplicates, and
+    omits empty columns.
+    """
     selected_methods = _select_values(rows, methods, "variant")
     selected_scopes = _select_values(rows, scopes, "scope")
     selected_metrics = [
@@ -345,8 +354,8 @@ def _render_publication(
     scope_labels: Mapping[str, str],
     metric_labels: Mapping[str, str],
 ) -> list[str]:
-    # The common grid can contain many artificial columns for folding.
-    # Normalize its unit width so it does not inflate the physical table.
+    # the common grid can contain many artificial columns for folding; we
+    # normalize its unit width so it doesn't inflate the table sizing
     metric_columns = max(len(panel.columns) for panel in panels)
     unit_width = max(5.0, precision + 3.0) * metric_columns / width
     lines = [
@@ -416,15 +425,16 @@ def write_publication_table(
     rank: bool = True,
     stem: str = "summary_publication",
 ) -> list[Path]:
-    """Write mean-only and mean/SD tables, plus standalone TeX wrappers.
+    """Write mean/SD tables and standalone TeX document wrappers.
 
-    Grouped scope headers contain metric subcolumns. Folding uses two panels
-    in one table, expanding the shorter panel to fill its width. Tables shrink
-    to fit the available width but are never enlarged. Best and
-    second distinct unrounded scores are bold/underlined; ties share ranks.
-    All selected methods participate; disable ranking for ablation deltas.
-    Directions default to min; callers must specify max/absolute as needed.
-    Overall, core-method filtering and domain labels belong to the caller.
+    Functional details of the table style:
+
+    - Grouped scope headers contain subcolumns by metric.
+    - With ``fold_table=True``, two panels are used for the single table with
+      columns being broken over two rows. The shorter (second) panel will be
+      expanded to match with the width of the whole table.
+    - Best and second best distinct, unrounded scores are bold and underlined,
+      respectively.
     """
     if not 0 <= decimals <= 6:
         raise ValueError("decimals must be between zero and six")

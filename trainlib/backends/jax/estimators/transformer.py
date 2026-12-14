@@ -83,6 +83,7 @@ def _valid_padding(padding: Array, shape: tuple[int, ...]) -> Array:
     valid = ~(padding[:, 0] | interior)
     if not isinstance(valid, Tracer) and not bool(jnp.all(valid)):
         raise ValueError("Require nonempty sequences w/ right-padding")
+
     return valid
 
 
@@ -188,6 +189,7 @@ class SequenceTransformer[D: SequenceObjectiveData](SupervisedJaxEstimator[D]):
                 pooled = masked.sum(axis=1) / count[:, None]
             else:
                 pooled = hidden[jnp.arange(hidden.shape[0]), count - 1]
+
         return self.head(pooled)
 
     def __call__(self, data: D) -> tuple[Array]:

@@ -10,7 +10,7 @@ def main() -> None:
     wants to sync state for a refresh and threads that are handling plot
     artifacts; ``tkinter`` complains and the console routinely freezes if this
     isn't set. This may very well be a fine permanent solution, but we might
-    end up remove this explicit backend later if GUI states and console syncs
+    end up removing this explicit backend later if GUI states and console syncs
     end up being easier to coordinate.
     """
     import matplotlib

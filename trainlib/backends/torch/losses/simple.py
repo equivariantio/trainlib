@@ -1,3 +1,5 @@
+"""Single-stage torch loss strategies."""
+
 from torch import Tensor
 
 from trainlib.objective import (

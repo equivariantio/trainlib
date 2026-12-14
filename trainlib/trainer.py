@@ -32,7 +32,7 @@ from trainlib.dataloader import DataLoader
 logger: logging.Logger = logging.getLogger(__name__)
 
 
-class Trainer[D: ObjectiveData, E: Estimator, I, V, O, C](ABC):
+class Trainer[D: ObjectiveData, E: Estimator, I, O, V, C](ABC):
     """Training interface for optimizing parameters of ``Estimators``.
 
     The ``Trainer`` primarily servers as a *generic orchestrator of
@@ -51,11 +51,6 @@ class Trainer[D: ObjectiveData, E: Estimator, I, V, O, C](ABC):
     inputs to key estimator methods (namely ``forward()``) and ``Loss``
     operators, which should generally be coordinated around the same object
     type and accept arguments of shape ``D``.
-
-    C is the backend optimizer component type passed to stage hooks.
-    O is the auxiliary Measure return type, retained unchanged on its channel.
-    Loss statistics, durations and observations use the same record index;
-    checkpoint selection still uses the objective's numeric convergence loss.
     """
 
     checkpoint_suffix = ".ckpt"
@@ -113,11 +108,20 @@ class Trainer[D: ObjectiveData, E: Estimator, I, V, O, C](ABC):
 
     @property
     def measures(self) -> Mapping[type[Channel[O, Any]], Measure[D, E, O, []]]:
-        """Access auxiliary measures and their recording channels."""
+        """Get auxiliary measures."""
         return self._measures
 
     def _check_optimizer_binding(self) -> None:
-        """Reject reuse with a different model or loss before placement."""
+        """Check the ``Trainer``'s optimizer is consistent with the instance.
+
+        This method verifies the provided optimizer is bound to the instance's
+        estimator and loss before the preparation step (which will be expected
+        to invoke ``self.optimizer.bind(...)``). Note that ``Optimizer.bind``
+        already checks for internal consistency (it won't accept a new
+        model/loss if one's already bound), but this method checks that
+        model/loss, *if already bound*, is the same as that given to the
+        ``Trainer``.
+        """
         binding = self.optimizer.binding
         if binding is None:
             return
@@ -774,33 +778,39 @@ class Trainer[D: ObjectiveData, E: Estimator, I, V, O, C](ABC):
 
     @abstractmethod
     def _capture_state(self) -> dict[str, Any]:
-        """Snapshot backend state independently of subsequent updates.
+        """Snapshot backend state.
 
-        Include estimator, objective, measure, and optimizer state needed to
-        reproduce or continue the selected model. The backend owns copying
-        arrays and preserving any shared references.
+        This method should be overridden by a backend-specific ``Trainer``
+        subclass, and will likely need to include estimator, objective,
+        measure, and optimizer state required for reproducing or continuing the
+        current training session.
         """
         ...
 
     @abstractmethod
     def _restore_state(self, state: dict[str, Any]) -> None:
-        """Restore backend state into the prepared components."""
+        """Restore backend state into the ``Trainer`` components.
+
+        Like ``_capture_state()``, this method should be overridden by
+        backend-specific ``Trainer`` classes, and should restore the state
+        captured by that method.
+        """
         ...
 
     @abstractmethod
     def _write_checkpoint(
         self, path: Path, checkpoint: dict[str, Any]
     ) -> None:
-        """Persist the complete checkpoint using the backend's serializer."""
+        """Serialize and write a checkpoint."""
         ...
 
     @abstractmethod
     def _read_checkpoint(self, path: Path) -> dict[str, Any]:
-        """Read a complete checkpoint onto the configured placement."""
+        """Read and deserialize a checkpoint at the provided path."""
         ...
 
     def save_state(self, path: str | Path | None = None) -> Path:
-        """Checkpoint full objective state and return its path."""
+        """Checkpoint objective state and return the saved path."""
         checkpoint = {
             "schema": 1,
             "state": self._capture_state(),

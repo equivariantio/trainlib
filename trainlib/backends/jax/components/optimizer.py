@@ -1,4 +1,4 @@
-"""Optax transformations available to run configurations."""
+"""Optax transformations/optimizers registered for run configurations."""
 
 from optax import sgd as SGD
 from optax import adam as Adam

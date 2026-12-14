@@ -241,7 +241,7 @@ class ConvGRU[D: SupervisedObjectiveData[Array, Array]](
             self.log_arch()
 
     def __call__(self, data: D) -> tuple[Array]:
-        """Return predictions with one position per readout window."""
+        """Return predictions."""
         inputs = _channel_last(data["inputs"], self.input_dim)
         if inputs.shape[1] < self.temporal_dim:
             raise ValueError(

@@ -17,11 +17,9 @@ from importlib.metadata import EntryPoint, entry_points
 class ClassRegistry[T](MutableMapping[str, type[T]]):
     """String-to-class mapping with lazy loading from an entry-point group.
 
-    Note that class dependencies are loaded lazily upon access
-
-    Metadata is discovered on first access; only requested classes are loaded.
-    Names must be unique across local definitions and installed distributions.
-    Start a new process after installing or changing entry-point metadata.
+    Note that class dependencies are loaded lazily upon first access. Names are
+    expected to be unique across both local construct and installed objects
+    (e.g., plugin packages that hook in to the module registry).
     """
 
     def __init__(

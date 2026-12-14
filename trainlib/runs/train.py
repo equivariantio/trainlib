@@ -374,7 +374,7 @@ class TrainRun(Run[TrainRunConfig]):
     def _configure_reporter(
         self, component: Component, directory: Path
     ) -> None:
-        """Optionally configure backend-specific artifacts for this attempt."""
+        """Optionally configure backend-specific artifacts."""
 
     def finalize(
         self,

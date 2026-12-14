@@ -108,19 +108,22 @@ def test_other_expansion_factors_remain_separate_methods():
     specs, _ = trials()
     expanded = []
     for width in (8, 16):
-        for spec in specs:
-            expanded.append(
+        expanded.extend(
+            [
                 {
                     **spec,
                     "name": f"{spec['name']}-{width}",
                     "factors": {**spec["factors"], "estimator.width": width},
                 }
-            )
+                for spec in specs
+            ]
+        )
     rolled = rollup_specs(expanded, "observations.subtask")
     assert {r["variant"] for r in rolled} == {
         "adapters/workspace-expand-0",
         "adapters/workspace-expand-1",
     }
+
     for width in (8, 16):
         variants = {
             r["variant"]
@@ -135,6 +138,7 @@ def test_missing_views_and_duplicate_tasks_are_rejected():
     del results[specs[0]["name"]]["test/no_experts"]
     with pytest.raises(ValueError, match="No scores for checkpoint view"):
         checkpoint_trials(specs, results, "full")
+
     spec = rollup_specs(specs, "observations.subtask")[0]
     with pytest.raises(ValueError, match="Duplicate subtask trial"):
         trial_observations(
@@ -148,6 +152,7 @@ def test_rollup_rejects_metric_coverage_changes_between_seeds():
         if spec["seed"] == 1:
             for scope in ("test/full", "test/no_experts"):
                 results[spec["name"]][scope] = {"mae": 1.0}
+
     core, _, _ = checkpoint_trials(
         rollup_specs(specs, "observations.subtask"), results, "full"
     )
@@ -159,6 +164,9 @@ def test_analysis_keeps_persisted_run_identity_and_filters_logical_methods(
     tmp_path,
 ):
     class SavedRun(Run):
+        def seed_backend(self, seed: int) -> None:
+            pass
+
         def execute(self, *args, **kwargs):
             raise AssertionError("This fixture must not execute models")
 
@@ -174,6 +182,7 @@ def test_analysis_keeps_persisted_run_identity_and_filters_logical_methods(
             with experiment.runstore.attempt(spec) as directory:
                 experiment.runstore.save(directory, records, scores)
                 write_progress(directory, records, None, None)
+
     summary = experiment.analyze(
         variants=["models/workspace"],
         groups=["test"],

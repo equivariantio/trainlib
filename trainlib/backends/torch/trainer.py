@@ -1,4 +1,4 @@
-"""Core interface for training ``Estimators`` with ``Datasets``."""
+"""PyTorch interface for training pipelines."""
 
 import logging
 from io import BytesIO
@@ -30,9 +30,9 @@ logger: logging.Logger = logging.getLogger(__name__)
 
 
 class TorchTrainer[D: ObjectiveData, E: TorchEstimator, I, O](
-    Trainer[D, E, I, Tensor, O, TorchOptimizerComp]
+    Trainer[D, E, I, O, Tensor, TorchOptimizerComp]
 ):
-    """Specialized torch trainer."""
+    """Specialized ``torch``-based ``Trainer``."""
 
     checkpoint_suffix = ".pth"
 
@@ -48,7 +48,7 @@ class TorchTrainer[D: ObjectiveData, E: TorchEstimator, I, O](
         device: str = "cpu",
         chkpt_dir: str | Path = "chkpt/",
     ) -> None:
-        """Initialize TorchTrainer instance.
+        """Instantiate a ``TorchTrainer`` instance.
 
         Parameters:
             estimator: ``Estimator`` model object
@@ -63,6 +63,7 @@ class TorchTrainer[D: ObjectiveData, E: TorchEstimator, I, O](
         """
         if reporter is None:
             reporter = TorchReporter()
+
         super().__init__(
             estimator,
             optimizer,
@@ -88,7 +89,7 @@ class TorchTrainer[D: ObjectiveData, E: TorchEstimator, I, O](
     def _check_bound_device(
         self, device: torch.device, loss_module: nn.Module | None
     ) -> None:
-        """Check a reused optimizer and its training modules before placement."""
+        """Check the instance optimizer and modules before device setting."""
         parameters = (
             parameter
             for component in self.optimizer.components
@@ -98,6 +99,7 @@ class TorchTrainer[D: ObjectiveData, E: TorchEstimator, I, O](
         modules = [self.estimator]
         if loss_module is not None:
             modules.append(loss_module)
+
         module_tensors = chain.from_iterable(
             chain(module.parameters(), module.buffers()) for module in modules
         )
@@ -132,6 +134,7 @@ class TorchTrainer[D: ObjectiveData, E: TorchEstimator, I, O](
         val_module = modules.get("val_loss")
         if val_module is not None and val_module is not loss_module:
             val_module.to(device)
+
         self.optimizer.bind(self.estimator, self.loss)
         self._report_device(device)
 
@@ -242,7 +245,7 @@ class TorchTrainer[D: ObjectiveData, E: TorchEstimator, I, O](
         if len(state["optimizers"]) != len(self.optimizer.components):
             raise ValueError("Checkpoint optimizer count differs from Trainer")
 
-        # Optimizer.load_state_dict can retain tensors from the supplied state.
+        # optimizer.load_state_dict can retain tensors from the supplied state
         state = deepcopy(state)
         self.estimator.load_state_dict(state["estimator"])
         for name, module in modules.items():

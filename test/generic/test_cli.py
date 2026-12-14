@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -63,12 +64,17 @@ def test_cli_reports_the_missing_backend_extra(backend, monkeypatch):
         )
 
 
-def test_expansion_cli_keeps_nonseed_factors_separate(tmp_path, monkeypatch):
+def test_expansion_cli_keeps_nonseed_factors_separate(
+    tmp_path: Path, monkeypatch
+):
     from trainlib.run import Run
     from trainlib.runs import run_map
     from trainlib.record import RecordIndex
 
     class Evaluation(Run):
+        def seed_backend(self, seed: int) -> None:
+            pass
+
         def execute(self, directory, **kwargs):
             return RecordIndex(), {"test": {"score": self.config["value"]}}
 

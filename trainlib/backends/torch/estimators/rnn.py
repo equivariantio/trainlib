@@ -136,9 +136,6 @@ class LSTM[D: SupervisedObjectiveData[Tensor, Tensor]](
 
         return (optimizer,)
 
-    def epoch_step(self) -> None:
-        return None
-
     def log_arch(self) -> None:
         super().log_arch()
 
@@ -237,9 +234,6 @@ class MultiheadLSTM[D: SupervisedObjectiveData[Tensor, Tensor]](
 
     def metrics(self, data: D) -> dict[str, float]:
         return {"grad_norm": get_grad_norm(self)}
-
-    def epoch_step(self) -> None:
-        return None
 
     def log_arch(self) -> None:
         super().log_arch()
@@ -414,9 +408,6 @@ class ConvGRU[D: SupervisedObjectiveData[Tensor, Tensor]](
             "r2": r2,
             "grad_norm": get_grad_norm(self),
         }
-
-    def epoch_step(self) -> None:
-        return None
 
     def log_arch(self) -> None:
         super().log_arch()
