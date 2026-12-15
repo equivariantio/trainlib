@@ -915,7 +915,7 @@ wheels = [
 
 [[package]]
 name = "domainlib"
-version = "0.4.3"
+version = "0.5.0"
 source = { registry = "https://git.ord.sh/api/packages/eqv-pkg/pypi/simple/" }
 dependencies = [
     { name = "colorama" },
@@ -923,9 +923,14 @@ dependencies = [
     { name = "rich" },
     { name = "tqdm" },
 ]
-sdist = { url = "https://git.ord.sh/api/packages/eqv-pkg/pypi/files/domainlib/0.4.3/domainlib-0.4.3.tar.gz", hash = "sha256:b2f29592a7faea8308705d9071fd1199cb8b7bb9e2493491adba4849b5e07f47" }
+sdist = { url = "https://git.ord.sh/api/packages/eqv-pkg/pypi/files/domainlib/0.5.0/domainlib-0.5.0.tar.gz", hash = "sha256:119501c68de4881c4622d70d8b510f03c6ae8cc51f90507d7aaee8fcbae10f4c" }
 wheels = [
-    { url = "https://git.ord.sh/api/packages/eqv-pkg/pypi/files/domainlib/0.4.3/domainlib-0.4.3-py3-none-any.whl", hash = "sha256:be7383ebf69eb5811e9700bb88d44e6816e0e5b4f9ef6413ed04653009423dad" },
+    { url = "https://git.ord.sh/api/packages/eqv-pkg/pypi/files/domainlib/0.5.0/domainlib-0.5.0-py3-none-any.whl", hash = "sha256:821f0a72f5538c304519b8625ea3b2562d48f1dc08b11d3f16df7133d1cd7439" },
+]
+
+[package.optional-dependencies]
+plot = [
+    { name = "matplotlib" },
 ]
 
 [[package]]
@@ -4719,12 +4724,11 @@ wheels = [
 
 [[package]]
 name = "trainlib"
-version = "0.12.3"
+version = "0.12.4"
 source = { editable = "." }
 dependencies = [
     { name = "colorama" },
-    { name = "domainlib" },
-    { name = "matplotlib" },
+    { name = "domainlib", extra = ["plot"] },
     { name = "numpy" },
     { name = "pandas" },
     { name = "rich" },
@@ -4761,13 +4765,12 @@ torch = [
 [package.metadata]
 requires-dist = [
     { name = "colorama", specifier = ">=0.4.6" },
-    { name = "domainlib", index = "https://git.ord.sh/api/packages/eqv-pkg/pypi/simple/" },
+    { name = "domainlib", extras = ["plot"], specifier = ">=0.4.4", index = "https://git.ord.sh/api/packages/eqv-pkg/pypi/simple/" },
     { name = "flax", marker = "extra == 'jax'" },
     { name = "furo", marker = "extra == 'doc'" },
     { name = "ipykernel", marker = "extra == 'dev'" },
     { name = "jax", extras = ["cuda13"], marker = "extra == 'jax'" },
     { name = "keyring", marker = "extra == 'test'" },
-    { name = "matplotlib", specifier = ">=3.11.0" },
     { name = "myst-parser", marker = "extra == 'doc'" },
     { name = "numpy", specifier = ">=2.4.1" },
     { name = "optax", marker = "extra == 'jax'" },

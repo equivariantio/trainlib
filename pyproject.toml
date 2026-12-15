@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trainlib"
-version = "0.12.3"
+version = "0.12.4"
 description = "Minimal framework for ML modeling. Supports advanced dataset operations and streamlined training."
 requires-python = ">=3.12"
 authors = []
@@ -22,10 +22,9 @@ classifiers = [
     "Intended Audience :: End Users/Desktop",
 ]
 dependencies = [
-    "domainlib",
+    "domainlib[plot]>=0.4.4",
     "pandas",
     "colorama>=0.4.6",
-    "matplotlib>=3.11.0",
     "numpy>=2.4.1",
     "tqdm>=4.67.1",
     "rich>=13.7",
@@ -100,13 +99,6 @@ force-sort-within-sections = false
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
-
-[tool.setuptools.package-data]
-"trainlib.utils" = [
-    "custom.mplstyle",
-    "fonts/kpfonts-otf/*.otf",
-    "fonts/kpfonts-otf/OFL.txt",
-]
 
 [[tool.uv.index]]
 name = "ord"
