@@ -1,20 +1,24 @@
 text.usetex                   : False
-mathtext.default              : regular
+mathtext.default              : normal
 
 # testing to prevent component overlap/clipping
 figure.constrained_layout.use : True
 
 font.family                   : sans-serif
-font.sans-serif               : DejaVu Sans
-font.serif                    : DejaVu Serif
+font.sans-serif               : KpSans, DejaVu Sans
+font.serif                    : KpRoman, DejaVu Serif
+font.monospace                : KpMono, DejaVu Sans Mono
 font.cursive                  : DejaVu Sans
-mathtext.fontset              : dejavuserif
+font.style                    : normal
+font.variant                  : normal
+mathtext.fontset              : stix
 font.size                     : 9
 figure.titlesize              : 9
 figure.labelsize              : 9
 legend.fontsize               : 9
 axes.titlesize                : 9
 axes.labelsize                : 9
+axes.formatter.use_mathtext   : False
 xtick.labelsize               : 9
 ytick.labelsize               : 9
 
@@ -45,6 +49,8 @@ savefig.bbox                  : tight
 savefig.pad_inches            : 0.1
 
 svg.image_inline              : True
-svg.fonttype                  : none
+svg.fonttype                  : path
+pdf.fonttype                  : 42
+pdf.use14corefonts            : False
 
 legend.frameon                : False

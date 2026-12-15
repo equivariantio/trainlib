@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 import matplotlib as mpl
 import matplotlib.pyplot as plt
+from matplotlib.font_manager import findfont, FontProperties
 
 from trainlib.utils.plot import use_style, save_figure, plot_run_summary
 
@@ -35,6 +36,49 @@ def test_empty_style_list_and_nested_contexts_restore_outer_settings() -> None:
                 assert mpl.rcParams["lines.linewidth"] == 6
             assert mpl.rcParams["lines.linewidth"] == 4
         assert mpl.rcParams["lines.linewidth"] == 2
+
+
+@pytest.mark.parametrize("extension", ["pdf", "svg"])
+def test_default_style_exports_kp_sans_with_small_cap_headings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extension: str
+) -> None:
+    monkeypatch.delenv("TRAINLIB_PLOT_STYLE", raising=False)
+    path = tmp_path / f"forecast.{extension}"
+    with use_style():
+        assert mpl.rcParams["font.family"] == ["sans-serif"]
+        assert mpl.rcParams["font.sans-serif"] == ["KpSans", "DejaVu Sans"]
+        assert mpl.rcParams["mathtext.fontset"] == "stix"
+        font = findfont(FontProperties(family=["sans-serif"]))
+        assert FontProperties(fname=font).get_name() == "KpSans"
+        fig, ax = plt.subplots()
+        title = ax.set_title("FM Forecast", loc="left")
+        fig_title = fig.suptitle("Sample Forecast")
+        x_label = ax.set_xlabel("Lead Time")
+        y_label = ax.set_ylabel(r"Temperature $\Delta T$")
+        ax.plot([0, 1], [0, 1], label="FM raw")
+        (legend,) = ax.legend().get_texts()
+        save_figure(fig, path)
+
+    assert title.get_text() == "FM Forecast"
+    assert fig_title.get_text() == "Sample Forecast"
+    assert x_label.get_text() == "lead time"
+    assert y_label.get_text() == r"temperature $\Delta T$"
+    for text in (title, fig_title, x_label, y_label):
+        assert text.get_fontfeatures() == ("smcp",)
+    for text in (legend, *ax.get_xticklabels()):
+        assert text.get_fontfeatures() is None
+        assert text.get_fontstyle() == "normal"
+        assert text.get_fontfamily() == ["sans-serif"]
+    assert legend.get_text() == "FM raw"
+
+    if extension == "svg":
+        svg = path.read_text()
+        assert "<text" not in svg
+        assert "KpSans-Regular" in svg
+    else:
+        pdf = path.read_bytes()
+        assert b"+KpSans-Regular" in pdf
+        assert b"+STIXGeneral" in pdf
 
 
 @pytest.mark.filterwarnings("error:constrained_layout not applied")

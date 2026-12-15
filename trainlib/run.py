@@ -251,7 +251,7 @@ class RunStore[R: RunConfig]:
         The manifest stores run config as a collection of key-indexed run
         objects. For instance:
 
-        .. code-block:: text
+        .. code-block:: json
 
             "runs": {
               "14eddc17e6d6dc9d": {
@@ -622,14 +622,16 @@ class RunStore[R: RunConfig]:
 
         Note that ``Scores`` are shaped like
 
-        {
-            "group": {
-                "metric-1": 1.0,
-                ...,
-                "metric-N": 1.0,
-            },
-            ...
-        }
+        .. code-block:: text
+
+            {
+                "group": {
+                    "metric-1": 1.0,
+                    ...,
+                    "metric-N": 1.0,
+                },
+                ...
+            }
         """
         result = {}
         for group, metrics in scores.items():

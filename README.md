@@ -27,8 +27,8 @@ pip install 'trainlib[jax]'    # JAX, Flax NNX, and Optax
   --extra dev`.
 
 ## Testing
-- Run the [test suites](test/README.md) with the extras for the backends under
-  test.
+- To run the unit tests, make sure to first have the test dependencies
+  installed with `uv sync --extra test`, then run `make test`.
 - For notebook testing, run `make install-kernel` to make the environment
   available as a Jupyter kernel (to be selected when running notebooks).
 
@@ -36,6 +36,27 @@ pip install 'trainlib[jax]'    # JAX, Flax NNX, and Optax
 - Install the documentation dependencies with `uv sync --extra doc`.
 - Run `make docs-build` (optionally preceded by `make docs-clean`), and serve
   locally with `make docs-serve`.
+
+## Authorship and AI tool use
+Provided this is an open source package, we believe users should be discerning
+and able to assess a disclosure of authorship. The source code, documentation,
+and core package design found in this repository are *primarily
+human-written*, with the common exceptions of attributable, static references
+like Stack Overflow, etc. AI software tools were used, more or less
+exclusively, for the following:
+
+1. Extending the `trainlib.console` subpackage, namely helping with state
+   management for live updating regions in the console view during experiment
+   sessions
+2. Extending coverage of the unit test suite
+3. Minor compatibility and structural integrity revisions (e.g., suggestions
+   for missing type annotations)
+
+All such AI additions are heavily scrutinized by the package maintainer, and,
+for better or worse, commonly rewritten for the sake of readability. We
+additionally rely on `ty` for type checking and `ruff` for linting and
+formatting consistency. Published documentation (like this `README`)
+*strictly excludes* any AI-written text or summaries.
 
 # Development remarks
 - Across `Trainer` / `Estimator` / `Dataset`, I've considered a

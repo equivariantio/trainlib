@@ -1,26 +1,98 @@
+import os
+import re
 import math
 import warnings
 from typing import Any
 from pathlib import Path
+from functools import cache
 from contextlib import contextmanager
-from collections.abc import Mapping, Iterator
+from collections.abc import Mapping, Generator
 
 import matplotlib.pyplot as plt
+from matplotlib import font_manager
+from matplotlib.text import Text
+from matplotlib.figure import FigureBase
 
 FILE = Path(__file__).parent.absolute()
+
+
+@cache
+def _register_kp_fonts() -> None:
+    """Handler for package-specific KP font offerings."""
+    for path in sorted((FILE / "fonts" / "kpfonts-otf").glob("*.otf")):
+        font_manager.fontManager.addfont(path)
+
+
+def _resolve_styles(style: list[str] | None) -> list[str]:
+    default = str(FILE / "custom.mplstyle")
+    if style is None:
+        style = [os.environ.get("TRAINLIB_PLOT_STYLE") or default]
+
+    resolved = [default if item == "kp" else item for item in style]
+    if default in resolved:
+        _register_kp_fonts()
+
+    return resolved
+
+
+def _lowercase_label(text: Text) -> str:
+    label = text.get_text()
+
+    # preserve Mathtext commands and variable case
+    parts = re.split(r"(?<!\\)\$", label) if text.get_parse_math() else [label]
+    if len(parts) % 2 == 0:
+        return label.lower()
+
+    parts[::2] = [part.lower() for part in parts[::2]]
+    return "$".join(parts)
+
+
+def _small_caps(text: Text | None, *, lowercase: bool = False) -> None:
+    if text is None or not text.get_text() or text.get_usetex():
+        return
+
+    if lowercase:
+        text.set_text(_lowercase_label(text))
+    if text.get_fontfeatures() is None:
+        text.set_fontfeatures(["smcp"])
+
+
+def _style_figure_labels(figure: FigureBase) -> None:
+    _small_caps(figure._suptitle)
+    _small_caps(figure._supxlabel, lowercase=True)
+    _small_caps(figure._supylabel, lowercase=True)
+    for subfigure in figure.subfigs:
+        _style_figure_labels(subfigure)
+
+
+def _style_headings(figure: plt.Figure) -> None:
+    family = plt.rcParams["font.family"]
+    sans = plt.rcParams["font.sans-serif"]
+    if family != ["sans-serif"] or sans[:1] != ["KpSans"]:
+        return
+
+    _style_figure_labels(figure)
+    for axes in figure.axes:
+        for title in (axes.title, axes._left_title, axes._right_title):
+            _small_caps(title)
+        for axis in axes._axis_map.values():
+            _small_caps(axis.label, lowercase=True)
 
 
 def save_figure(figure: plt.Figure, path: str | Path) -> None:
     """Save an MPL figure and close gracefully on failure.
 
+    With the bundled style, apply the heading typography before export.
     This helper additionally tries to grow cramped constrained layouts before
     retrying the export if there are issues (this has been a recurring export
     problem).
     """
     try:
+        _style_headings(figure)
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        # Match Matplotlib's warning text, which controls the retry path.
+
+        # match MPL's warning text, which controls the retry path
         collapsed = (
             "constrained_layout not applied because axes sizes collapsed "
             "to zero"
@@ -49,12 +121,12 @@ def save_figure(figure: plt.Figure, path: str | Path) -> None:
 def use_style(
     style: list[str] | None = None,
     **kwargs: Any,
-) -> Iterator[None]:
-    """Temporarily apply ordered styles with keyword overrides applied last."""
-    if style is None:
-        style = [str(FILE / "custom.mplstyle")]
+) -> Generator[None]:
+    """Temporarily apply ordered styles with keyword overrides applied last.
 
-    with plt.style.context([*style, kwargs]):
+    The bundled KP style is used when no style is specified.
+    """
+    with plt.style.context([*_resolve_styles(style), kwargs]):
         yield
 
 
@@ -62,10 +134,7 @@ def set_style(
     style: list[str] | None = None,
     **kwargs: str,
 ) -> None:
-    if style is None:
-        style = [str(Path(FILE, "custom.mplstyle"))]
-
-    plt.style.use(style + [kwargs])
+    plt.style.use([*_resolve_styles(style), kwargs])
 
 
 def plot_run_summary(
@@ -90,9 +159,7 @@ def plot_run_summary(
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    # use the package style when present
-    style = FILE / "custom.mplstyle"
-    with plt.style.context(str(style) if style.exists() else "default"):
+    with use_style():
         fig, axes = plt.subplots(
             math.ceil(len(panels) / columns),
             columns,

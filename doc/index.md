@@ -1,4 +1,5 @@
 # `trainlib` package docs 
+*Minimal framework for ML model specification and optimization*
 
 {ref}`genindex`
 {ref}`modindex`
@@ -10,7 +11,6 @@
 .. autosummary::
    :nosignatures:
    :recursive:
-   :caption: Modules
 
     trainlib.channel
     trainlib.dataloader
@@ -37,7 +37,6 @@
 .. autosummary::
    :nosignatures:
    :recursive:
-   :caption: Subpackages
 
     trainlib.backends
     trainlib.channels
@@ -82,4 +81,5 @@ reference/documentation/index
 
 ```{include} ../README.md
 :heading-offset: 1
+:relative-images:
 ```
